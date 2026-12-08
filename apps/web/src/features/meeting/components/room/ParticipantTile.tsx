@@ -1,8 +1,10 @@
-import type { CSSProperties } from 'react';
+import { useRef, type CSSProperties } from 'react';
 import { Hand, MicOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ParticipantView } from '@dmeet/react';
+import { useVideoQualityHint } from '@dmeet/shared';
 import { Avatar } from '@/components/ui';
+import { useElementSize } from '@/hooks/use-element-size';
 import { cn } from '@/lib/cn';
 import { AudioBars } from './AudioBars';
 import { FloatingReactions } from './FloatingReactions';
@@ -21,9 +23,14 @@ export function ParticipantTile({ participant: p, compact, className, style }: P
   const { t } = useTranslation();
   const speaking = p.speaking && !p.micMuted;
   const name = p.isLocal ? t('common.youSuffix', { name: p.displayName }) : p.displayName;
+  const ref = useRef<HTMLDivElement>(null);
+  const { width } = useElementSize(ref);
+  // With simulcast on, a small tile receives a small stream.
+  useVideoQualityHint(p.id, width, window.devicePixelRatio, !p.isLocal && p.hasVideo);
 
   return (
     <div
+      ref={ref}
       style={style}
       data-participant={p.id}
       data-testid={p.isLocal ? 'tile-local' : 'tile-remote'}

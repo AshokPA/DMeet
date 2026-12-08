@@ -27,6 +27,13 @@ export interface DMeetOptions {
    * for Meeting Insights. Default true; false turns it off.
    */
   telemetry?: boolean | TelemetryOptions;
+  /**
+   * Send your camera in three sizes (simulcast): full, half and quarter resolution. The media server
+   * then gives each viewer the size that fits their tile and network, so one weak connection or a
+   * thumbnail no longer costs everyone. Uses more upload (about 1 Mbps in all). Default false: one size.
+   * Viewers need nothing: every SDK asks for sizes, and the server ignores that for one-size senders.
+   */
+  simulcast?: boolean;
 }
 
 export interface DeviceList {
@@ -73,6 +80,7 @@ export class DMeet {
       reconnect: this.options.reconnect ?? true,
       telemetry: this.options.telemetry === false ? false : this.options.telemetry === true || !this.options.telemetry ? {} : this.options.telemetry,
       log: this.log,
+      simulcast: this.options.simulcast === true,
     });
   }
 

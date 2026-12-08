@@ -7,4 +7,5 @@ const debug = new URLSearchParams(location.search).get('debug') === 'true';
 export const dmeet = new DMeet({
   serverUrl: env.serverUrl,
   logLevel: debug ? 'debug' : 'warn',
+  simulcast: env.simulcast,
 });

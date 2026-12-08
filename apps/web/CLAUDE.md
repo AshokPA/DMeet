@@ -50,7 +50,7 @@ features/meeting/    MeetingPage (pre-join → waiting → room → ended)
 hooks/          web-only: use-theme, use-language, use-media-query, use-devices (TanStack Query),
                 use-click-outside, use-copy, use-element-size
 lib/            cn, dmeet-client (the one DMeet instance), api (the one API client, createApi from @dmeet/shared), notifier (sonner adapter), links, redirect
-config/env.ts   VITE_DMEET_API_URL (API origin; default this site, Vite proxies /api to :4100), VITE_DMEET_SERVER_URL, from .env.development (dev: ws://localhost:4000) or
+config/env.ts   VITE_DMEET_SIMULCAST (true: cameras send three sizes; default off), VITE_DMEET_API_URL (API origin; default this site, Vite proxies /api to :4100), VITE_DMEET_SERVER_URL, from .env.development (dev: ws://localhost:4000) or
                 .env.production (build and deploy: wss://<domain>/ws; the deploy scripts read the domain from it)
 styles/index.css design tokens (light + .dark), fonts, animations
 ```

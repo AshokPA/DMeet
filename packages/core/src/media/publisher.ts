@@ -27,6 +27,8 @@ export class Publisher extends Emitter<PublisherEvents> {
     iceServers: IceServer[],
     private readonly signaling: SignalingClient,
     private readonly log: Logger,
+    /** Send the camera in three sizes (the server's simulcast setting). */
+    private readonly simulcast = false,
   ) {
     super();
     this.pc = new impl.RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
@@ -96,10 +98,11 @@ export class Publisher extends Emitter<PublisherEvents> {
   private addTransceiver(source: TrackSource, kind: TrackKind, track: MediaStreamTrack | null): void {
     let transceiver: RTCRtpTransceiver;
     try {
-      transceiver = this.pc.addTransceiver(track ?? kind, { direction: 'sendonly', sendEncodings: [encodingFor(kind)] as RTCRtpEncodingParameters[] });
+      const sendEncodings = source === 'camera' && this.simulcast ? simulcastEncodings() : [encodingFor(kind)];
+      transceiver = this.pc.addTransceiver(track ?? kind, { direction: 'sendonly', sendEncodings: sendEncodings as RTCRtpEncodingParameters[] });
     } catch (err) {
-      // A WebRTC implementation that rejects sendEncodings here (some React Native versions) still sends, without priority.
-      this.log.debug('sending without priority hints', err);
+      // A WebRTC implementation that rejects sendEncodings here (some React Native versions) still sends, in one size and without priority.
+      this.log.debug('sending without priority hints or simulcast', err);
       transceiver = this.pc.addTransceiver(track ?? kind, { direction: 'sendonly' });
     }
     this.transceivers.set(source, transceiver);
@@ -151,6 +154,22 @@ type Priority = 'very-low' | 'low' | 'medium' | 'high';
 export function encodingFor(kind: TrackKind): { priority: Priority; networkPriority: Priority } {
   const priority: Priority = kind === 'audio' ? 'high' : 'low';
   return { priority, networkPriority: priority };
+}
+
+/**
+ * The camera in three sizes (simulcast): full, half and quarter resolution. The media server forwards
+ * one of them to each viewer (set-video-quality), so a small tile or a weak network gets a small
+ * stream while others still get the full one. rids are listed largest first, as the media server
+ * expects. The bitrates add up to about 1 Mbps, the server's default PUBLISHER_BITRATE. All layers
+ * keep video's low priority, so voice still goes first.
+ */
+export function simulcastEncodings(): { rid: string; scaleResolutionDownBy: number; maxBitrate: number; priority: Priority; networkPriority: Priority }[] {
+  const low = encodingFor('video');
+  return [
+    { rid: 'h', scaleResolutionDownBy: 1, maxBitrate: 650_000, ...low },
+    { rid: 'm', scaleResolutionDownBy: 2, maxBitrate: 250_000, ...low },
+    { rid: 'l', scaleResolutionDownBy: 4, maxBitrate: 100_000, ...low },
+  ];
 }
 
 /** Browser WebRTC errors (InvalidStateError, OperationError…) become DMeetError, so every public SDK method rejects with DMeetError. */

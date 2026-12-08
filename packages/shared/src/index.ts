@@ -23,11 +23,13 @@ export { setPersistStorage } from './stores/storage';
 // Meeting helpers
 export { isValidMeetingCode, generateMeetingCode, parseMeetingCode, meetingLink, REACTIONS } from './lib/meeting-code';
 export { galleryLayout } from './lib/gallery-layout';
+export { videoQualityFor } from './lib/video-quality';
 export { portalPages, PORTAL_PAGES, type PortalPage } from './lib/portal-access';
 
 // Hooks
 export { useMeetingNotifications, CHAT_NOTIFICATION_ID } from './hooks/use-meeting-notifications';
 export { useRunAction } from './hooks/use-run-action';
+export { useVideoQualityHint } from './hooks/use-video-quality-hint';
 export { useErrorMessage } from './hooks/use-error-message';
 export { useFormat } from './hooks/use-format';
 export { useNow } from './hooks/use-now';

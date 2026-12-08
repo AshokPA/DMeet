@@ -5,6 +5,7 @@ import { captureCamera, captureMicrophone, captureScreen, captureUserMedia, type
 import { Publisher } from './media/publisher.js';
 import { Subscriber, type RemoteTrack } from './media/subscriber.js';
 import { Telemetry, type TelemetryOptions } from './media/telemetry.js';
+import { lowerQuality, NetworkQualityCap } from './media/quality.js';
 import { Participant } from './participant.js';
 import {
   canModerate,
@@ -19,6 +20,7 @@ import {
   type RequestResult,
   type Role,
   type TrackSource,
+  type VideoQuality,
   type WaitingParticipant,
 } from './protocol.js';
 import { SignalingClient } from './signaling.js';
@@ -95,6 +97,8 @@ export interface MeetingContext {
   reconnect: boolean;
   telemetry: TelemetryOptions | false;
   log: Logger;
+  /** Send the camera in three sizes (DMeetOptions.simulcast). */
+  simulcast: boolean;
 }
 
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 8000];
@@ -132,6 +136,13 @@ export class Meeting extends Emitter<MeetingEvents> {
   private cameraOff = false;
 
   private resumeToken: string | null = null;
+  /** Camera quality the app asked for, per participant (setVideoQuality). */
+  private videoWishes = new Map<string, VideoQuality>();
+  /** What was last sent to the server, per participant. */
+  private videoSent = new Map<string, VideoQuality>();
+  private networkCap = new NetworkQualityCap();
+  private qualityTimer: ReturnType<typeof setInterval> | null = null;
+  private lastVideoPackets = { received: 0, lost: 0 };
   private iceServers: IceServer[] = [];
   private admission: { resolve: (r: JoinedResult) => void; reject: (e: DMeetError) => void } | null = null;
   private telemetry: Telemetry | null = null;
@@ -354,6 +365,25 @@ export class Meeting extends Emitter<MeetingEvents> {
     await this.setHand(false);
   }
 
+  /**
+   * The camera quality you want to receive from one participant, e.g. 'low' for a small tile and
+   * 'high' for the spotlight. Has an effect for people whose app sends simulcast; for others it is
+   * kept and does nothing. The SDK also lowers quality by itself when your network loses packets,
+   * and raises it again when it recovers: you get the smaller of the two.
+   */
+  /** You send your camera in three sizes (the `simulcast` option of `new DMeet()`). */
+  get isSimulcast(): boolean {
+    return this.ctx.simulcast;
+  }
+
+  async setVideoQuality(participantId: string, quality: VideoQuality): Promise<void> {
+    this.assertJoined();
+    if (quality !== 'low' && quality !== 'medium' && quality !== 'high') throw new DMeetError('invalid-request', `Unknown video quality "${String(quality)}".`);
+    if (!this.remotes.has(participantId)) throw new DMeetError('not-found', 'That person is not in the meeting.');
+    this.videoWishes.set(participantId, quality);
+    await this.sendVideoQuality(participantId);
+  }
+
   /** Send an emoji reaction to everyone (e.g. "👍", "❤️", "😂"). */
   async sendReaction(emoji: string): Promise<void> {
     this.assertJoined();
@@ -489,7 +519,7 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.waitingReason = null;
     this.subscriber = new Subscriber(impl, this.iceServers, this.signaling!, log);
     this.subscriber.on('tracks', (tracks) => this.applyRemoteTracks(tracks));
-    this.publisher = new Publisher(impl, this.iceServers, this.signaling!, log);
+    this.publisher = new Publisher(impl, this.iceServers, this.signaling!, log, this.ctx.simulcast);
     this.publisher.on('connectionState', (s) => this.telemetry?.onConnectionState('publisher', s));
     this.subscriber.on('connectionState', (s) => this.telemetry?.onConnectionState('subscriber', s));
 
@@ -511,6 +541,7 @@ export class Meeting extends Emitter<MeetingEvents> {
 
     this.setState('joined');
     this.telemetry?.start(this.iceServers);
+    this.startQualityChecks();
     await this.publisher.start(this.micTrack, this.cameraOff ? null : this.cameraTrack);
     if (this.screenTracks) await this.publisher.startScreen(this.screenTracks.video, this.screenTracks.audio);
   }
@@ -573,6 +604,8 @@ export class Meeting extends Emitter<MeetingEvents> {
         const participant = this.remotes.get(participantId);
         if (!participant) break;
         this.remotes.delete(participantId);
+        this.videoWishes.delete(participantId);
+        this.videoSent.delete(participantId);
         if (this.activeSpeaker === participant) {
           this.activeSpeaker = null;
           this.emit('activeSpeakerChanged', null);
@@ -708,6 +741,59 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.emit('participantUpdated', this.local!);
   }
 
+  // ================================================================ internals: simulcast
+
+  /** After every join: the server may be new (reconnect), so send every wish again, and watch the network. */
+  private startQualityChecks(): void {
+    if (this.qualityTimer) clearInterval(this.qualityTimer);
+    this.qualityTimer = null;
+    this.videoSent.clear();
+    this.lastVideoPackets = { received: 0, lost: 0 };
+    // Runs whatever our own setting: others may send simulcast.
+    for (const id of this.videoWishes.keys()) void this.sendVideoQuality(id).catch(() => undefined);
+    this.qualityTimer = setInterval(() => void this.checkNetworkQuality(), 4000);
+  }
+
+  /** Reads loss on the video we receive and moves the network cap; resends qualities when it moves. */
+  private async checkNetworkQuality(): Promise<void> {
+    const pc = this.subscriber?.connection;
+    if (!pc) return;
+    let received = 0;
+    let lost = 0;
+    try {
+      (await pc.getStats()).forEach((r: { type?: string; kind?: string; packetsReceived?: number; packetsLost?: number }) => {
+        if (r.type !== 'inbound-rtp' || r.kind !== 'video') return;
+        received += r.packetsReceived ?? 0;
+        lost += Math.max(0, r.packetsLost ?? 0);
+      });
+    } catch {
+      return;
+    }
+    const last = this.lastVideoPackets;
+    this.lastVideoPackets = { received, lost };
+    // Counters restart when streams are added or removed: skip that check.
+    if (received < last.received || lost < last.lost) return;
+    const before = this.networkCap.quality;
+    const cap = this.networkCap.update(received - last.received, lost - last.lost);
+    if (cap === before) return;
+    this.ctx.log.debug(`network video cap ${before} → ${cap}`);
+    for (const id of this.remotes.keys()) void this.sendVideoQuality(id).catch(() => undefined);
+  }
+
+  /** Sends min(the app's wish, the network cap) for one participant, if it changed. */
+  private async sendVideoQuality(participantId: string): Promise<void> {
+    if (this.state !== 'joined') return;
+    const quality = lowerQuality(this.videoWishes.get(participantId) ?? 'high', this.networkCap.quality);
+    if (this.videoSent.get(participantId) === quality) return;
+    this.videoSent.set(participantId, quality);
+    try {
+      await this.request('set-video-quality', { participantId, quality });
+    } catch (err) {
+      this.videoSent.delete(participantId);
+      throw err;
+    }
+  }
+
   private request<M extends Method>(method: M, params: RequestParams<M>): Promise<RequestResult<M>> {
     if (!this.signaling) return Promise.reject(new DMeetError('invalid-state', 'Not connected.'));
     return this.signaling.request(method, params);
@@ -733,6 +819,8 @@ export class Meeting extends Emitter<MeetingEvents> {
   }
 
   private closeMedia(): void {
+    if (this.qualityTimer) clearInterval(this.qualityTimer);
+    this.qualityTimer = null;
     this.publisher?.close();
     this.subscriber?.close();
     this.publisher = null;

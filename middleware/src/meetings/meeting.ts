@@ -13,6 +13,7 @@ import type {
   SubscribedStream,
   TelemetryReport,
   TrackSource,
+  VideoQuality,
   WaitingParticipant,
 } from '@dmeet/core/protocol';
 import { uuidv7, type MeetingPolicy, type ParticipantJoinedData, type RtcEventType, type SessionEndReason } from '@dmeet/contracts';
@@ -27,6 +28,8 @@ import { ANONYMOUS, Participant, type Identity } from './participant.js';
 
 const MAX_CHAT_HISTORY = 500;
 const SLOW_LINK_EVERY_MS = 10_000;
+/** Simulcast layer per quality. The media server numbers them from the smallest (0) up. */
+const SUBSTREAM: Record<VideoQuality, number> = { low: 0, medium: 1, high: 2 };
 
 type JoinParams = RequestParams<'join'>;
 type WaitReason = 'lobby' | 'host-not-here';
@@ -392,6 +395,8 @@ export class Meeting {
     close?: { closeCode?: number; closeReason?: string },
   ): Promise<void> {
     if (!this.participants.delete(p.id)) return;
+    // Others' quality wishes about them stay while they can still come back as the same person.
+    if (!resumable) for (const other of this.participants.values()) other.videoQuality.delete(p.id);
     if (reason !== 'disconnected' || close) {
       this.emit('participant.left', {
         participantId: p.id,
@@ -451,6 +456,7 @@ export class Meeting {
     }
     if (!answer) throw new RequestError('media-server-error', 'The media server sent no answer.');
     p.streams = streams;
+    p.simulcast = /^a=simulcast:/m.test(sdp);
     this.broadcast('participant-updated', p.info());
     // First publish: others subscribe once the media server reports 'webrtcup'. Renegotiation (screen share): now.
     if (p.mediaUp) this.syncOthers(p);
@@ -590,7 +596,49 @@ export class Meeting {
   }
 
   private applySubscribedStreams(p: Participant, streams: PluginData[]): void {
-    p.sub.current = new Set(streams.filter((s) => s.type !== 'data' && s.active !== false && s.feed_id).map((s) => `${s.feed_id}:${s.feed_mid}`));
+    const live = streams.filter((s) => s.type !== 'data' && s.active !== false && s.feed_id);
+    const before = p.sub.mids;
+    p.sub.current = new Set(live.map((s) => `${s.feed_id}:${s.feed_mid}`));
+    p.sub.mids = new Map(live.map((s) => [`${s.feed_id}:${s.feed_mid}`, String(s.mid)]));
+    // A camera that was just subscribed starts at the quality this person asked for earlier.
+    for (const [targetId, quality] of p.videoQuality) {
+      const key = this.cameraKey(targetId);
+      if (key && p.sub.mids.has(key) && before.get(key) !== p.sub.mids.get(key)) void this.applyVideoQuality(p, targetId, quality);
+    }
+  }
+
+  // ================================================================ simulcast
+
+  /**
+   * Which camera layer p receives from one participant. The media server sends that layer, or a smaller
+   * one while it stalls. Kept even while the target sends one size, in case they turn simulcast on later.
+   */
+  async setVideoQuality(p: Participant, targetId: string, quality: VideoQuality): Promise<void> {
+    if (targetId === p.id) return;
+    this.target(targetId);
+    if (p.videoQuality.get(targetId) === quality) return;
+    p.videoQuality.set(targetId, quality);
+    await this.applyVideoQuality(p, targetId, quality);
+  }
+
+  private async applyVideoQuality(p: Participant, targetId: string, quality: VideoQuality): Promise<void> {
+    if (!this.participants.get(targetId)?.simulcast) return; // one size: nothing to pick
+    const key = this.cameraKey(targetId);
+    const mid = key ? p.sub.mids.get(key) : undefined;
+    const subscriber = p.media?.subscriber;
+    if (!mid || !subscriber) return; // applied when the subscription appears (applySubscribedStreams)
+    try {
+      await subscriber.message({ request: 'configure', streams: [{ mid, substream: SUBSTREAM[quality] }] });
+    } catch (err) {
+      this.log.debug({ participant: p.id, target: targetId, err: (err as Error).message }, 'video quality not applied');
+    }
+  }
+
+  /** "feedId:mid" of someone's camera stream, if they publish one. */
+  private cameraKey(participantId: string): string | null {
+    const t = this.participants.get(participantId);
+    const camera = t?.streams.find((s) => s.source === 'camera');
+    return t?.media && camera ? `${t.media.feedId}:${camera.mid}` : null;
   }
 
   private describeSubscribedStreams(streams: PluginData[]): SubscribedStream[] {

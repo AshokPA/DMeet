@@ -161,6 +161,51 @@ check(
     priorities.filter((p) => p.kind === 'video').every((p) => p.priority === 'low'),
   JSON.stringify(priorities.map(({ kind, priority, networkPriority }) => ({ kind, priority, networkPriority }))),
 );
+// Simulcast follows the DMeet server's SIMULCAST setting: three camera sizes when on, one when off.
+const layers = await a.page.evaluate(() => ({
+  simulcast: window.meeting.isSimulcast,
+  rids: window.__pcs.flatMap((pc) =>
+    pc
+      .getSenders()
+      .filter((s) => s.track?.kind === 'video')
+      .map((s) =>
+        s
+          .getParameters()
+          .encodings.map((e) => e.rid ?? '-')
+          .join(','),
+      ),
+  ),
+}));
+check(
+  `Camera sends ${layers.simulcast ? 'three sizes (simulcast on)' : 'one size (simulcast off)'}`,
+  layers.rids.length === 1 && layers.rids[0] === (layers.simulcast ? 'h,m,l' : '-'),
+  JSON.stringify(layers),
+);
+if (layers.simulcast) {
+  // Priya asks for Ashok's smallest layer: what she receives shrinks to the size of his "l" layer.
+  const lowWidth = await a.page.evaluate(async () => {
+    let w = 0;
+    for (const pc of window.__pcs) (await pc.getStats()).forEach((r) => r.type === 'outbound-rtp' && r.rid === 'l' && (w = r.frameWidth ?? 0));
+    return w;
+  });
+  const received = () =>
+    b.page.evaluate(async () => {
+      let w = 0;
+      for (const pc of window.__pcs) (await pc.getStats()).forEach((r) => r.type === 'inbound-rtp' && r.kind === 'video' && (w = Math.max(w, r.frameWidth ?? 0)));
+      return w;
+    });
+  // Let the tiles settle first: each one asks for the size it is shown at, shortly after it resizes.
+  await sleep(1500);
+  const before = await received();
+  await b.page.evaluate(() => window.meeting.setVideoQuality(window.meeting.participants[0].id, 'low'));
+  let after = before;
+  for (let i = 0; i < 30 && after !== lowWidth; i++) {
+    await sleep(500);
+    after = await received();
+  }
+  check('Priya gets the smallest layer after asking for low quality', lowWidth > 0 && after === lowWidth, `${before} → ${after} (smallest layer ${lowWidth})`);
+  await b.page.evaluate(() => window.meeting.setVideoQuality(window.meeting.participants[0].id, 'high'));
+}
 // Microphones play through their own <audio>, so they work whether or not cameras are on.
 check(
   'Ashok hears Priya (audio element playing)',

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ParticipantInfo, PublishedStream, Role } from '@dmeet/core/protocol';
+import type { ParticipantInfo, PublishedStream, Role, VideoQuality } from '@dmeet/core/protocol';
 import type { ParticipantKind } from '@dmeet/contracts';
 import type { Jsep, MediaHandle, MediaSession, PluginData } from '../media/client.js';
 import type { ClientConnection } from '../signaling/client-connection.js';
@@ -17,6 +17,8 @@ export interface MediaResources {
 export interface SubscriptionState {
   /** "feedId:mid" of every stream currently subscribed. */
   current: Set<string>;
+  /** Subscriber-side mid of each subscribed stream, by "feedId:mid" (to pick a simulcast layer). */
+  mids: Map<string, string>;
   /** A renegotiation is running (waiting for the media server or for the client's answer). */
   busy: boolean;
   /** Something changed while busy: sync again afterwards. */
@@ -60,6 +62,10 @@ export class Participant {
   client: ClientConnection | null = null;
   media: MediaResources | null = null;
   sub: SubscriptionState = Participant.freshSubscription();
+  /** Their camera is sent in several sizes (their app turned on simulcast; seen in the offer). */
+  simulcast = false;
+  /** Camera quality this participant asked to receive from others (simulcast), by their participant id. */
+  videoQuality = new Map<string, VideoQuality>();
 
   /** The socket currently carrying this participant (connection_id in Insights). */
   connectionId: string | null = null;
@@ -77,7 +83,7 @@ export class Participant {
   }
 
   static freshSubscription(): SubscriptionState {
-    return { current: new Set(), busy: false, dirty: false, queuedOffer: null, retries: 0 };
+    return { current: new Set(), mids: new Map(), busy: false, dirty: false, queuedOffer: null, retries: 0 };
   }
 
   info(): ParticipantInfo {

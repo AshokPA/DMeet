@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { galleryLayout } from '../src/lib/gallery-layout';
+import { videoQualityFor } from '../src/lib/video-quality';
 import { generateMeetingCode, isValidMeetingCode, meetingLink, parseMeetingCode } from '../src/lib/meeting-code';
 
 describe('meeting codes', () => {
@@ -51,5 +52,14 @@ describe('galleryLayout', () => {
     const rows = Math.ceil(count / columns);
     assert.ok(columns * tileWidth + gap * (columns - 1) <= width);
     assert.ok(rows * (tileWidth / aspect) + gap * (rows - 1) <= height + 1);
+  });
+});
+
+describe('video quality for a tile', () => {
+  it('picks the smallest camera size that still fills the tile', () => {
+    assert.equal(videoQualityFor(200), 'low');
+    assert.equal(videoQualityFor(300, 2), 'medium'); // a sharp (2x) screen needs more pixels
+    assert.equal(videoQualityFor(640), 'medium');
+    assert.equal(videoQualityFor(1100), 'high');
   });
 });

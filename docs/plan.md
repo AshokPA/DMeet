@@ -140,7 +140,8 @@ The backend and database design for all of this (accounts, companies, participan
 - [x] TURN server (coturn) so users behind strict networks can connect. Done on the cloud VM.
 - [x] Lock down the media server: `admin_key` set, ports 8188 and 8088 reachable only from the server itself, https/wss in production.
 - [x] Network quality and stats events in the SDK (`telemetry`).
-- [ ] Adaptive video quality (simulcast) for larger meetings.
+- [x] Adaptive video quality (simulcast) for larger meetings: the SDK option `simulcast`, off by default.
+- [ ] Redundant audio (RED), so voice survives bursts of packet loss. Needs StreamHub's room plugin to accept it from senders and offer it to viewers (stripping it for apps that can't take it), a rebuild in WSL and a StreamHub restart; then the SDK prefers it. Postponed on 2026-12-08.
 - [ ] Test on Firefox and Safari.
 
 **Phase 2: the company suite** (detailed, with delivery phases 0–7, in [backend/plan.md §14](backend/plan.md#14-delivery-plan))
@@ -212,3 +213,4 @@ The worker deletes old data every night at 03:17 (server time), in batches. Chan
 | 2026-12-08 | ESLint 9 (typescript-eslint, react-hooks, jsx-a11y) and Prettier (180 columns); GitHub Actions runs typecheck, lint, format, unit tests, build, a production-build browser test and `npm audit` | The coding standards check themselves. Browser tests that need StreamHub stay local. |
 | 2026-12-08 | Open, to decide before messaging (review F16): how events reach people on different DMeet servers. Proposal: Valkey pub/sub between servers, each meeting assigned to one server by its code | Live meetings live in one process's memory today; chat and presence will need more than one server. |
 | 2026-12-08 | Voice before video: the SDK sends audio at high WebRTC priority (`priority` and `networkPriority`), video at low | On a weak connection the browser slows video first, so speech keeps flowing. The first of the network items; simulcast and redundant audio (RED) are next to consider. |
+| 2026-12-08 | Simulcast is an SDK option, `new DMeet({ simulcast: true })`, off by default (web app: `VITE_DMEET_SIMULCAST=true`). Cameras then send three sizes (rids h/m/l, 650/250/100 kbps); each tile asks for the size it's shown at (`useVideoQualityHint` in `@dmeet/shared`), and the SDK steps down on receive loss above 8%. The DMeet server sees simulcast in the sender's offer and ignores size requests for one-size senders | The app that integrates DMeet decides, not the server. Small tiles and weak networks get small streams, and one viewer's bad connection no longer lowers everyone's video. Off by default because the sender uploads more. Redundant audio (RED) needs a change in StreamHub's room plugin, which doesn't accept it yet. |

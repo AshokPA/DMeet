@@ -112,6 +112,9 @@ export interface JoinedResult {
   iceServers: IceServer[];
 }
 
+/** Which camera layer a viewer receives from someone who sends simulcast. */
+export type VideoQuality = 'low' | 'medium' | 'high';
+
 export interface WaitingResult {
   status: 'waiting';
   /** 'lobby': a host must admit you. 'host-not-here': you'll be let in when a host joins. */
@@ -240,6 +243,12 @@ export interface Requests {
   'send-chat': { params: { text: string; toId?: string | null }; result: { message: ChatMessage } };
   'set-hand': { params: { raised: boolean }; result: Record<string, never> };
   'send-reaction': { params: { emoji: string }; result: Record<string, never> };
+  /**
+   * The camera quality you want to receive from one participant (their simulcast layer). The SDK sends
+   * this itself, from the app's wish (setVideoQuality) and your network. Ignored for someone who sends
+   * one size (their app didn't turn on simulcast).
+   */
+  'set-video-quality': { params: { participantId: string; quality: VideoQuality }; result: Record<string, never> };
 
   /** Connection quality and client events for Meeting Insights. Sent by the SDK about every 30 seconds. */
   telemetry: { params: TelemetryReport; result: Record<string, never> };

@@ -89,6 +89,7 @@ const schemas = {
       .optional(),
   }),
   'send-reaction': z.object({ emoji: z.string().min(1).max(16) }),
+  'set-video-quality': z.object({ participantId: id, quality: z.enum(['low', 'medium', 'high']) }),
   'mute-participant': z.object({ participantId: id }),
   'mute-all': empty,
   'request-unmute': z.object({ participantId: id }),
@@ -152,6 +153,7 @@ const handlers: { [M in Exclude<Method, 'join'>]: { moderator?: boolean; run: Ha
   'send-chat': { run: ({ meeting, me }, p) => ({ message: meeting.sendChat(me, p.text, p.toId ?? null) }) },
   'set-hand': { run: ({ meeting, me }, p) => (meeting.setHand(me, p.raised), ok) },
   'send-reaction': { run: ({ meeting, me }, p) => (meeting.sendReaction(me, p.emoji), ok) },
+  'set-video-quality': { run: async ({ meeting, me }, p) => (await meeting.setVideoQuality(me, p.participantId, p.quality), ok) },
   telemetry: { run: ({ meeting, me }, p) => (meeting.recordTelemetry(me, p), ok) },
 
   'mute-participant': {

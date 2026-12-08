@@ -73,8 +73,11 @@ new DMeet({
   requestTimeoutMs: 15000,
   reconnect: true,           // rejoin automatically after a dropped connection
   telemetry: true,           // connection quality and client events for Meeting Insights; or { sampleIntervalMs, sendIntervalMs }; false to turn off
+  simulcast: false,          // true: send your camera in three sizes, so each viewer gets the one that fits
 });
 ```
+
+**Simulcast.** With `simulcast: true` your camera goes out in three sizes (full, half and quarter resolution, about 1 Mbps in all), and the media server forwards one to each viewer. A viewer gets a small stream for a thumbnail or on a weak network, while others still get the full one. Viewers need no setting: their SDK asks for a size (`setVideoQuality()`, plus an automatic step down while their network loses packets), and the server ignores that for people who send one size. It costs the sender more upload, so it is off by default.
 
 **Telemetry.** While joined, the SDK reads `getStats()` every 10 seconds (packet loss, round trip, jitter, bitrate, frame rate, which network path was picked) and sends a batch over the meeting socket every 30 seconds, along with device errors and failed connections. It never contains media, chat or device names. The DMeet server stores it for Meeting Insights, where hosts and admins see why a call went wrong. Pass `telemetry: false` to turn it off.
 
@@ -136,6 +139,7 @@ The ticket sets your name, role (the organizer joins as host, co-hosts as co-hos
 | `messages` | Chat history, including messages sent before you joined |
 | `waitingRoom` | People waiting to be admitted (hosts and co-hosts only) |
 | `isJoined`, `canModerate`, `isMicEnabled`, `isCameraEnabled`, `isScreenSharing` | Shortcuts |
+| `isSimulcast` | You send your camera in three sizes (the `simulcast` option of `new DMeet()`) |
 
 ### Your media
 
@@ -146,6 +150,7 @@ The ticket sets your name, role (the organizer joins as host, co-hosts as co-hos
 | `startScreenShare({ audio })` / `stopScreenShare()` | Shares alongside your camera. Stopping from the browser's own "Stop sharing" bar also works. |
 | `switchMicrophone(deviceId)` / `switchCamera(deviceId)` | Changes device mid-call without renegotiating. |
 | `flipCamera()` | Switches between front and back camera (mobile). |
+| `setVideoQuality(participantId, quality)` | `'low'`, `'medium'` or `'high'`: the size of someone's camera you want to receive, for example `'low'` for a thumbnail. Has an effect for people who send simulcast; for others it is kept and does nothing. The SDK also steps quality down by itself when your network loses packets, and back up when it recovers; you get the lower of the two. Rejects with `not-found` for someone not in the meeting. |
 
 ### Interaction
 
