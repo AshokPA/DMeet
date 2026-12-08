@@ -11,6 +11,8 @@ This package follows [semantic versioning](https://semver.org): a change that ca
 
 ### Changed
 
+- Voice before video: microphone and screen-share audio are sent at high priority (bandwidth share and network marking), video at low. When bandwidth runs short, the browser slows video first and speech keeps flowing. Nothing to change in your app; WebRTC implementations without these settings send as before.
+
 - Publishing media now always rejects with a `DMeetError`: `invalid-state` when the connection isn't ready, `media-error` (with the original error as `cause`) when the browser fails.
 
 ## 0.1.0

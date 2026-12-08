@@ -146,6 +146,21 @@ const b = await browser('Priya', { theme: 'dark' });
 check('Priya joined', await join(b));
 check('Ashok sees Priya video', await remoteVideo(a, 'Priya'));
 check('Priya sees Ashok video', await remoteVideo(b, 'Ashok'));
+// Voice before video: the browser slows video first when bandwidth runs short.
+const priorities = await a.page.evaluate(() =>
+  window.__pcs.flatMap((pc) =>
+    pc
+      .getSenders()
+      .filter((s) => s.track)
+      .map((s) => ({ kind: s.track.kind, ...s.getParameters().encodings[0] })),
+  ),
+);
+check(
+  'Microphone sent at high priority, camera at low',
+  priorities.some((p) => p.kind === 'audio' && p.priority === 'high' && p.networkPriority === 'high') &&
+    priorities.filter((p) => p.kind === 'video').every((p) => p.priority === 'low'),
+  JSON.stringify(priorities.map(({ kind, priority, networkPriority }) => ({ kind, priority, networkPriority }))),
+);
 // Microphones play through their own <audio>, so they work whether or not cameras are on.
 check(
   'Ashok hears Priya (audio element playing)',

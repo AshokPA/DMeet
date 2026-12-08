@@ -94,7 +94,14 @@ export class Publisher extends Emitter<PublisherEvents> {
   }
 
   private addTransceiver(source: TrackSource, kind: TrackKind, track: MediaStreamTrack | null): void {
-    const transceiver = this.pc.addTransceiver(track ?? kind, { direction: 'sendonly' });
+    let transceiver: RTCRtpTransceiver;
+    try {
+      transceiver = this.pc.addTransceiver(track ?? kind, { direction: 'sendonly', sendEncodings: [encodingFor(kind)] as RTCRtpEncodingParameters[] });
+    } catch (err) {
+      // A WebRTC implementation that rejects sendEncodings here (some React Native versions) still sends, without priority.
+      this.log.debug('sending without priority hints', err);
+      transceiver = this.pc.addTransceiver(track ?? kind, { direction: 'sendonly' });
+    }
     this.transceivers.set(source, transceiver);
   }
 
@@ -129,6 +136,21 @@ export class Publisher extends Emitter<PublisherEvents> {
     }
     return streams;
   }
+}
+
+/** WebRTC priority levels (RTCPriorityType); not in every TypeScript DOM library, so declared here. */
+type Priority = 'very-low' | 'low' | 'medium' | 'high';
+
+/**
+ * Voice before video. When bandwidth runs short, the browser shares it out by priority: audio is
+ * marked high, so video slows down (lower resolution and frame rate) first and speech keeps flowing.
+ * `priority` sets the share of bandwidth; `networkPriority` sets the packets' DSCP marking, which
+ * routers that honor it (many office and Wi-Fi networks) use to send voice first. Video keeps the
+ * browser's default (low). Browsers that don't know these fields ignore them.
+ */
+export function encodingFor(kind: TrackKind): { priority: Priority; networkPriority: Priority } {
+  const priority: Priority = kind === 'audio' ? 'high' : 'low';
+  return { priority, networkPriority: priority };
 }
 
 /** Browser WebRTC errors (InvalidStateError, OperationError…) become DMeetError, so every public SDK method rejects with DMeetError. */
