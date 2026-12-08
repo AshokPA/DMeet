@@ -2,7 +2,7 @@
 
 DMeet is a company suite along the lines of Microsoft Teams: messaging, one-to-one and group calls, meetings and calendar. Video meetings (like Google Meet) are built; the rest is planned in [docs/plan.md](docs/plan.md). It ships as our own apps (web now, then desktop with Electron and mobile with React Native) and as a sellable SDK (`@dmeet/core` + `@dmeet/react`).
 
-Goals, roadmap and decisions: [docs/plan.md](docs/plan.md). Read it before starting a feature, and update its Status and Decisions log when one lands.
+Goals, roadmap and decisions: [docs/plan.md](docs/plan.md). Read it before starting a feature, and update its Status and Decisions log when one lands. Every built feature is ticked in [docs/features.md](docs/features.md): add a line there too when a feature lands.
 
 ## Layout
 
