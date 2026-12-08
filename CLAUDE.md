@@ -25,6 +25,7 @@ This is an npm-workspaces monorepo. `apps/*` are things you run, and `packages/*
 | `middleware/src/media` | The DMeet server's client for StreamHub. `wire.ts` holds StreamHub's wire strings (`streamhub-protocol`, `streamhub.plugin.videoroom`). |
 | `frontend` | The original plain-JS reference app on the SDK (port 3000). Kept as a no-framework integration sample; new UI work goes in `apps/web`. |
 | `tests/e2e` | puppeteer-core end-to-end tests: `npm run test:web` (React app), `npm run test:e2e` (reference app), `npm run test:pair`, `npm run test:portal` (portal, meetings with tickets, Insights) |
+| `streamhub` | Source of DMeet StreamHub, the media server (C, GPLv3: keep its copyright notices and `COPYING`). A copy of the renamed source that `setup/streamhub/build.sh` builds in WSL; build it there, not on Windows. |
 | `setup` | `install-data.sh` / `start-data.sh` (PostgreSQL 18 and Valkey in WSL), `build-streamhub.sh` / `start-streamhub.sh` (WSL). `setup/streamhub/`: the shared StreamHub build (`build.sh`, `brand.sh`, upstream pin, license notes in its README) |
 | `deploy` | One-server install on a Google Cloud VM + DuckDNS domain: `install.sh`, `update.sh`, guide in `deploy/README.md` |
 
