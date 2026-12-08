@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ParticipantInfo, PublishedStream, Role, VideoQuality } from '@dmeet/core/protocol';
+import type { ParticipantInfo, PublishedStream, Role, SubscribedStream, VideoQuality } from '@dmeet/core/protocol';
 import type { ParticipantKind } from '@dmeet/contracts';
 import type { Jsep, MediaHandle, MediaSession, PluginData } from '../media/client.js';
 import type { ClientConnection } from '../signaling/client-connection.js';
@@ -19,6 +19,12 @@ export interface SubscriptionState {
   current: Set<string>;
   /** Subscriber-side mid of each subscribed stream, by "feedId:mid" (to pick a simulcast layer). */
   mids: Map<string, string>;
+  /** The media server's last list of subscribed streams (an ICE-restart offer doesn't repeat it). */
+  lastStreams: PluginData[];
+  /** The offer sent to the client and not answered yet: sent again if their socket drops and comes back. */
+  offered: { sdp: string; streams: SubscribedStream[] } | null;
+  /** The client asked for an ICE restart while a renegotiation was running: do it next. */
+  restart: boolean;
   /** A renegotiation is running (waiting for the media server or for the client's answer). */
   busy: boolean;
   /** Something changed while busy: sync again afterwards. */
@@ -62,6 +68,8 @@ export class Participant {
   client: ClientConnection | null = null;
   media: MediaResources | null = null;
   sub: SubscriptionState = Participant.freshSubscription();
+  /** Their socket dropped and their seat and media are kept until this timer fires (see Meeting.markAway). */
+  away: NodeJS.Timeout | null = null;
   /** Their camera is sent in several sizes (their app turned on simulcast; seen in the offer). */
   simulcast = false;
   /** Camera quality this participant asked to receive from others (simulcast), by their participant id. */
@@ -83,7 +91,7 @@ export class Participant {
   }
 
   static freshSubscription(): SubscriptionState {
-    return { current: new Set(), mids: new Map(), busy: false, dirty: false, queuedOffer: null, retries: 0 };
+    return { current: new Set(), mids: new Map(), lastStreams: [], offered: null, restart: false, busy: false, dirty: false, queuedOffer: null, retries: 0 };
   }
 
   info(): ParticipantInfo {
@@ -96,6 +104,7 @@ export class Participant {
       cameraOff: this.cameraOff,
       screenSharing: this.screenSharing,
       handRaised: this.handRaised,
+      reconnecting: this.away !== null,
       streams: this.streams,
     };
   }

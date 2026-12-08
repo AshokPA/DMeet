@@ -199,6 +199,10 @@ export class Meeting {
     if (this.ended) throw new RequestError('meeting-ended', 'This meeting has ended.');
     if (this.policy?.cancelled) throw new RequestError('meeting-ended', 'This meeting was cancelled.');
 
+    // Someone whose socket dropped a moment ago comes back in place, media and all when their client kept it.
+    const away = this.findAway(params.resumeToken, identity.userId);
+    if (away) return this.comeBack(away, client, params);
+
     // A dropped participant can rejoin as themselves: with the resume token, or (signed-in) as the same user.
     let resumed = params.resumeToken ? this.takeResumable(params.resumeToken) : null;
     if (!resumed && identity.userId) {
@@ -303,7 +307,15 @@ export class Meeting {
     client.joinedAs = { sessionId: this.sessionId, code: this.id, participantId: p.id };
     if (isModerator(p.role)) setImmediate(() => void this.releaseHostWaiters());
 
-    const result: JoinedResult = {
+    const result = this.joinedResult(p, false);
+    this.broadcast('participant-joined', p.info(), p);
+    // After the join response has gone out: subscribe them to everyone already publishing.
+    setImmediate(() => void this.syncSubscriptions(p));
+    return result;
+  }
+
+  private joinedResult(p: Participant, mediaKept: boolean): JoinedResult {
+    return {
       status: 'joined',
       self: p.info(),
       meeting: this.info(),
@@ -312,21 +324,84 @@ export class Meeting {
       waiting: isModerator(p.role) ? this.waitingList() : [],
       resumeToken: p.resumeToken,
       iceServers: iceServersFor(p.id),
+      mediaKept,
     };
-    this.broadcast('participant-joined', p.info(), p);
-    // After the join response has gone out: subscribe them to everyone already publishing.
-    setImmediate(() => void this.syncSubscriptions(p));
-    return result;
   }
 
   async leave(p: Participant): Promise<void> {
     await this.removeParticipant(p, 'left');
   }
 
-  /** The participant's socket dropped: keep their seat for a while so they can resume. */
+  /**
+   * The participant's socket dropped. Usually that's a network change (Wi-Fi to mobile data): they stay
+   * in the meeting with their media for a while, shown as reconnecting, so they can come back in place.
+   */
   onClientClosed(p: Participant, closeCode?: number, closeReason?: string, serverStopping = false): void {
     // When this server is stopping, the session end tells the story: no per-person drop.
-    void this.removeParticipant(p, 'disconnected', true, serverStopping ? undefined : { closeCode, closeReason });
+    const close = serverStopping ? undefined : { closeCode, closeReason };
+    if (!serverStopping && p.media && config.resumeGraceMs > 0 && this.participants.get(p.id) === p) this.markAway(p, close);
+    else void this.removeParticipant(p, 'disconnected', true, close);
+  }
+
+  private markAway(p: Participant, close: { closeCode?: number; closeReason?: string } | undefined): void {
+    this.emitLeft(p, 'disconnected', close); // Insights: the drop, as before; 'participant.resumed' if they come back
+    p.client?.detach();
+    p.client = null;
+    if (this.speaking.delete(p.id)) this.broadcast('speaking', { participantId: p.id, speaking: false });
+    p.away = setTimeout(() => {
+      p.away = null;
+      void this.removeParticipant(p, 'disconnected', false, undefined, { seatReleased: !!close });
+    }, config.resumeGraceMs);
+    this.log.info({ participant: p.id }, 'participant reconnecting');
+    this.broadcast('participant-updated', p.info());
+  }
+
+  private findAway(resumeToken: string | undefined, userId: string | null | undefined): Participant | null {
+    const away = [...this.participants.values()].filter((p) => p.away);
+    return (resumeToken && away.find((p) => p.resumeToken === resumeToken)) || (userId && away.find((p) => p.identity.userId === userId)) || null;
+  }
+
+  /** Someone reconnecting is back. With their old connections still alive on both sides, nothing else changes. */
+  private async comeBack(p: Participant, client: ClientConnection, params: JoinParams): Promise<JoinedResult> {
+    clearTimeout(p.away!);
+    p.away = null;
+    if (params.keepMedia && p.media) return this.resumeInPlace(p, client, params);
+    // A new page or device: it brings new connections, so the media is replaced too.
+    const media = p.media;
+    p.media = null;
+    if (media) {
+      this.feeds.delete(media.feedId);
+      void media.session.destroy();
+    }
+    this.log.info({ participant: p.id }, 'participant resumed');
+    return this.enter(p, client, params, true);
+  }
+
+  private resumeInPlace(p: Participant, client: ClientConnection, params: JoinParams): JoinedResult {
+    p.client = client;
+    p.connectionId = client.id;
+    p.clientInfoSent = false;
+    p.displayName = params.displayName;
+    p.micMuted = params.micMuted;
+    p.cameraOff = params.cameraOff;
+    client.attach(this, p);
+    client.joinedAs = { sessionId: this.sessionId, code: this.id, participantId: p.id };
+    this.log.info({ participant: p.id }, 'participant resumed in place');
+    this.emit('participant.resumed', { participantId: p.id, connectionId: client.id, data: { ...this.joinedData(p), mediaKept: true } });
+    this.emit('connection.opened', { participantId: p.id, connectionId: client.id, data: { userAgent: client.userAgent, ipHash: client.ipHash } });
+    const result = this.joinedResult(p, true);
+    this.broadcast('participant-updated', p.info(), p);
+    // After the response: an offer they missed while away goes out again, then whatever changed meanwhile.
+    setImmediate(() => {
+      if (p.client !== client) return;
+      if (p.sub.offered) {
+        client.send('subscriber-offer', p.sub.offered);
+        p.sub.dirty = true;
+      } else {
+        void this.syncSubscriptions(p);
+      }
+    });
+    return result;
   }
 
   /** The media server reports heavy packet loss for this participant. */
@@ -393,18 +468,16 @@ export class Meeting {
     reason: 'left' | 'removed' | 'disconnected',
     resumable = false,
     close?: { closeCode?: number; closeReason?: string },
+    /** Their grace period after a drop ran out: the drop was already recorded. */
+    afterAway?: { seatReleased: boolean },
   ): Promise<void> {
+    if (p.away) clearTimeout(p.away);
+    p.away = null;
     if (!this.participants.delete(p.id)) return;
     // Others' quality wishes about them stay while they can still come back as the same person.
     if (!resumable) for (const other of this.participants.values()) other.videoQuality.delete(p.id);
-    if (reason !== 'disconnected' || close) {
-      this.emit('participant.left', {
-        participantId: p.id,
-        connectionId: p.connectionId ?? undefined,
-        severity: reason === 'disconnected' && close?.closeCode !== 1001 ? 'warning' : 'info',
-        data: { reason, ...(close?.closeCode !== undefined ? { closeCode: close.closeCode } : {}), ...(close?.closeReason ? { closeReason: close.closeReason } : {}) },
-      });
-    }
+    if (afterAway?.seatReleased) this.emit('participant.seat_released', { participantId: p.id });
+    else if (!afterAway) this.emitLeft(p, reason, close);
     const media = p.media;
     p.media = null;
     p.client?.detach();
@@ -429,6 +502,16 @@ export class Meeting {
       this.ensureHost();
     }
     this.checkEmpty();
+  }
+
+  private emitLeft(p: Participant, reason: 'left' | 'removed' | 'disconnected', close?: { closeCode?: number; closeReason?: string }): void {
+    if (reason === 'disconnected' && !close) return;
+    this.emit('participant.left', {
+      participantId: p.id,
+      connectionId: p.connectionId ?? undefined,
+      severity: reason === 'disconnected' && close?.closeCode !== 1001 ? 'warning' : 'info',
+      data: { reason, ...(close?.closeCode !== undefined ? { closeCode: close.closeCode } : {}), ...(close?.closeReason ? { closeReason: close.closeReason } : {}) },
+    });
   }
 
   private takeResumable(token: string): Participant | null {
@@ -481,6 +564,7 @@ export class Meeting {
     if (!media.subscriber) throw new RequestError('invalid-request', 'There is no subscriber offer to answer.');
     try {
       await media.subscriber.message({ request: 'start' }, { type: 'answer', sdp });
+      p.sub.offered = null;
     } finally {
       p.sub.busy = false;
       this.continueSubscriptions(p);
@@ -569,6 +653,8 @@ export class Meeting {
       const { jsep, streams } = p.sub.queuedOffer;
       p.sub.queuedOffer = null;
       this.sendSubscriberOffer(p, jsep, streams);
+    } else if (p.sub.restart) {
+      void this.runSubscriberRestart(p);
     } else if (p.sub.dirty) {
       p.sub.dirty = false;
       void this.syncSubscriptions(p);
@@ -589,13 +675,40 @@ export class Meeting {
     this.sendSubscriberOffer(p, jsep, data.streams ?? []);
   }
 
-  private sendSubscriberOffer(p: Participant, jsep: Jsep, streams: PluginData[]): void {
+  /** streams null: the same streams as before (an ICE-restart offer). */
+  private sendSubscriberOffer(p: Participant, jsep: Jsep, streams: PluginData[] | null): void {
     p.sub.busy = true;
-    this.applySubscribedStreams(p, streams);
-    p.client?.send('subscriber-offer', { sdp: jsep.sdp, streams: this.describeSubscribedStreams(streams) });
+    if (streams) this.applySubscribedStreams(p, streams);
+    p.sub.offered = { sdp: jsep.sdp, streams: this.describeSubscribedStreams(streams ?? p.sub.lastStreams) };
+    p.client?.send('subscriber-offer', p.sub.offered); // while they're away, it waits in p.sub.offered
+  }
+
+  /** The client's receiving connection lost its network path: ask the media server for an ICE-restart offer. */
+  restartSubscriberIce(p: Participant): void {
+    const media = this.requireMedia(p);
+    if (!media.subscriber) return; // nothing received yet: the first offer will use the new network
+    if (p.sub.busy) p.sub.restart = true;
+    else void this.runSubscriberRestart(p);
+  }
+
+  private async runSubscriberRestart(p: Participant): Promise<void> {
+    const media = p.media;
+    if (!media?.subscriber || !p.client) return;
+    p.sub.restart = false;
+    p.sub.busy = true;
+    try {
+      const res = await media.subscriber.message({ request: 'configure', restart: true });
+      if (p.media !== media) return;
+      if (res.jsep) return this.sendSubscriberOffer(p, res.jsep, null);
+    } catch (err) {
+      this.log.warn({ participant: p.id, err: (err as Error).message }, 'ICE restart failed');
+    }
+    p.sub.busy = false;
+    this.continueSubscriptions(p);
   }
 
   private applySubscribedStreams(p: Participant, streams: PluginData[]): void {
+    p.sub.lastStreams = streams;
     const live = streams.filter((s) => s.type !== 'data' && s.active !== false && s.feed_id);
     const before = p.sub.mids;
     p.sub.current = new Set(live.map((s) => `${s.feed_id}:${s.feed_mid}`));
@@ -681,7 +794,12 @@ export class Meeting {
     if (!this.participants.has(p.id)) return;
     this.log.warn({ participant: p.id }, 'media session lost');
     this.emit('media.session_lost', { participantId: p.id, connectionId: p.connectionId ?? undefined, severity: 'error' });
-    p.client?.close(1011, 'media session lost');
+    // Nothing left to keep: they rejoin with new media (and drop out now if they were already away).
+    const media = p.media;
+    p.media = null;
+    if (media) this.feeds.delete(media.feedId);
+    if (p.away) void this.removeParticipant(p, 'disconnected', true);
+    else p.client?.close(1011, 'media session lost');
   }
 
   // ================================================================ participant actions
@@ -854,6 +972,8 @@ export class Meeting {
     }
     this.waiting.clear();
     for (const p of this.participants.values()) {
+      if (p.away) clearTimeout(p.away);
+      p.away = null;
       const client = p.client;
       const media = p.media;
       client?.detach();

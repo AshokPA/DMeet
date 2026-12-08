@@ -23,6 +23,7 @@ const schemas = {
     cameraOff: z.boolean(),
     token: z.string().max(4096).optional(),
     resumeToken: z.string().max(64).optional(),
+    keepMedia: z.boolean().optional(),
   }),
   leave: empty,
   publish: z.object({
@@ -89,6 +90,7 @@ const schemas = {
       .optional(),
   }),
   'send-reaction': z.object({ emoji: z.string().min(1).max(16) }),
+  'restart-ice': empty,
   'set-video-quality': z.object({ participantId: id, quality: z.enum(['low', 'medium', 'high']) }),
   'mute-participant': z.object({ participantId: id }),
   'mute-all': empty,
@@ -153,6 +155,7 @@ const handlers: { [M in Exclude<Method, 'join'>]: { moderator?: boolean; run: Ha
   'send-chat': { run: ({ meeting, me }, p) => ({ message: meeting.sendChat(me, p.text, p.toId ?? null) }) },
   'set-hand': { run: ({ meeting, me }, p) => (meeting.setHand(me, p.raised), ok) },
   'send-reaction': { run: ({ meeting, me }, p) => (meeting.sendReaction(me, p.emoji), ok) },
+  'restart-ice': { run: ({ meeting, me }) => (meeting.restartSubscriberIce(me), ok) },
   'set-video-quality': { run: async ({ meeting, me }, p) => (await meeting.setVideoQuality(me, p.participantId, p.quality), ok) },
   telemetry: { run: ({ meeting, me }, p) => (meeting.recordTelemetry(me, p), ok) },
 

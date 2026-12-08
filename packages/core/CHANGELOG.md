@@ -12,6 +12,7 @@ This package follows [semantic versioning](https://semver.org): a change that ca
 
 ### Changed
 
+- Network changes no longer drop the call. When the socket drops, the SDK keeps its media connections, rejoins, and restarts ICE on them, so audio and video move to the new network in place. Others see `participant.reconnecting` instead of you leaving and joining again. If the media path alone breaks, the SDK restarts ICE without reconnecting. Needs a DMeet server with this release; with an older one the SDK creates new connections, as before.
 - Voice before video: microphone and screen-share audio are sent at high priority (bandwidth share and network marking), video at low. When bandwidth runs short, the browser slows video first and speech keeps flowing. Nothing to change in your app; WebRTC implementations without these settings send as before.
 
 - Publishing media now always rejects with a `DMeetError`: `invalid-state` when the connection isn't ready, `media-error` (with the original error as `cause`) when the browser fails.

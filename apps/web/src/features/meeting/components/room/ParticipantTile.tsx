@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties } from 'react';
-import { Hand, MicOff } from 'lucide-react';
+import { Hand, MicOff, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ParticipantView } from '@dmeet/react';
 import { useVideoQualityHint } from '@dmeet/shared';
@@ -46,6 +46,16 @@ export function ParticipantTile({ participant: p, compact, className, style }: P
       {!p.hasVideo && (
         <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-b from-white/[0.03] to-transparent">
           <Avatar name={p.displayName} size={compact ? 'md' : 'xl'} className={cn(speaking && 'animate-pulse')} />
+        </div>
+      )}
+
+      {/* Their connection dropped: their video is frozen until they're back (usually a few seconds). */}
+      {p.reconnecting && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/50" data-testid="tile-reconnecting">
+          <span role="status" className="inline-flex items-center gap-1.5 rounded-lg bg-black/60 px-2.5 py-1 text-xs font-medium backdrop-blur-sm">
+            <WifiOff aria-hidden className="size-3.5" />
+            {t('room.participantReconnecting')}
+          </span>
         </div>
       )}
 

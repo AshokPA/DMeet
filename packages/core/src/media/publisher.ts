@@ -25,7 +25,8 @@ export class Publisher extends Emitter<PublisherEvents> {
   constructor(
     impl: WebRTCImplementation,
     iceServers: IceServer[],
-    private readonly signaling: SignalingClient,
+    /** Requests go over whichever socket is current, so the connection survives a reconnect. */
+    private readonly signaling: Pick<SignalingClient, 'request'>,
     private readonly log: Logger,
     /** Send the camera in three sizes (the server's simulcast setting). */
     private readonly simulcast = false,
@@ -77,6 +78,11 @@ export class Publisher extends Emitter<PublisherEvents> {
     if (changed && !this.closed) await this.negotiate();
   }
 
+  /** The network path broke (e.g. Wi-Fi to mobile data): renegotiate with new ICE credentials, keeping the media. */
+  restartIce(): Promise<void> {
+    return this.negotiate({ iceRestart: true });
+  }
+
   /** @internal For telemetry. */
   get connection(): RTCPeerConnection | null {
     return this.closed ? null : this.pc;
@@ -109,11 +115,11 @@ export class Publisher extends Emitter<PublisherEvents> {
   }
 
   /** Offer → server → answer. Calls are queued so two renegotiations never overlap. */
-  private negotiate(): Promise<void> {
+  private negotiate(options?: RTCOfferOptions): Promise<void> {
     const run = async () => {
       if (this.closed) return;
       try {
-        const offer = await this.pc.createOffer();
+        const offer = await this.pc.createOffer(options);
         await this.pc.setLocalDescription(offer);
         const { sdp } = await this.signaling.request('publish', {
           sdp: this.pc.localDescription!.sdp,

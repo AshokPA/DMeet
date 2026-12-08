@@ -17,6 +17,8 @@ export interface ParticipantView {
   cameraOff: boolean;
   screenSharing: boolean;
   handRaised: boolean;
+  /** Their connection dropped; they're expected back in place within a few seconds. */
+  reconnecting: boolean;
   speaking: boolean;
   /** True when there is live camera video to show. */
   hasVideo: boolean;
@@ -62,6 +64,7 @@ export function toParticipantView(p: Participant): ParticipantView {
     cameraOff: p.cameraOff,
     screenSharing: p.screenSharing,
     handRaised: p.handRaised,
+    reconnecting: p.reconnecting,
     speaking: p.speaking,
     hasVideo: !!p.videoTrack && !p.cameraOff,
     stream: p.stream,

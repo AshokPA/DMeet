@@ -30,7 +30,8 @@ export class Subscriber extends Emitter<SubscriberEvents> {
   constructor(
     private readonly impl: WebRTCImplementation,
     private readonly iceServers: IceServer[],
-    private readonly signaling: SignalingClient,
+    /** Requests go over whichever socket is current, so the connection survives a reconnect. */
+    private readonly signaling: Pick<SignalingClient, 'request'>,
     private readonly log: Logger,
   ) {
     super();

@@ -49,6 +49,15 @@ async function browser(name, { theme = 'light', language = 'en' } = {}) {
     const Native = window.RTCPeerConnection;
     window.__pcs = [];
     window.__remoteSdps = [];
+    // Sockets too, so a test can drop one the way a network change does.
+    const NativeSocket = window.WebSocket;
+    window.__sockets = [];
+    window.WebSocket = class extends NativeSocket {
+      constructor(...args) {
+        super(...args);
+        window.__sockets.push(this);
+      }
+    };
     window.RTCPeerConnection = class extends Native {
       constructor(...args) {
         super(...args);
@@ -251,6 +260,40 @@ check('Ashok sees Priya hand raised', await waitFor(a, () => window.meeting.part
 await sleep(400);
 await shot(a, '6-room-two-hand-reaction');
 await shot(b, '7-room-dark-chat');
+
+// ---------------------------------------------------------------- network change (Wi-Fi to mobile data)
+// The socket drops; the SDK reconnects and keeps its media connections, restarting ICE on them.
+await b.page.evaluate(() => {
+  window.__seen = [];
+  window.meeting.on('participantUpdated', (p) => p.reconnecting && window.__seen.push('reconnecting'));
+  window.meeting.on('participantLeft', () => window.__seen.push('left'));
+});
+const beforeDrop = await a.page.evaluate(() => {
+  const ufrag = (pc) => (pc.localDescription?.sdp.match(/a=ice-ufrag:(\S+)/) ?? [])[1];
+  return { pcs: window.__pcs.length, ufrags: window.__pcs.map((pc) => ufrag(pc)) };
+});
+await a.page.evaluate(() => window.__sockets.at(-1).close());
+check('Priya sees Ashok reconnecting, not leaving', await waitFor(b, () => window.__seen.includes('reconnecting') && !window.__seen.includes('left')));
+const back = await waitFor(a, () => window.meeting.state === 'joined' && window.__sockets.length > 1, null, 20000);
+const afterDrop = await a.page.evaluate(async (before) => {
+  const ufrag = (pc) => (pc.localDescription?.sdp.match(/a=ice-ufrag:(\S+)/) ?? [])[1];
+  // Both connections renegotiate with new ICE credentials; wait for that.
+  for (let i = 0; i < 40; i++) {
+    const now = window.__pcs.slice(0, before.pcs).map((pc) => ufrag(pc));
+    if (now.every((u, j) => u && u !== before.ufrags[j])) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return { pcs: window.__pcs.length, ufrags: window.__pcs.map((pc) => ufrag(pc)), states: window.__pcs.map((pc) => pc.connectionState) };
+}, beforeDrop);
+check(
+  'Ashok back in place: same connections, ICE restarted on both',
+  back && afterDrop.pcs === beforeDrop.pcs && afterDrop.ufrags.every((u, i) => u && u !== beforeDrop.ufrags[i]),
+  JSON.stringify({ beforeDrop, afterDrop }),
+);
+check('Priya sees Ashok back (not reconnecting)', await waitFor(b, () => window.meeting.participants.some((p) => p.displayName === 'Ashok' && !p.reconnecting)));
+check('Priya still sees Ashok video after his network change', await remoteVideo(b, 'Ashok'));
+check('Ashok still sees Priya video after his network change', await remoteVideo(a, 'Priya'));
+check('Priya never saw Ashok leave', await b.page.evaluate(() => !window.__seen.includes('left')));
 
 // ---------------------------------------------------------------- people panel and host actions
 await click(a, '[data-testid="control-people"]');

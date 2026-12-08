@@ -142,6 +142,11 @@ export class Meeting extends Emitter<MeetingEvents> {
   private videoSent = new Map<string, VideoQuality>();
   private networkCap = new NetworkQualityCap();
   private qualityTimer: ReturnType<typeof setInterval> | null = null;
+  /** ICE restarts: a timer per connection while its path looks broken, and attempts since it last worked. */
+  private iceTimers: Partial<Record<'publisher' | 'subscriber', ReturnType<typeof setTimeout>>> = {};
+  private iceAttempts = { publisher: 0, subscriber: 0 };
+  /** Publisher and subscriber send through this, so they keep working across a reconnect (new socket). */
+  private readonly link = { request: <M extends Method>(method: M, params: RequestParams<M>) => this.request(method, params) };
   private lastVideoPackets = { received: 0, lost: 0 };
   private iceServers: IceServer[] = [];
   private admission: { resolve: (r: JoinedResult) => void; reject: (e: DMeetError) => void } | null = null;
@@ -494,6 +499,8 @@ export class Meeting extends Emitter<MeetingEvents> {
       cameraOff: !this.isCameraEnabled,
       token: this.joinOptions!.token,
       resumeToken: this.resumeToken ?? undefined,
+      // After a drop we still have our connections: ask to keep them and only restart ICE.
+      keepMedia: this.resumeToken && this.publisher && this.subscriber ? true : undefined,
     };
   }
 
@@ -517,11 +524,17 @@ export class Meeting extends Emitter<MeetingEvents> {
 
     // Media connections must exist before the first await: the server may send an offer right away.
     this.waitingReason = null;
-    this.subscriber = new Subscriber(impl, this.iceServers, this.signaling!, log);
-    this.subscriber.on('tracks', (tracks) => this.applyRemoteTracks(tracks));
-    this.publisher = new Publisher(impl, this.iceServers, this.signaling!, log, this.ctx.simulcast);
-    this.publisher.on('connectionState', (s) => this.telemetry?.onConnectionState('publisher', s));
-    this.subscriber.on('connectionState', (s) => this.telemetry?.onConnectionState('subscriber', s));
+    // Back after a drop with our media kept on both sides: same connections, new network path (below).
+    const kept = result.mediaKept === true && !!this.publisher && !!this.subscriber;
+    if (!kept) {
+      this.closeMedia();
+      this.applyRemoteTracks([]);
+      this.subscriber = new Subscriber(impl, this.iceServers, this.link, log);
+      this.subscriber.on('tracks', (tracks) => this.applyRemoteTracks(tracks));
+      this.publisher = new Publisher(impl, this.iceServers, this.link, log, this.ctx.simulcast);
+      this.publisher.on('connectionState', (s) => this.onMediaConnectionState('publisher', s));
+      this.subscriber.on('connectionState', (s) => this.onMediaConnectionState('subscriber', s));
+    }
 
     const makeStream = (tracks: MediaStreamTrack[]) => new impl.MediaStream(tracks);
     if (!this.local) this.local = new Participant(result.self, true, makeStream);
@@ -542,8 +555,54 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.setState('joined');
     this.telemetry?.start(this.iceServers);
     this.startQualityChecks();
-    await this.publisher.start(this.micTrack, this.cameraOff ? null : this.cameraTrack);
-    if (this.screenTracks) await this.publisher.startScreen(this.screenTracks.video, this.screenTracks.audio);
+    if (kept) {
+      this.ctx.log.info('reconnected with media kept: restarting ICE');
+      this.iceAttempts = { publisher: 0, subscriber: 0 };
+      await Promise.all([this.restartIce('publisher'), this.restartIce('subscriber')]);
+      return;
+    }
+    await this.publisher!.start(this.micTrack, this.cameraOff ? null : this.cameraTrack);
+    if (this.screenTracks) await this.publisher!.startScreen(this.screenTracks.video, this.screenTracks.audio);
+  }
+
+  /**
+   * A media connection whose network path broke (Wi-Fi to mobile data, a VPN going up…) gets an ICE
+   * restart: same connection and media, new path. 'disconnected' often heals by itself, so wait a moment
+   * first; 'failed' restarts at once. Repeated failures wait longer each time.
+   */
+  private onMediaConnectionState(target: 'publisher' | 'subscriber', state: RTCPeerConnectionState): void {
+    this.telemetry?.onConnectionState(target, state);
+    clearTimeout(this.iceTimers[target]);
+    delete this.iceTimers[target];
+    if (state === 'connected') {
+      this.iceAttempts[target] = 0;
+      return;
+    }
+    if (state !== 'disconnected' && state !== 'failed') return;
+    const backoff = Math.min(1000 * 2 ** this.iceAttempts[target], 16_000);
+    const delay = state === 'failed' && this.iceAttempts[target] === 0 ? 0 : 2000 + backoff;
+    this.iceTimers[target] = setTimeout(() => void this.restartIce(target), delay);
+  }
+
+  private async restartIce(target: 'publisher' | 'subscriber'): Promise<void> {
+    delete this.iceTimers[target];
+    // Without a socket the reconnect restarts ICE once it's back.
+    if (this.state !== 'joined' || !this.signaling?.isOpen) return;
+    this.iceAttempts[target]++;
+    try {
+      if (target === 'publisher') await this.publisher?.restartIce();
+      else await this.request('restart-ice', {});
+    } catch (err) {
+      this.ctx.log.debug(`ICE restart (${target}) failed`, err);
+      // No answer: the socket is probably dead too, without having noticed yet. Reconnect now.
+      if (err instanceof DMeetError && err.code === 'timeout' && this.state === 'joined') this.dropConnection();
+    }
+  }
+
+  /** Treat the socket as lost (it stopped answering) and start the reconnect. */
+  private dropConnection(): void {
+    this.signaling?.close();
+    void this.onConnectionLost();
   }
 
   private async onConnectionLost(): Promise<void> {
@@ -553,8 +612,8 @@ export class Meeting extends Emitter<MeetingEvents> {
     }
     this.setState('reconnecting');
     this.telemetry?.stop();
-    this.closeMedia();
-    this.applyRemoteTracks([]);
+    // Media connections stay: the server keeps its side for a while, so after the reconnect an ICE
+    // restart is enough (onJoined). Video freezes meanwhile instead of disappearing.
     for (const delay of RECONNECT_DELAYS_MS) {
       await sleep(delay);
       if (this.currentState() !== 'reconnecting') return; // the user may have left meanwhile
@@ -821,6 +880,8 @@ export class Meeting extends Emitter<MeetingEvents> {
   private closeMedia(): void {
     if (this.qualityTimer) clearInterval(this.qualityTimer);
     this.qualityTimer = null;
+    for (const timer of Object.values(this.iceTimers)) clearTimeout(timer);
+    this.iceTimers = {};
     this.publisher?.close();
     this.subscriber?.close();
     this.publisher = null;

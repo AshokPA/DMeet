@@ -31,6 +31,8 @@ export class Participant extends Emitter<ParticipantEvents> {
   cameraOff: boolean;
   screenSharing: boolean;
   handRaised: boolean;
+  /** Their connection dropped; they're expected back within a few seconds, in place. */
+  reconnecting: boolean;
   /** True while this person is talking (needs audio-level detection on the server). */
   speaking = false;
 
@@ -54,6 +56,7 @@ export class Participant extends Emitter<ParticipantEvents> {
     this.cameraOff = info.cameraOff;
     this.screenSharing = info.screenSharing;
     this.handRaised = info.handRaised;
+    this.reconnecting = info.reconnecting === true; // older servers don't send it
   }
 
   get isHost(): boolean {
@@ -107,13 +110,15 @@ export class Participant extends Emitter<ParticipantEvents> {
       this.micMuted !== info.micMuted ||
       this.cameraOff !== info.cameraOff ||
       this.screenSharing !== info.screenSharing ||
-      this.handRaised !== info.handRaised;
+      this.handRaised !== info.handRaised ||
+      this.reconnecting !== (info.reconnecting === true);
     this.displayName = info.displayName;
     this.role = info.role;
     this.micMuted = info.micMuted;
     this.cameraOff = info.cameraOff;
     this.screenSharing = info.screenSharing;
     this.handRaised = info.handRaised;
+    this.reconnecting = info.reconnecting === true;
     if (changed) this._notify();
     return changed;
   }

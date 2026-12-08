@@ -212,6 +212,7 @@ The first person to join becomes the host. If the host leaves, someone else is p
 | `id`, `displayName`, `isLocal`, `joinedAt` | Identity |
 | `role`, `isHost`, `canModerate` | `role` is `host`, `cohost` or `participant` |
 | `micMuted`, `cameraOff`, `screenSharing`, `handRaised`, `speaking` | Live state |
+| `reconnecting` | Their connection dropped (for example a network change); they're expected back in place within a few seconds, so show it on their tile rather than removing it |
 | `stream` | Camera video, plus audio for remote people. `null` when there's nothing to show. |
 | `screenStream` | Screen video, plus screen audio if shared. Otherwise `null`. |
 | `audioTrack`, `videoTrack`, `screenTrack`, `screenAudioTrack` | The raw tracks, if you'd rather build your own streams |
@@ -246,7 +247,14 @@ try {
 
 ## Reconnecting
 
-If the network drops, the state goes to `reconnecting`, and the SDK rejoins in the background, retrying for about 25 seconds. The server holds your seat for 30 seconds. You keep your id, role and chat history, and other people see you as briefly disconnected rather than leaving. Show a banner while `state === 'reconnecting'`. If the SDK can't get back in, you get `ended` with reason `connection-lost`.
+If the network drops, the state goes to `reconnecting`, and the SDK rejoins in the background, retrying for about 25 seconds. The server holds your seat for 30 seconds. You keep your id, role and chat history. Show a banner while `state === 'reconnecting'`. If the SDK can't get back in, you get `ended` with reason `connection-lost`.
+
+**Network changes** (Wi-Fi to mobile data, a VPN going up, a new Wi-Fi network) don't drop the call:
+
+- Your media connections are kept while the SDK reconnects. Video freezes for a moment instead of disappearing, and the server keeps its side of your media for those 30 seconds. Once back, the SDK restarts ICE on the same connections, so media moves to the new network without new connections, camera prompts or tiles rebuilding.
+- Other people see you with `reconnecting: true` (show it on your tile), never as leaving and joining again.
+- If only the media path breaks and the socket stays up, the SDK notices from the connection state and restarts ICE by itself.
+- When media can't be kept (the DMeet server restarted, or the 30 seconds ran out), the SDK creates new connections, as before.
 
 ## React
 

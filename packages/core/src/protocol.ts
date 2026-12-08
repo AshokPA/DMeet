@@ -37,6 +37,11 @@ export interface ParticipantInfo {
   cameraOff: boolean;
   screenSharing: boolean;
   handRaised: boolean;
+  /**
+   * Their connection dropped (for example when their phone moved from Wi-Fi to mobile data). Their seat
+   * and media are kept for a short while (30 seconds by default), so they can come back in place.
+   */
+  reconnecting: boolean;
   streams: PublishedStream[];
 }
 
@@ -110,6 +115,11 @@ export interface JoinedResult {
   resumeToken: string;
   /** STUN/TURN servers the client should use. */
   iceServers: IceServer[];
+  /**
+   * Rejoined with keepMedia and the server kept your media too: keep your connections and restart ICE
+   * on them (publish with a new offer, and restart-ice). False: create new connections.
+   */
+  mediaKept: boolean;
 }
 
 /** Which camera layer a viewer receives from someone who sends simulcast. */
@@ -217,6 +227,8 @@ export interface Requests {
       token?: string;
       /** From an earlier JoinedResult: rejoin as the same participant after a dropped connection. */
       resumeToken?: string;
+      /** With resumeToken: the client still has its media connections and would like to keep them (see mediaKept). */
+      keepMedia?: boolean;
     };
     result: JoinResult;
   };
@@ -243,6 +255,12 @@ export interface Requests {
   'send-chat': { params: { text: string; toId?: string | null }; result: { message: ChatMessage } };
   'set-hand': { params: { raised: boolean }; result: Record<string, never> };
   'send-reaction': { params: { emoji: string }; result: Record<string, never> };
+  /**
+   * The network path of your receiving connection broke (for example Wi-Fi to mobile data): the server
+   * answers, then sends a new subscriber-offer with fresh ICE credentials. To restart the sending side,
+   * publish a new offer made with iceRestart.
+   */
+  'restart-ice': { params: Record<string, never>; result: Record<string, never> };
   /**
    * The camera quality you want to receive from one participant (their simulcast layer). The SDK sends
    * this itself, from the app's wish (setVideoQuality) and your network. Ignored for someone who sends

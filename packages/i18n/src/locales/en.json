@@ -110,6 +110,7 @@
   },
   "room": {
     "reconnecting": "Connection lost. Reconnecting…",
+    "participantReconnecting": "Reconnecting…",
     "presenting": "{{name}} is presenting",
     "yourScreen": "You are presenting",
     "handRaised": "Hand raised",

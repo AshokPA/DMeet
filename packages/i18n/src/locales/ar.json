@@ -110,6 +110,7 @@
   },
   "room": {
     "reconnecting": "انقطع الاتصال. جارٍ إعادة الاتصال…",
+    "participantReconnecting": "جارٍ إعادة الاتصال…",
     "presenting": "{{name}} يعرض الشاشة",
     "yourScreen": "أنت تعرض شاشتك",
     "handRaised": "يد مرفوعة",
