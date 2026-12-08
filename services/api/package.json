@@ -1,0 +1,39 @@
+{
+  "name": "@dmeet/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DMeet REST API (Fastify): accounts, companies, members, meetings, join tickets and Meeting Insights. Served under /api/v1.",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsup",
+    "start": "node dist/index.js",
+    "grant-admin": "tsx src/scripts/grant-admin.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/rate-limit": "^11.3.0",
+    "@node-rs/argon2": "^2.2.2",
+    "bullmq": "^6.7.12",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.8",
+    "ioredis": "^6.1.1",
+    "jose": "^6.2.19",
+    "pino": "^10.4.0",
+    "pino-pretty": "^13.2.0",
+    "postgres": "^4.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@dmeet/contracts": "*",
+    "@dmeet/db": "*",
+    "@types/node": "^26.6.11",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

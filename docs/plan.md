@@ -1,0 +1,186 @@
+# DMeet: goals, plan and decisions
+
+Last updated: 2026-12-05
+
+## Vision
+
+DMeet is becoming a **company suite**: an office collaboration product along the lines of Microsoft Teams. It brings messaging, calls, meetings and calendars together in one place for a company's people. Video meetings, in the style of Google Meet, are the first part, and they work today.
+
+The suite will have:
+
+| Area | What it covers |
+|---|---|
+| **Messaging** | One-to-one chats and group chats, like Teams |
+| **Calls** | One-to-one and group audio and video calls, started from a chat or a contact |
+| **Meetings** | Scheduled and instant video meetings with host controls (built) |
+| **Calendar** | A calendar for scheduling meetings, with integration of external calendars |
+
+More areas may be added. The owner will update this list.
+
+It is sold two ways:
+
+1. **As apps:** DMeet's own web app, then desktop and mobile apps.
+2. **As an SDK:** `@dmeet/core` and `@dmeet/react`, which other companies use to build their own meeting UI. They must be easy for any front-end developer to integrate.
+
+## Goals
+
+| Goal | What it means |
+|---|---|
+| **Web first** | A working web app comes first. Desktop and mobile come later. |
+| **Mobile is React Native only** | No native iOS or Android SDKs. React Native uses the same `@dmeet/core` with `react-native-webrtc`. |
+| **Sellable SDK** | Typed, documented, with zero runtime dependencies, and independent of any framework. Ships as ESM, CJS and a script-tag build. |
+| **Our own brand everywhere** | The media server is **DMeet StreamHub**. Customers and users never see what it's built from: not in the UI, the SDK, the protocol, the server code, browser-visible media details, or names and settings. |
+| **WebSocket only** | Apps talk to the DMeet server over WebSocket only, with no HTTP long-polling. StreamHub's REST API stays enabled, but only on the server itself, for admin use. |
+| **Every request goes through the DMeet server** | Apps never talk to the media server directly. The DMeet server owns the meetings, roles and permissions. |
+| **One codebase for every platform** | Business logic, the connection and the translations are shared by web, desktop and mobile. Only the UI differs. |
+
+## Architecture
+
+```
+Your UI ──► @dmeet/core ──WebSocket (dmeet.v1)──► DMeet server ──WebSocket──► DMeet StreamHub (media server)
+                 ▲                                                                   │
+                 └──────────────────────── audio/video (WebRTC) ─────────────────────┘
+```
+
+| Part | Folder | Tech |
+|---|---|---|
+| SDK `@dmeet/core` | `packages/core` | TypeScript, ES2020 (runs on Hermes), built with tsup |
+| DMeet server | `middleware` | Node 20+, TypeScript, `ws`, `pino`, `zod` |
+| **Web app** | `apps/web` | React 19, Vite 8, TanStack Router + Query, Zustand, Tailwind CSS 4, lucide-react, i18next, sonner. IBM Plex Sans + IBM Plex Sans Arabic |
+| React bindings `@dmeet/react` (sellable) | `packages/react` | Provider, a zustand store mirroring the meeting, hooks. No DOM, so it also runs on React Native |
+| Shared app logic `@dmeet/shared` | `packages/shared` | Stores, meeting helpers, notification and action hooks. Platform features plug in through adapters |
+| Shared localization `@dmeet/i18n` | `packages/i18n` | `en.json` + `ar.json`, RTL metadata, i18next setup, error message keys |
+| Reference app (no framework) | `frontend` | Plain JavaScript on the SDK, port 3000. Kept as an integration sample |
+| **Media server: DMeet StreamHub** | Build scripts: `setup/streamhub`. WSL: source `/home/ashok/src/dmeet-streamhub`, installed to `/opt/dmeet-streamhub` | C, built from an open-source GPLv3 WebRTC server pinned to a tested commit, renamed by `setup/streamhub/brand.sh`. Its video-room plugin is the media router (SFU), with multistream |
+| Deployment | `deploy` | One Google Cloud VM: StreamHub, DMeet server, TURN (coturn), Caddy (https). `npm run deploy`, `npm run server:start/stop/status` |
+| End-to-end tests | `tests/e2e` | puppeteer-core with headless Chrome |
+
+The protocol (`dmeet.v1`) is defined once, in `packages/core/src/protocol.ts`. The server imports the same types.
+
+### One codebase, three platforms
+
+Every platform shares the business logic, the WebSocket and WebRTC connection, and the translations. Only the UI layer differs.
+
+```
+                 ┌──────────── apps/web (React DOM + Tailwind) ──── Electron desktop app (loads apps/web)
+@dmeet/core ──► @dmeet/react ──► @dmeet/shared ─┤
+(WebSocket,      (meeting store,   (stores, notify, └──────────── apps/mobile (React Native + react-native-webrtc, NativeWind)
+ WebRTC,          hooks)            meeting helpers)
+ reconnect)                 @dmeet/i18n (en/ar, RTL) ─── used by every app
+```
+
+| Concern | Web | Desktop (planned) | Mobile (planned) |
+|---|---|---|---|
+| Connection, signaling, media | `@dmeet/core` | same | same, plus the `webrtc` option (react-native-webrtc) |
+| Meeting state | `@dmeet/react` | same | same |
+| App logic (preferences, call UI, notifications) | `@dmeet/shared` | same | same, plus `setPersistStorage(AsyncStorage)` and a toast Notifier |
+| Translations, RTL | `@dmeet/i18n` | same | same, plus `I18nManager.forceRTL` for Arabic |
+| UI | `apps/web` components | reuses `apps/web` | React Native components (NativeWind can reuse the design tokens) |
+
+**Desktop: Electron, not Tauri.** Electron ships its own Chromium, so WebRTC and screen capture behave exactly as in Chrome on every OS (`desktopCapturer` for picking a screen or window). Tauri uses the system web view: WebKitGTK on Linux and WKWebView on macOS, where WebRTC and `getDisplayMedia` support is patchy. That's the deciding factor for a meeting app.
+
+**Mobile: Expo (development build) + react-native-webrtc** through its config plugin, plus NativeWind for Tailwind-style classes.
+
+### What the suite needs that meetings don't
+
+Meetings live in memory and anyone with a link can join. Messaging, calls and calendars need more:
+
+- **Accounts and organizations:** sign-in, users, teams and a company directory. Every suite feature depends on this.
+- **A database:** chats, messages and events must be stored. Postgres is planned.
+- **Always-on connection and push:** a user must be reachable when not in a meeting, for new messages and incoming calls. This means a signed-in WebSocket per user, plus push notifications on mobile and desktop.
+- **External calendar access:** OAuth with Google Calendar and Microsoft 365 (Outlook).
+
+The backend and database design for all of this (accounts, companies, participant IDs, chat, calls, meeting options and the Meeting Insights page) is in [backend/plan.md](backend/plan.md).
+
+## Status
+
+### Done
+
+- **DMeet StreamHub**, the media server: built from source in WSL and on the cloud VM by the same script, with no outside trace of the open-source project it's built from. Only the DMeet server talks to it.
+- **DMeet server:**
+  - Meetings, roles (host, co-host, participant) and automatic host hand-over.
+  - Waiting room, lock, and a resumable seat for 30 seconds after a drop.
+  - Chat (public and private), raise hand, reactions, active speaker.
+  - Host controls: mute one, mute all, ask to unmute, stop video, lower a hand, remove, end for all.
+- **SDK:** all of the above, plus capturing media, switching devices, flipping the camera, screen share and automatic reconnect. The React Native hook-in exists but hasn't been tested.
+- **Reference web app** with DMeet branding.
+- **React web app (`apps/web`):** every feature of the reference app, plus:
+  - home page, pre-join with camera preview, mic level and device choice;
+  - presentation layout while screen sharing, an "alone" invite card, floating reactions;
+  - People panel with search, host menus and waiting room; chat with private messages;
+  - settings (devices, theme, language); light and dark themes; English and Arabic with full RTL; phone layout.
+- **Design system** in `apps/web/src/components/ui`: Typography, Button and IconButton, form controls, Popover and Menu, Dialog, Tooltip, Avatar and more.
+- **Shared packages** so desktop and mobile reuse all non-UI code: `@dmeet/react`, `@dmeet/shared` and `@dmeet/i18n`.
+- **Deployment:** a demo server on Google Cloud (`https://dmeet.duckdns.org`). It has TURN, https, a media server reachable only from the machine itself, and an admin key.
+- **Environments:** `apps/web/.env.development` (local) and `.env.production` (deploy, and the single source of the domain).
+- **Tests:**
+  - `npm run test:web`: the React app, across three browsers, with screenshots in both themes and both languages.
+  - `npm run test:e2e`: the reference app, 36 checks. Failures now come from Chrome's fake camera stalling, which is not a DMeet bug.
+- **Backend, delivery phases 0, 2 and 3 of [backend/plan.md §14](backend/plan.md#14-delivery-plan)** (phase 1 in part), 2026-12-05:
+  - **Phase 0:** PostgreSQL 18 + Drizzle (`packages/db`, 15 tables, migrations), Valkey + BullMQ, `services/api` (Fastify, port 4100, `/api/v1`), `services/worker`, `packages/contracts` (zod shapes, roles, meeting options, event records), `packages/api-client`. Deploy installs PostgreSQL and Valkey, runs migrations, and adds `dmeet-api` and `dmeet-worker`; Caddy routes `/api/*`.
+  - **Accounts and companies (part of phase 1):** register, sign in, refresh-token rotation, a personal workspace or a company, invitations by link, roles (owner, admin, member, guest) and platform admin, deactivation, a devices list, the audit log.
+  - **Portal (`/app` in `apps/web`):** the sidebar shows only the pages the role allows: Meetings, Insights, People, Company (name and meeting defaults), Audit log, Platform (platform admins), Profile. Auth state and page access live in `@dmeet/shared`.
+  - **Phase 2:** instant and scheduled meetings with the v1 options, passcode and co-hosts; join tickets (JWT) checked by the DMeet server; the meeting policy published in Valkey for joins without a ticket; every live session recorded (sessions, participants, connections, events) through a Valkey queue; SDK `telemetry` (quality every 10 s, device and ICE errors).
+  - **Phase 3:** the detector (drops, mass disconnects, server restarts, device errors, ICE/TURN, poor quality, load after someone joins or shares) runs live and at the end; health score; session list and session page with incidents, attendance, quality chart, devices and timeline; attendance CSV.
+  - **Tests:** `npm run test:unit` (detector, roles, options) and `npm run test:portal` (sign-up, roles, invitation, passcode, instant meeting with tickets, an abrupt drop explained in Insights, Arabic).
+- **Docs:** `README.md`, `docs/start-locally.md`, `deploy/README.md`, `setup/streamhub/README.md` and `packages/core/README.md` (the SDK guide).
+
+### Roadmap
+
+**Phase 1: product-ready meetings**
+- [x] Logins: the DMeet server checks a join ticket signed by the DMeet API in `join.token`.
+- [x] Database (PostgreSQL) for meetings, scheduled meetings and users; Valkey for the policy cache and event queue. Running several DMeet servers is still to do.
+- [x] TURN server (coturn) so users behind strict networks can connect. Done on the cloud VM.
+- [x] Lock down the media server: `admin_key` set, ports 8188 and 8088 reachable only from the server itself, https/wss in production.
+- [x] Network quality and stats events in the SDK (`telemetry`).
+- [ ] Adaptive video quality (simulcast) for larger meetings.
+- [ ] Test on Firefox and Safari.
+
+**Phase 2: the company suite** (detailed, with delivery phases 0–7, in [backend/plan.md §14](backend/plan.md#14-delivery-plan))
+- [x] Accounts, organizations and a people directory (still to do: email verification and sending, password reset, Google and Microsoft sign-in, two-factor, file uploads).
+- [ ] Messaging: one-to-one and group chats, with history stored in the database, unread counts and presence (online, busy, in a call).
+- [ ] Calls: one-to-one and group calls with ringing, accept and decline, started from a chat or a contact. A call can grow into a meeting.
+- [ ] Calendar: schedule meetings with a join link and invitations, and sync with Google Calendar and Microsoft 365.
+- [ ] Notifications: in-app, desktop and mobile push for messages and incoming calls.
+
+**Phase 3: SDK for customers**
+- [x] `@dmeet/react`: provider, store and hooks. Ready-made UI components are still to do.
+- [ ] A React Native example app, tested on Android and iOS, including the native setup for screen share.
+- [ ] Publish to npm: pick a licence, version and changelog. The SDK is currently `UNLICENSED`.
+- [ ] API keys, a customer dashboard and usage metering.
+
+**Phase 4: more features and apps**
+- [ ] Recording (StreamHub can record, and its post-processing tool is already built in WSL).
+- [ ] Virtual backgrounds and noise suppression (client-side).
+- [ ] Breakout rooms, polls, captions.
+- [ ] Desktop app: Electron loading `apps/web`, with `desktopCapturer` for screen picking.
+- [ ] Mobile app: `apps/mobile`, Expo + react-native-webrtc + NativeWind, on `@dmeet/react`, `@dmeet/shared` and `@dmeet/i18n`.
+
+## Decisions log
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-04 | Build the media server on an open-source C WebRTC server, not LiveKit | The user wants the full C backend to study and change. |
+| 2026-12-04 | WebSocket only between apps and servers; keep the media server's REST API for admin | One transport is simpler, and long-polling isn't needed. |
+| 2026-12-04 | The DMeet server speaks its own `dmeet.v1` protocol instead of proxying media server messages | It hides the media server, keeps permissions on the server, and keeps the SDK simple. |
+| 2026-12-04 | Plain `ws` server, not NestJS or Socket.IO | The user wants WebSocket only, and Socket.IO adds its own protocol and fallbacks. |
+| 2026-12-04 | Our own media server client in the DMeet server, not a third-party Node library | That library's native add-on fails to build on Windows. |
+| 2026-12-04 | SDK targets ES2020 and lets the app supply its WebRTC implementation | One SDK for both the web and React Native (Hermes). |
+| 2026-12-04 | Web app on React 19 + Vite + TanStack Router/Query + Zustand + Tailwind 4 + lucide | The stack the user asked for. File-based typed routes, Query for async device data, Zustand instead of Redux. |
+| 2026-12-04 | Shared logic in `@dmeet/react`, `@dmeet/shared` and `@dmeet/i18n`; apps hold only UI | The user wants business logic, the WebSocket connection and localization shared by web, desktop and mobile. |
+| 2026-12-04 | Desktop with Electron (not Tauri) | Its bundled Chromium gives the same WebRTC and screen capture on every OS. |
+| 2026-12-04 | IBM Plex Sans + IBM Plex Sans Arabic, self-hosted via Fontsource | One type family for Latin and Arabic, and no request to Google's servers. |
+| 2026-12-05 | Demo hosting on one Google Cloud VM (free-trial credit) with DuckDNS | Oracle signup failed; the trial stops instead of billing when it ends. |
+| 2026-12-05 | The domain lives only in `apps/web/.env.production` | One place to change it: the web build, https and TURN all read it. |
+| 2026-12-05 | The media server becomes **DMeet StreamHub**: renamed by a script applied to a pinned upstream commit, not a hand-edited fork | Our own brand everywhere, including the wire protocol and browser-visible media details. A script on a pinned commit is repeatable on every machine and can be re-applied to upstream security fixes. Internal C names and the GPLv3 copyright and license notices stay, as the license requires. |
+| 2026-12-05 | DMeet grows into a company suite (Teams-like messaging, one-to-one and group calls, calendar integration) | The owner's product direction. Meetings are the first part. |
+| 2026-12-05 | Proposed backend stack: PostgreSQL 18 + Drizzle, Valkey + BullMQ, Fastify REST API, the existing `ws` realtime server, Better Auth | Stays in TypeScript like the rest of DMeet. Details and alternatives in [backend/plan.md §5](backend/plan.md#5-tech-stack). Proposal: open decisions D1–D10 in §15. |
+| 2026-12-05 | File uploads go over the REST API straight to object storage with signed URLs; chat messages carry a `file_id`, never a URL | The API never carries file bytes. Access is checked on every open, links expire in minutes, and virus scanning, deletion and retention work. See [backend/plan.md §8.4.1](backend/plan.md#841-file-uploads). |
+| 2026-12-05 | At most two sockets per app: an always-on user socket (chat, presence, ringing, notifications) and the meeting socket while in a meeting. No MQTT. | A meeting lives on one node; chat can be served from any node. Guests only need the meeting socket. MQTT adds a broker without solving history, ordering or push. See [backend/plan.md §11.1](backend/plan.md#111-two-sockets-per-app-at-most). |
+| 2026-12-05 | Backend D1 accepted: REST (`/api/v1`) for accounts, companies, meetings and Insights; WebSocket stays for live meetings | REST is cacheable and easy for customers; the live part needs a socket. |
+| 2026-12-05 | Own auth in `services/api` (argon2id, 15-minute HS256 access JWT, rotating httpOnly refresh cookie) instead of Better Auth for now | Few moving parts and full control over sessions, deactivation and the devices list. Better Auth can come back with social sign-in and two-factor. |
+| 2026-12-05 | Joining a company meeting uses a 12-hour HS256 join ticket from the API (`JOIN_TICKET_SECRET`), checked by the DMeet server; joins without a ticket are checked against the meeting policy in Valkey | The DMeet server never touches the database, and open meetings keep working with no account. |
+| 2026-12-05 | The DMeet server sends live-session events to the worker through a Valkey list (`dmeet:rtc-events`), batched every second | A slow database can never slow a meeting down. |
+| 2026-12-05 | Deferred: OpenAPI generation, row-level security, table partitioning, email sending (emails are logged), StreamHub's own event handler (media events come from the DMeet server's handles) | Not needed to prove phases 0–3 end to end; each is listed in backend/plan.md. |
+| 2026-12-05 | New brand: a speech-bubble "D" logo with a coral live dot; Lagoon green primary and Coral accent on warm neutrals; gentle entrance, hover and live animations (off under reduced motion) | The owner wanted a unique identity instead of the default blue look. |
+| 2026-12-05 | Proposed: a stored `participant_id` per person per live session, separate from `user_id` and from connections | Guests and SDK end-users have no DMeet account, one person can reconnect or use two devices, and Insights needs facts as they were at the time. |

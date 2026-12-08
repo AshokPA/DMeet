@@ -1,0 +1,22 @@
+{
+  "name": "@dmeet/i18n",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared DMeet localization for every platform: en/ar translations, language metadata (RTL), i18next setup and error messages.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./locales/*.json": "./src/locales/*.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit && node scripts/check-keys.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  },
+  "peerDependencies": {
+    "i18next": ">=25",
+    "react-i18next": ">=15",
+    "react": ">=18"
+  }
+}

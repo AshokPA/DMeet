@@ -1,0 +1,16 @@
+{
+  "name": "dmeet-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser end-to-end tests for DMeet (headless Chrome with fake camera/mic).",
+  "scripts": {
+    "test": "node meeting.test.mjs",
+    "pair": "node pair.mjs",
+    "probe": "node camera-probe.mjs",
+    "web": "node web.test.mjs",
+    "portal": "node portal.test.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.0.0"
+  }
+}

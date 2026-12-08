@@ -1,0 +1,19 @@
+{
+  "name": "@dmeet/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Typed client for the DMeet REST API (/api/v1). Uses global fetch only: works in browsers, Electron and React Native.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dmeet/contracts": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,333 @@
+# @dmeet/core
+
+The DMeet client SDK. Use it to build your own video meeting UI in any framework: React, Vue, Angular, Svelte, plain JavaScript, or React Native.
+
+The SDK handles signaling, WebRTC, media capture, reconnecting and meeting state. You draw the screens. It has no runtime dependencies, ships with TypeScript types, and targets ES2020, so it also runs on React Native's Hermes engine.
+
+```
+Your UI ──► @dmeet/core ──WebSocket (dmeet.v1)──► DMeet server ──► media server
+                 ▲                                                        │
+                 └──────────────── audio/video (WebRTC) ──────────────────┘
+```
+
+## Install
+
+```bash
+npm install @dmeet/core
+```
+
+| Build | File | Use it with |
+|---|---|---|
+| ES module | `dist/index.js` | Vite, webpack, Next.js, Metro (React Native) |
+| CommonJS | `dist/index.cjs` | Older bundlers and Jest |
+| Script tag | `dist/dmeet.global.js` | No bundler: `<script src="dmeet.global.js">` exposes `window.DMeetSDK` |
+| Types | `dist/index.d.ts` | Picked up automatically |
+
+## Quick start
+
+```js
+import { DMeet } from '@dmeet/core';
+
+const dmeet = new DMeet({ serverUrl: 'wss://meet.example.com' });
+const meeting = dmeet.meeting('team-standup');
+
+meeting.on('participantJoined', (p) => addTile(p));
+meeting.on('participantUpdated', (p) => updateTile(p));
+meeting.on('participantLeft', ({ participant }) => removeTile(participant));
+meeting.on('ended', ({ reason }) => showEndScreen(reason));
+
+await meeting.join({ displayName: 'Priya' });
+addTile(meeting.local); // your own preview
+
+function updateTile(p) {
+  const video = tileFor(p).querySelector('video');
+  if (video.srcObject !== p.stream) video.srcObject = p.stream;
+  tileFor(p).classList.toggle('muted', p.micMuted);
+  tileFor(p).classList.toggle('speaking', p.speaking);
+}
+```
+
+Each participant has a ready-made `stream`: camera video, plus audio for remote people. Attach it to a `<video autoplay playsinline>` element. Mute your own tile's element so you don't hear yourself. A screen share comes as a separate `screenStream`.
+
+The SDK gives you a new `MediaStream` object whenever a participant's tracks change. That means comparing `video.srcObject !== p.stream` tells you when to re-attach, and React and Vue see the change.
+
+## Concepts
+
+| Object | What it is |
+|---|---|
+| `DMeet` | The client: one per app. Holds the server URL and options, and lists devices. |
+| `Meeting` | One meeting. Join, leave, control your media, chat, and use host controls. |
+| `Participant` | One person in the meeting, including you (`meeting.local`). Holds name, role, state and media. |
+
+Every method that talks to the server returns a Promise. It rejects with a `DMeetError` that has a `code` (see [Errors](#errors)).
+
+## `DMeet`
+
+```ts
+new DMeet({
+  serverUrl: 'wss://meet.example.com', // required
+  iceServers: [{ urls: 'turn:turn.example.com', username: 'u', credential: 'p' }], // default: from the server
+  logLevel: 'warn',          // 'debug' | 'info' | 'warn' | 'error' | 'silent'
+  logger: myLogger,          // { debug, info, warn, error }; default console
+  webrtc: { ... },           // React Native only, see below
+  requestTimeoutMs: 15000,
+  reconnect: true,           // rejoin automatically after a dropped connection
+  telemetry: true,           // connection quality and client events for Meeting Insights; or { sampleIntervalMs, sendIntervalMs }; false to turn off
+});
+```
+
+**Telemetry.** While joined, the SDK reads `getStats()` every 10 seconds (packet loss, round trip, jitter, bitrate, frame rate, which network path was picked) and sends a batch over the meeting socket every 30 seconds, along with device errors and failed connections. It never contains media, chat or device names. The DMeet server stores it for Meeting Insights, where hosts and admins see why a call went wrong. Pass `telemetry: false` to turn it off.
+
+| Member | Description |
+|---|---|
+| `meeting(id)` | Returns a `Meeting`. The id can use letters, digits, `-` and `_`, up to 64 characters. The meeting is created on the server when the first person joins. |
+| `devices.list()` | `{ microphones, cameras, speakers }`. Device names are empty until the user grants permission. |
+| `devices.requestPermissions({ audio, video })` | Asks for permission up front, for example on a device-check screen. |
+| `devices.onChange(fn)` | Called when a device is plugged in or removed. Returns an unsubscribe function. |
+| `DMeet.isSupported()` | `false` if this environment has no WebRTC. |
+
+## `Meeting`
+
+### Joining and leaving
+
+```ts
+await meeting.join({
+  displayName: 'Priya',
+  audio: true,                       // or { deviceId }
+  video: { facingMode: 'user' },     // or true / false / { deviceId, width, height, frameRate }
+  micMuted: false,                   // join muted (the mic is still captured, so unmuting is instant)
+  cameraOff: false,                  // join with the camera off (the camera isn't opened)
+  token,                             // join ticket, for company meetings (see below)
+});
+await meeting.leave();
+```
+
+`join()` resolves once you are in the meeting. If the waiting room is on, the state goes to `waiting` first, and `join()` resolves when a host admits you. If a host denies you, `join()` rejects with code `denied`.
+
+If you can't get a camera or microphone, the join still goes ahead without it, and the problem is reported through the `mediaError` event.
+
+**Company meetings.** Meetings created in the DMeet portal or API can require sign-in, company membership or a passcode. Get a join ticket from the DMeet API and pass it as `token`:
+
+```ts
+// GET /api/v1/meetings/by-code/:code answers 204 for an open meeting (no ticket needed).
+const res = await fetch(`/api/v1/meetings/by-code/${code}/join-ticket`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+  body: JSON.stringify({ displayName, passcode }),
+});
+const { ticket, displayName: name, settings } = await res.json();
+await meeting.join({ displayName: name, token: ticket, micMuted: settings.muteOnEntry, cameraOff: settings.videoOffOnEntry });
+```
+
+The ticket sets your name, role (the organizer joins as host, co-hosts as co-host) and whether you skip the waiting room. Joining a meeting that needs one without it fails with `ticket-required`.
+
+### State
+
+| Property | Description |
+|---|---|
+| `state` | `idle` → `connecting` → (`waiting`) → `joined` ⇄ `reconnecting` → `ended` |
+| `info` | `{ id, title, locked, waitingRoomEnabled, startedAt, features }` once joined. `features` (`{ chat, reactions, screenShare }`) says what the meeting's options allow. |
+| `waitingReason` | While `waiting`: `'lobby'` (a host must admit you) or `'host-not-here'` (the meeting starts when a host joins) |
+| `local` | Your `Participant` |
+| `participants` | Everyone else, in join order |
+| `allParticipants` | You first, then everyone else |
+| `getParticipant(id)` | One participant, or `null` |
+| `activeSpeaker` | The last person who spoke |
+| `messages` | Chat history, including messages sent before you joined |
+| `waitingRoom` | People waiting to be admitted (hosts and co-hosts only) |
+| `isJoined`, `canModerate`, `isMicEnabled`, `isCameraEnabled`, `isScreenSharing` | Shortcuts |
+
+### Your media
+
+| Method | Description |
+|---|---|
+| `setMicEnabled(on)` | Mute or unmute. |
+| `setCameraEnabled(on)` | Turning the camera off releases it, so the camera light goes off. |
+| `startScreenShare({ audio })` / `stopScreenShare()` | Shares alongside your camera. Stopping from the browser's own "Stop sharing" bar also works. |
+| `switchMicrophone(deviceId)` / `switchCamera(deviceId)` | Changes device mid-call without renegotiating. |
+| `flipCamera()` | Switches between front and back camera (mobile). |
+
+### Interaction
+
+| Method | Description |
+|---|---|
+| `sendMessage(text, { toId })` | Sends chat to everyone, or privately to one person with `toId`. |
+| `raiseHand()` / `lowerHand()` | Raises or lowers your hand. |
+| `sendReaction(emoji)` | A short-lived reaction, for example `'👍'`. |
+
+### Host and co-host controls
+
+These need `meeting.canModerate` to be true. Otherwise they reject with `forbidden`.
+
+| Method | Description |
+|---|---|
+| `muteParticipant(id)` / `muteAll()` | Mutes one person, or everyone except you. People can unmute themselves afterwards. |
+| `requestUnmute(id)` | Asks someone to unmute. They get an `unmuteRequested` event. |
+| `stopParticipantVideo(id)` | Turns off someone's camera. |
+| `lowerParticipantHand(id)` | Lowers someone's raised hand. |
+| `removeParticipant(id)` | Removes someone from the meeting. They get `ended` with reason `removed`. |
+| `lock()` / `unlock()` | While locked, no new people can join. |
+| `setWaitingRoomEnabled(on)` | New people wait until a host admits them. |
+| `admit(id)` / `deny(id)` / `admitAll()` | Manages the waiting room. |
+
+**Host only:**
+
+| Method | Description |
+|---|---|
+| `setRole(id, 'host' \| 'cohost' \| 'participant')` | Making someone host turns you into a co-host. |
+| `endForAll()` | Ends the meeting for everyone. |
+
+The first person to join becomes the host. If the host leaves, someone else is promoted automatically.
+
+### Events
+
+`meeting.on(event, fn)` returns an unsubscribe function. `once` and `off` also exist.
+
+| Event | Payload | When |
+|---|---|---|
+| `stateChanged` | `{ state, previous }` | Every state change |
+| `ended` | `{ reason, error? }` | The final event. `reason` is one of `left`, `ended-by-host`, `removed`, `denied`, `connection-lost`, `join-failed`. |
+| `participantJoined` | `Participant` | Someone joined |
+| `participantLeft` | `{ participant, reason }` | Someone left. `reason` is `left`, `removed` or `disconnected`. |
+| `participantUpdated` | `Participant` | Any change to anyone, including you: mic, camera, screen, hand, role, speaking, tracks |
+| `activeSpeakerChanged` | `Participant \| null` | A new person is speaking |
+| `meetingUpdated` | `MeetingInfo` | The meeting was locked or unlocked, or the waiting room was turned on or off. Role changes arrive as `participantUpdated`. |
+| `chatMessage` | `ChatMessage` | `{ id, fromId, fromName, toId, text, sentAt }`. `toId` is `null` for everyone. |
+| `reaction` | `{ participant, emoji }` | Someone reacted |
+| `mutedByHost` | `{ by }` | A host muted you. Your mic is already off when this fires. |
+| `videoStoppedByHost` | `{ by }` | A host turned off your camera |
+| `unmuteRequested` | `{ by }` | A host asked you to unmute. Ask the user first, then call `setMicEnabled(true)`. |
+| `waitingRoomUpdated` | `WaitingParticipant[]` | Hosts and co-hosts: someone is waiting, or the list changed |
+| `mediaError` | `DMeetError` | A device failed. The meeting goes on without it. |
+
+## `Participant`
+
+| Property | Description |
+|---|---|
+| `id`, `displayName`, `isLocal`, `joinedAt` | Identity |
+| `role`, `isHost`, `canModerate` | `role` is `host`, `cohost` or `participant` |
+| `micMuted`, `cameraOff`, `screenSharing`, `handRaised`, `speaking` | Live state |
+| `stream` | Camera video, plus audio for remote people. `null` when there's nothing to show. |
+| `screenStream` | Screen video, plus screen audio if shared. Otherwise `null`. |
+| `audioTrack`, `videoTrack`, `screenTrack`, `screenAudioTrack` | The raw tracks, if you'd rather build your own streams |
+
+`participant.on('updated', fn)` lets a single tile component listen only to its own participant.
+
+## Errors
+
+Every failure is a `DMeetError` with `code`, `message` and, when there is one, the original `cause`.
+
+| Code | Meaning |
+|---|---|
+| `connection-failed`, `timeout` | Can't reach the server, or it didn't answer |
+| `webrtc-not-supported` | No WebRTC here. On React Native, pass the `webrtc` option. |
+| `media-permission-denied`, `media-device-not-found`, `media-error` | Camera, microphone or screen problems |
+| `invalid-state` | Called at the wrong time, for example `setMicEnabled` before `join` |
+| `forbidden` | Your role can't do that |
+| `meeting-locked`, `denied`, `meeting-ended`, `meeting-full` | Join refused |
+| `ticket-required`, `ticket-invalid` | The meeting needs a join ticket, or the one given is wrong or expired |
+| `not-found`, `invalid-request`, `not-joined`, `already-joined` | Bad request |
+| `media-server-error`, `internal-error` | A server-side problem |
+
+```js
+try {
+  await meeting.join({ displayName });
+} catch (e) {
+  if (e.code === 'meeting-locked') alert('This meeting is locked.');
+  else alert(e.message);
+}
+```
+
+## Reconnecting
+
+If the network drops, the state goes to `reconnecting`, and the SDK rejoins in the background, retrying for about 25 seconds. The server holds your seat for 30 seconds. You keep your id, role and chat history, and other people see you as briefly disconnected rather than leaving. Show a banner while `state === 'reconnecting'`. If the SDK can't get back in, you get `ended` with reason `connection-lost`.
+
+## React
+
+There's no React package yet. A small hook covers most apps:
+
+```tsx
+import { useEffect, useReducer, useRef } from 'react';
+import type { Meeting, Participant } from '@dmeet/core';
+
+export function useMeeting(meeting: Meeting) {
+  const [, rerender] = useReducer((n) => n + 1, 0);
+  useEffect(() => {
+    const events = ['stateChanged', 'participantJoined', 'participantLeft', 'participantUpdated',
+      'meetingUpdated', 'chatMessage', 'waitingRoomUpdated', 'activeSpeakerChanged'] as const;
+    const offs = events.map((e) => meeting.on(e, rerender));
+    return () => offs.forEach((off) => off());
+  }, [meeting]);
+  return meeting;
+}
+
+export function VideoTile({ participant }: { participant: Participant }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.srcObject = participant.stream;
+  }, [participant.stream]);
+  return <video ref={ref} autoPlay playsInline muted={participant.isLocal} />;
+}
+```
+
+## React Native
+
+The same SDK works with [react-native-webrtc](https://github.com/react-native-webrtc/react-native-webrtc). Pass its classes through the `webrtc` option:
+
+```bash
+npm install @dmeet/core react-native-webrtc
+```
+
+```tsx
+import { RTCPeerConnection, MediaStream, mediaDevices, RTCView } from 'react-native-webrtc';
+import { DMeet } from '@dmeet/core';
+
+const dmeet = new DMeet({
+  serverUrl: 'wss://meet.example.com',
+  webrtc: { RTCPeerConnection, MediaStream, mediaDevices },
+});
+
+const meeting = dmeet.meeting('team-standup');
+await meeting.join({ displayName: 'Priya', video: { facingMode: 'user' } });
+
+// Render a participant
+<RTCView
+  streamURL={participant.stream?.toURL()}
+  objectFit="cover"
+  mirror={participant.isLocal}
+  style={{ flex: 1 }}
+/>
+```
+
+Calling `registerGlobals()` from react-native-webrtc also works, in place of the `webrtc` option.
+
+Remote audio plays by itself on React Native, so there's no audio element to manage. `flipCamera()` switches between the front and back cameras.
+
+**Permissions to add to the app:**
+
+- **Android** (`AndroidManifest.xml`): `CAMERA`, `RECORD_AUDIO`, `INTERNET`, `MODIFY_AUDIO_SETTINGS`, and `BLUETOOTH_CONNECT` for headsets.
+- **iOS** (`Info.plist`): `NSCameraUsageDescription` and `NSMicrophoneUsageDescription`.
+
+**Screen sharing on mobile** needs native setup on top of `startScreenShare()`:
+
+- **Android:** a foreground service of type `mediaProjection`.
+- **iOS:** a Broadcast Upload Extension.
+
+See react-native-webrtc's screen-sharing guide for both.
+
+**Speaker or earpiece routing** isn't part of WebRTC. Use a library such as `react-native-incall-manager`.
+
+## Script tag (no bundler)
+
+```html
+<script src="https://your-cdn/dmeet.global.js"></script>
+<script>
+  const dmeet = new DMeetSDK.DMeet({ serverUrl: 'wss://meet.example.com' });
+</script>
+```
+
+## Browser support
+
+The SDK uses only standard WebRTC APIs, so it's meant for current Chrome, Edge, Firefox and Safari. Screen sharing needs a desktop browser.
+
+Tested so far: Chrome on Windows, through the automated end-to-end suite. Firefox, Safari and React Native haven't been tested yet.

@@ -1,0 +1,161 @@
+import { Emitter } from './emitter.js';
+import type { ParticipantInfo, Role, TrackSource } from './protocol.js';
+import { canModerate } from './protocol.js';
+
+export interface ParticipantEvents {
+  /** Any field changed (name, role, mic/camera/screen/hand state, speaking, tracks). */
+  updated: Participant;
+}
+
+type StreamFactory = (tracks: MediaStreamTrack[]) => MediaStream;
+
+/**
+ * Someone in the meeting, including you (`isLocal`).
+ *
+ * Rendering:
+ * - `stream`: camera video, plus microphone audio for remote participants.
+ *   For the local participant it holds video only, so it never echoes.
+ * - `screenStream`: the shared screen (and its audio, if any).
+ *
+ * A new MediaStream object is created whenever the tracks change, so UI
+ * frameworks can compare by reference. On React Native use
+ * `<RTCView streamURL={participant.stream.toURL()} />`.
+ */
+export class Participant extends Emitter<ParticipantEvents> {
+  readonly id: string;
+  readonly isLocal: boolean;
+  displayName: string;
+  role: Role;
+  joinedAt: number;
+  micMuted: boolean;
+  cameraOff: boolean;
+  screenSharing: boolean;
+  handRaised: boolean;
+  /** True while this person is talking (needs audio-level detection on the server). */
+  speaking = false;
+
+  private readonly tracks = new Map<TrackSource, MediaStreamTrack>();
+  private cachedStream: MediaStream | null = null;
+  private cachedScreenStream: MediaStream | null = null;
+
+  /** @internal */
+  constructor(info: ParticipantInfo, isLocal: boolean, private readonly makeStream: StreamFactory) {
+    super();
+    this.id = info.id;
+    this.isLocal = isLocal;
+    this.displayName = info.displayName;
+    this.role = info.role;
+    this.joinedAt = info.joinedAt;
+    this.micMuted = info.micMuted;
+    this.cameraOff = info.cameraOff;
+    this.screenSharing = info.screenSharing;
+    this.handRaised = info.handRaised;
+  }
+
+  get isHost(): boolean {
+    return this.role === 'host';
+  }
+
+  /** Host or co-host. */
+  get canModerate(): boolean {
+    return canModerate(this.role);
+  }
+
+  get audioTrack(): MediaStreamTrack | null {
+    return this.tracks.get('microphone') ?? null;
+  }
+
+  get videoTrack(): MediaStreamTrack | null {
+    return this.tracks.get('camera') ?? null;
+  }
+
+  get screenTrack(): MediaStreamTrack | null {
+    return this.tracks.get('screen') ?? null;
+  }
+
+  get screenAudioTrack(): MediaStreamTrack | null {
+    return this.tracks.get('screen-audio') ?? null;
+  }
+
+  /** Camera video (+ microphone audio for remote participants). null when there are no tracks. */
+  get stream(): MediaStream | null {
+    if (!this.cachedStream) {
+      const tracks = [this.videoTrack, this.isLocal ? null : this.audioTrack].filter(
+        (t): t is MediaStreamTrack => t !== null,
+      );
+      if (tracks.length) this.cachedStream = this.makeStream(tracks);
+    }
+    return this.cachedStream;
+  }
+
+  /** The shared screen (+ its audio for remote participants). null when not sharing. */
+  get screenStream(): MediaStream | null {
+    if (!this.cachedScreenStream) {
+      const tracks = [this.screenTrack, this.isLocal ? null : this.screenAudioTrack].filter(
+        (t): t is MediaStreamTrack => t !== null,
+      );
+      if (tracks.length) this.cachedScreenStream = this.makeStream(tracks);
+    }
+    return this.cachedScreenStream;
+  }
+
+  /** @internal Apply a server update. Returns true if anything changed. */
+  _applyInfo(info: ParticipantInfo): boolean {
+    const changed =
+      this.displayName !== info.displayName ||
+      this.role !== info.role ||
+      this.micMuted !== info.micMuted ||
+      this.cameraOff !== info.cameraOff ||
+      this.screenSharing !== info.screenSharing ||
+      this.handRaised !== info.handRaised;
+    this.displayName = info.displayName;
+    this.role = info.role;
+    this.micMuted = info.micMuted;
+    this.cameraOff = info.cameraOff;
+    this.screenSharing = info.screenSharing;
+    this.handRaised = info.handRaised;
+    if (changed) this._notify();
+    return changed;
+  }
+
+  /** @internal */
+  _setLocalState(state: Partial<Pick<Participant, 'micMuted' | 'cameraOff' | 'screenSharing' | 'handRaised'>>): void {
+    Object.assign(this, state);
+    this._notify();
+  }
+
+  /** @internal */
+  _setSpeaking(speaking: boolean): void {
+    if (this.speaking === speaking) return;
+    this.speaking = speaking;
+    this._notify();
+  }
+
+  /** @internal Replace all tracks at once. Returns true if anything changed. */
+  _setTracks(next: Map<TrackSource, MediaStreamTrack>): boolean {
+    let changed = next.size !== this.tracks.size;
+    for (const [source, track] of next) {
+      if (this.tracks.get(source) !== track) changed = true;
+    }
+    if (!changed) return false;
+    this.tracks.clear();
+    for (const [source, track] of next) this.tracks.set(source, track);
+    this.cachedStream = null;
+    this.cachedScreenStream = null;
+    this._notify();
+    return true;
+  }
+
+  /** @internal Set or clear one track (used for local media). */
+  _setTrack(source: TrackSource, track: MediaStreamTrack | null): void {
+    const next = new Map(this.tracks);
+    if (track) next.set(source, track);
+    else next.delete(source);
+    this._setTracks(next);
+  }
+
+  /** @internal */
+  _notify(): void {
+    this.emit('updated', this);
+  }
+}

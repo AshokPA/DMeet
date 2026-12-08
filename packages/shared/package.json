@@ -1,0 +1,26 @@
+{
+  "name": "@dmeet/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Platform-agnostic DMeet app logic shared by web, desktop and React Native: stores, meeting helpers, notification and action hooks. No DOM, no React Native imports.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@dmeet/core": "*",
+    "@dmeet/i18n": "*",
+    "@dmeet/react": "*",
+    "i18next": ">=25",
+    "react": ">=18",
+    "react-i18next": ">=15",
+    "zustand": ">=5"
+  },
+  "dependencies": {
+    "@dmeet/api-client": "*",
+    "@dmeet/contracts": "*"
+  }
+}

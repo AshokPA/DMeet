@@ -1,0 +1,782 @@
+import { Emitter } from './emitter.js';
+import { DMeetError } from './errors.js';
+import type { Logger } from './logger.js';
+import {
+  captureCamera,
+  captureMicrophone,
+  captureScreen,
+  captureUserMedia,
+  type AudioOptions,
+  type ScreenShareOptions,
+  type VideoOptions,
+} from './media/capture.js';
+import { Publisher } from './media/publisher.js';
+import { Subscriber, type RemoteTrack } from './media/subscriber.js';
+import { Telemetry, type TelemetryOptions } from './media/telemetry.js';
+import { Participant } from './participant.js';
+import {
+  canModerate,
+  type ChatMessage,
+  type EventMessage,
+  type IceServer,
+  type JoinedResult,
+  type MeetingInfo,
+  type Method,
+  type ParticipantInfo,
+  type RequestParams,
+  type RequestResult,
+  type Role,
+  type TrackSource,
+  type WaitingParticipant,
+} from './protocol.js';
+import { SignalingClient } from './signaling.js';
+import type { WebRTCImplementation } from './webrtc.js';
+
+export type MeetingState =
+  /** Created, join() not called yet. */
+  | 'idle'
+  /** join() in progress: getting media, connecting. */
+  | 'connecting'
+  /** In the waiting room until a host admits us. */
+  | 'waiting'
+  | 'joined'
+  /** Connection dropped; trying to get back in automatically. */
+  | 'reconnecting'
+  /** Final: the meeting is over for us. See the 'ended' event for why. */
+  | 'ended';
+
+export type EndReason =
+  | 'left'
+  | 'ended-by-host'
+  | 'removed'
+  | 'denied'
+  | 'connection-lost'
+  | 'join-failed';
+
+export interface JoinOptions {
+  displayName: string;
+  /** Capture the microphone. Pass options to pick a device. Default true. */
+  audio?: boolean | AudioOptions;
+  /** Capture the camera. Pass options to pick a device or front/back camera. Default true. */
+  video?: boolean | VideoOptions;
+  /** Join with the microphone muted (it is still captured, so unmuting is instant). */
+  micMuted?: boolean;
+  /** Join with the camera off (the camera is not opened until turned on). */
+  cameraOff?: boolean;
+  /**
+   * Join ticket from the DMeet API (POST /api/v1/meetings/by-code/:code/join-ticket).
+   * Needed for company meetings that require sign-in, company membership or a passcode.
+   */
+  token?: string;
+}
+
+export interface MeetingEvents {
+  stateChanged: { state: MeetingState; previous: MeetingState };
+  /** Final event: the meeting is over for us. */
+  ended: { reason: EndReason; error?: DMeetError };
+
+  participantJoined: Participant;
+  participantLeft: { participant: Participant; reason: 'left' | 'removed' | 'disconnected' };
+  /** Any participant (including you) changed: state, role, tracks or speaking. */
+  participantUpdated: Participant;
+  /** The most recent person to speak; null when they leave. */
+  activeSpeakerChanged: Participant | null;
+
+  meetingUpdated: MeetingInfo;
+  chatMessage: ChatMessage;
+  reaction: { participantId: string; participant: Participant | null; emoji: string };
+
+  /** A host muted you. Your microphone is already muted when this fires. */
+  mutedByHost: { by: Participant | null };
+  /** A host turned off your camera. It is already off when this fires. */
+  videoStoppedByHost: { by: Participant | null };
+  /** A host asked you to unmute. Call setMicEnabled(true) if the user agrees. */
+  unmuteRequested: { by: Participant | null };
+
+  /** Hosts and co-hosts: the waiting room list changed. */
+  waitingRoomUpdated: WaitingParticipant[];
+
+  /** A device couldn't be used (permission denied, not found…). The meeting goes on without it. */
+  mediaError: DMeetError;
+}
+
+/** @internal */
+export interface MeetingContext {
+  serverUrl: string;
+  impl: () => WebRTCImplementation;
+  iceServers: IceServer[] | undefined;
+  requestTimeoutMs: number;
+  reconnect: boolean;
+  telemetry: TelemetryOptions | false;
+  log: Logger;
+}
+
+const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 8000];
+
+/**
+ * One meeting. Create it with `dmeet.meeting(id)`, add listeners, then call `join()`.
+ */
+export class Meeting extends Emitter<MeetingEvents> {
+  readonly id: string;
+  state: MeetingState = 'idle';
+  /** Meeting settings (title, locked, waiting room). null until joined. */
+  info: MeetingInfo | null = null;
+  /** You. null until joined. */
+  local: Participant | null = null;
+  /** Chat history visible to you, oldest first. */
+  messages: ChatMessage[] = [];
+  /** Hosts and co-hosts: people waiting to be admitted. */
+  waitingRoom: WaitingParticipant[] = [];
+  /** The most recent person to speak (Meet-style "spotlight"). */
+  activeSpeaker: Participant | null = null;
+
+  private readonly remotes = new Map<string, Participant>();
+  private signaling: SignalingClient | null = null;
+  private publisher: Publisher | null = null;
+  private subscriber: Subscriber | null = null;
+  private remoteTracks: RemoteTrack[] = [];
+
+  private joinOptions: JoinOptions | null = null;
+  private audioOptions: AudioOptions = {};
+  private videoOptions: VideoOptions = {};
+  private micTrack: MediaStreamTrack | null = null;
+  private cameraTrack: MediaStreamTrack | null = null;
+  private screenTracks: { video: MediaStreamTrack; audio: MediaStreamTrack | null } | null = null;
+  private micMuted = false;
+  private cameraOff = false;
+
+  private resumeToken: string | null = null;
+  private iceServers: IceServer[] = [];
+  private admission: { resolve: (r: JoinedResult) => void; reject: (e: DMeetError) => void } | null = null;
+  private telemetry: Telemetry | null = null;
+  /** Why we're waiting: 'lobby' (a host must admit us) or 'host-not-here' (we get in when a host joins). */
+  waitingReason: 'lobby' | 'host-not-here' | null = null;
+
+  /** @internal Use `dmeet.meeting(id)`. */
+  constructor(id: string, private readonly ctx: MeetingContext) {
+    super();
+    this.id = id;
+  }
+
+  // ================================================================ getters
+
+  /** Everyone else in the meeting, in join order. */
+  get participants(): Participant[] {
+    return [...this.remotes.values()];
+  }
+
+  /** You first, then everyone else. */
+  get allParticipants(): Participant[] {
+    return this.local ? [this.local, ...this.remotes.values()] : this.participants;
+  }
+
+  getParticipant(id: string): Participant | null {
+    if (this.local?.id === id) return this.local;
+    return this.remotes.get(id) ?? null;
+  }
+
+  get isJoined(): boolean {
+    return this.state === 'joined';
+  }
+
+  /** True when you are host or co-host. */
+  get canModerate(): boolean {
+    return this.local !== null && canModerate(this.local.role);
+  }
+
+  get isMicEnabled(): boolean {
+    return this.micTrack !== null && !this.micMuted;
+  }
+
+  get isCameraEnabled(): boolean {
+    return this.cameraTrack !== null && !this.cameraOff;
+  }
+
+  get isScreenSharing(): boolean {
+    return this.screenTracks !== null;
+  }
+
+  // ================================================================ join / leave
+
+  /**
+   * Join the meeting. Resolves once you are in (after the waiting room, if any).
+   * Camera or microphone problems don't fail the join: they fire 'mediaError'.
+   */
+  async join(options: JoinOptions): Promise<void> {
+    if (this.state !== 'idle') {
+      throw new DMeetError('invalid-state', `join() can only be called once (state is "${this.state}").`);
+    }
+    if (!options.displayName?.trim()) throw new DMeetError('invalid-request', 'displayName is required.');
+    this.joinOptions = options;
+    this.audioOptions = typeof options.audio === 'object' ? options.audio : {};
+    this.videoOptions = typeof options.video === 'object' ? options.video : {};
+    this.micMuted = options.micMuted ?? false;
+    this.cameraOff = options.cameraOff ?? false;
+    this.setState('connecting');
+    if (this.ctx.telemetry) {
+      this.telemetry = new Telemetry(
+        {
+          publisher: () => this.publisher?.connection ?? null,
+          subscriber: () => this.subscriber?.connection ?? null,
+          publishedSource: (mid) => this.publisher?.sourceOf(mid),
+          subscribedStream: (mid) => this.subscriber?.streamOf(mid),
+          send: (report) => this.request('telemetry', report),
+          log: this.ctx.log,
+        },
+        this.ctx.telemetry,
+      );
+    }
+
+    try {
+      const impl = this.ctx.impl();
+      const wantAudio = options.audio !== false;
+      const wantVideo = options.video !== false && !this.cameraOff;
+      const captured = await captureUserMedia(
+        impl,
+        wantAudio ? this.audioOptions : null,
+        wantVideo ? this.videoOptions : null,
+      );
+      this.micTrack = captured.audio;
+      this.cameraTrack = captured.video;
+      if (this.micTrack) this.micTrack.enabled = !this.micMuted;
+      if (options.video === false) this.cameraOff = true;
+      for (const err of captured.errors) {
+        this.reportMediaError(err);
+        this.emit('mediaError', err);
+      }
+
+      await this.connectSignaling();
+      const result = await this.request('join', this.joinParams());
+      const joined = result.status === 'joined' ? result : await this.waitForAdmission(result.reason ?? 'lobby');
+      await this.onJoined(joined);
+    } catch (err) {
+      const error =
+        err instanceof DMeetError ? err : new DMeetError('internal-error', String((err as Error)?.message ?? err), err);
+      this.finish(error.code === 'denied' ? 'denied' : 'join-failed', error);
+      throw error;
+    }
+  }
+
+  /** Leave the meeting. Others see you leave right away. */
+  async leave(): Promise<void> {
+    if (this.state === 'ended' || this.state === 'idle') return;
+    if (this.signaling?.isOpen) {
+      if (this.state === 'joined') await Promise.race([this.telemetry?.flush(), sleep(500)]);
+      await Promise.race([this.request('leave', {}).catch(() => undefined), sleep(1500)]);
+    }
+    this.finish('left');
+  }
+
+  // ================================================================ your media
+
+  /** Mute/unmute your microphone. Unmuting asks for permission if it was never granted. */
+  async setMicEnabled(enabled: boolean): Promise<void> {
+    this.assertJoined();
+    if (enabled && !this.micTrack) {
+      this.micTrack = await captureMicrophone(this.ctx.impl(), this.audioOptions);
+      await this.publisher!.replaceTrack('microphone', this.micTrack);
+    }
+    if (this.micTrack) this.micTrack.enabled = enabled;
+    this.micMuted = !enabled;
+    this.local!._setLocalState({ micMuted: !enabled });
+    this.emit('participantUpdated', this.local!);
+    await this.request('set-media-state', { micMuted: !enabled });
+  }
+
+  /** Turn your camera on/off. Off releases the camera (its light turns off). */
+  async setCameraEnabled(enabled: boolean): Promise<void> {
+    this.assertJoined();
+    if (enabled) {
+      if (!this.cameraTrack || this.cameraTrack.readyState === 'ended') {
+        this.cameraTrack = await captureCamera(this.ctx.impl(), this.videoOptions);
+      }
+      await this.publisher!.replaceTrack('camera', this.cameraTrack);
+    } else {
+      await this.publisher!.replaceTrack('camera', null);
+      this.cameraTrack?.stop();
+      this.cameraTrack = null;
+    }
+    this.cameraOff = !enabled;
+    this.local!._setTrack('camera', this.cameraTrack);
+    this.local!._setLocalState({ cameraOff: !enabled });
+    this.emit('participantUpdated', this.local!);
+    await this.request('set-media-state', { cameraOff: !enabled });
+  }
+
+  /** Share your screen (browser: shows the picker). Stops by itself if the user ends it from the browser UI. */
+  async startScreenShare(options: ScreenShareOptions = {}): Promise<void> {
+    this.assertJoined();
+    if (this.screenTracks) return;
+    const tracks = await captureScreen(this.ctx.impl(), options);
+    this.screenTracks = tracks;
+    tracks.video.addEventListener('ended', () => void this.stopScreenShare().catch(() => undefined));
+    try {
+      await this.publisher!.startScreen(tracks.video, tracks.audio);
+    } catch (err) {
+      this.stopScreenTracks();
+      throw err;
+    }
+    this.local!._setTrack('screen', tracks.video);
+    this.local!._setLocalState({ screenSharing: true });
+    this.emit('participantUpdated', this.local!);
+    await this.request('set-media-state', { screenSharing: true });
+  }
+
+  async stopScreenShare(): Promise<void> {
+    if (!this.screenTracks) return;
+    this.stopScreenTracks();
+    this.local?._setTrack('screen', null);
+    this.local?._setLocalState({ screenSharing: false });
+    if (this.local) this.emit('participantUpdated', this.local);
+    if (this.state !== 'joined') return;
+    await this.publisher!.stopScreen();
+    await this.request('set-media-state', { screenSharing: false });
+  }
+
+  /** Use another microphone (deviceId from `dmeet.devices.list()`). */
+  async switchMicrophone(deviceId: string): Promise<void> {
+    this.assertJoined();
+    this.audioOptions = { ...this.audioOptions, deviceId };
+    if (!this.micTrack) return;
+    const next = await captureMicrophone(this.ctx.impl(), this.audioOptions);
+    next.enabled = !this.micMuted;
+    await this.publisher!.replaceTrack('microphone', next);
+    this.micTrack.stop();
+    this.micTrack = next;
+  }
+
+  /** Use another camera (deviceId from `dmeet.devices.list()`). */
+  async switchCamera(deviceId: string): Promise<void> {
+    this.assertJoined();
+    this.videoOptions = { ...this.videoOptions, deviceId, facingMode: undefined };
+    if (this.cameraTrack) await this.restartCamera();
+  }
+
+  /** Mobile: switch between the front and back camera. */
+  async flipCamera(): Promise<void> {
+    this.assertJoined();
+    const current = this.videoOptions.facingMode ?? 'user';
+    this.videoOptions = { ...this.videoOptions, deviceId: undefined, facingMode: current === 'user' ? 'environment' : 'user' };
+    if (this.cameraTrack) await this.restartCamera();
+  }
+
+  // ================================================================ interaction
+
+  async raiseHand(): Promise<void> {
+    await this.setHand(true);
+  }
+
+  async lowerHand(): Promise<void> {
+    await this.setHand(false);
+  }
+
+  /** Send an emoji reaction to everyone (e.g. "👍", "❤️", "😂"). */
+  async sendReaction(emoji: string): Promise<void> {
+    this.assertJoined();
+    await this.request('send-reaction', { emoji });
+    this.emit('reaction', { participantId: this.local!.id, participant: this.local, emoji });
+  }
+
+  /** Send a chat message to everyone, or privately with `toId`. */
+  async sendMessage(text: string, options: { toId?: string } = {}): Promise<ChatMessage> {
+    this.assertJoined();
+    const { message } = await this.request('send-chat', { text, toId: options.toId ?? null });
+    this.messages.push(message);
+    this.emit('chatMessage', message);
+    return message;
+  }
+
+  // ================================================================ host & co-host controls
+
+  /** Mute someone. They can unmute themselves later. */
+  async muteParticipant(participantId: string): Promise<void> {
+    await this.moderate('mute-participant', { participantId });
+  }
+
+  /** Mute everyone except you. */
+  async muteAll(): Promise<void> {
+    await this.moderate('mute-all', {});
+  }
+
+  /** Ask someone to unmute. Browsers don't allow forcing a microphone on. */
+  async requestUnmute(participantId: string): Promise<void> {
+    await this.moderate('request-unmute', { participantId });
+  }
+
+  /** Turn off someone's camera. */
+  async stopParticipantVideo(participantId: string): Promise<void> {
+    await this.moderate('stop-video', { participantId });
+  }
+
+  async lowerParticipantHand(participantId: string): Promise<void> {
+    await this.moderate('lower-hand', { participantId });
+  }
+
+  /** Remove someone from the meeting. */
+  async removeParticipant(participantId: string): Promise<void> {
+    await this.moderate('remove-participant', { participantId });
+  }
+
+  /** Lock: nobody new can join. */
+  async lock(): Promise<void> {
+    await this.moderate('set-locked', { locked: true });
+  }
+
+  async unlock(): Promise<void> {
+    await this.moderate('set-locked', { locked: false });
+  }
+
+  /** Waiting room on: new people wait until a host admits them. */
+  async setWaitingRoomEnabled(enabled: boolean): Promise<void> {
+    await this.moderate('set-waiting-room', { enabled });
+  }
+
+  async admit(participantId: string): Promise<void> {
+    await this.moderate('admit', { participantId });
+  }
+
+  async deny(participantId: string): Promise<void> {
+    await this.moderate('deny', { participantId });
+  }
+
+  async admitAll(): Promise<void> {
+    await this.moderate('admit-all', {});
+  }
+
+  /** Host only. Make someone co-host or participant, or hand over host (you become co-host). */
+  async setRole(participantId: string, role: Role): Promise<void> {
+    this.assertJoined();
+    if (this.local!.role !== 'host') throw new DMeetError('forbidden', 'Only the host can change roles.');
+    await this.request('set-role', { participantId, role });
+  }
+
+  /** Host only. End the meeting for everyone. */
+  async endForAll(): Promise<void> {
+    this.assertJoined();
+    if (this.local!.role !== 'host') throw new DMeetError('forbidden', 'Only the host can end the meeting.');
+    await this.request('end-meeting', {});
+    this.finish('ended-by-host');
+  }
+
+  // ================================================================ internals: connection
+
+  private async connectSignaling(): Promise<void> {
+    const impl = this.ctx.impl();
+    const signaling = new SignalingClient(this.ctx.serverUrl, impl.WebSocket, this.ctx.requestTimeoutMs, this.ctx.log);
+    signaling.on('event', (msg) => this.onEvent(msg));
+    signaling.on('close', ({ intentional }) => {
+      if (intentional || this.signaling !== signaling) return;
+      void this.onConnectionLost();
+    });
+    this.signaling = signaling;
+    await signaling.connect();
+  }
+
+  private joinParams(): RequestParams<'join'> {
+    return {
+      meetingId: this.id,
+      displayName: this.joinOptions!.displayName.trim(),
+      micMuted: !this.isMicEnabled,
+      cameraOff: !this.isCameraEnabled,
+      token: this.joinOptions!.token,
+      resumeToken: this.resumeToken ?? undefined,
+    };
+  }
+
+  private waitForAdmission(reason: 'lobby' | 'host-not-here'): Promise<JoinedResult> {
+    this.waitingReason = reason;
+    this.setState('waiting');
+    return new Promise((resolve, reject) => {
+      this.admission = { resolve, reject };
+    });
+  }
+
+  /** Runs on first join and after every reconnect. */
+  private async onJoined(result: JoinedResult): Promise<void> {
+    const impl = this.ctx.impl();
+    const log = this.ctx.log;
+    this.resumeToken = result.resumeToken;
+    this.iceServers = this.ctx.iceServers ?? result.iceServers;
+    this.info = result.meeting;
+    this.messages = result.messages;
+    this.waitingRoom = result.waiting;
+
+    // Media connections must exist before the first await: the server may send an offer right away.
+    this.waitingReason = null;
+    this.subscriber = new Subscriber(impl, this.iceServers, this.signaling!, log);
+    this.subscriber.on('tracks', (tracks) => this.applyRemoteTracks(tracks));
+    this.publisher = new Publisher(impl, this.iceServers, this.signaling!, log);
+    this.publisher.on('connectionState', (s) => this.telemetry?.onConnectionState('publisher', s));
+    this.subscriber.on('connectionState', (s) => this.telemetry?.onConnectionState('subscriber', s));
+
+    const makeStream = (tracks: MediaStreamTrack[]) => new impl.MediaStream(tracks);
+    if (!this.local) this.local = new Participant(result.self, true, makeStream);
+    else this.local._applyInfo(result.self);
+    this.local._setTrack('camera', this.cameraOff ? null : this.cameraTrack);
+    this.local._setLocalState({ micMuted: !this.isMicEnabled, cameraOff: !this.isCameraEnabled });
+
+    // Reconcile remote participants (matters after a reconnect).
+    const present = new Set(result.participants.map((p) => p.id));
+    for (const [id, participant] of this.remotes) {
+      if (!present.has(id)) {
+        this.remotes.delete(id);
+        this.emit('participantLeft', { participant, reason: 'disconnected' });
+      }
+    }
+    for (const info of result.participants) this.upsertRemote(info, makeStream);
+
+    this.setState('joined');
+    this.telemetry?.start(this.iceServers);
+    await this.publisher.start(this.micTrack, this.cameraOff ? null : this.cameraTrack);
+    if (this.screenTracks) await this.publisher.startScreen(this.screenTracks.video, this.screenTracks.audio);
+  }
+
+  private async onConnectionLost(): Promise<void> {
+    if (this.state !== 'joined' || !this.ctx.reconnect || !this.resumeToken) {
+      if (this.state !== 'ended') this.finish('connection-lost', new DMeetError('connection-failed', 'Connection lost.'));
+      return;
+    }
+    this.setState('reconnecting');
+    this.telemetry?.stop();
+    this.closeMedia();
+    this.applyRemoteTracks([]);
+    for (const delay of RECONNECT_DELAYS_MS) {
+      await sleep(delay);
+      if (this.currentState() !== 'reconnecting') return; // the user may have left meanwhile
+      try {
+        await this.connectSignaling();
+        const result = await this.request('join', this.joinParams());
+        if (result.status !== 'joined') throw new DMeetError('denied', 'Could not rejoin.');
+        await this.onJoined(result);
+        this.ctx.log.info('reconnected');
+        return;
+      } catch (err) {
+        this.ctx.log.debug('reconnect attempt failed', err);
+        this.signaling?.close();
+        if (err instanceof DMeetError && ['meeting-ended', 'denied', 'meeting-locked'].includes(err.code)) break;
+      }
+    }
+    if (this.currentState() === 'reconnecting') {
+      this.finish('connection-lost', new DMeetError('connection-failed', 'Could not reconnect to the meeting.'));
+    }
+  }
+
+  /** Reads state without TypeScript's narrowing: it changes across awaits. */
+  private currentState(): MeetingState {
+    return this.state;
+  }
+
+  // ================================================================ internals: server events
+
+  private onEvent(msg: EventMessage): void {
+    const impl = this.ctx.impl();
+    const makeStream = (tracks: MediaStreamTrack[]) => new impl.MediaStream(tracks);
+
+    switch (msg.event) {
+      case 'participant-joined': {
+        const data = msg.data as ParticipantInfo;
+        if (data.id !== this.local?.id) this.upsertRemote(data, makeStream);
+        break;
+      }
+      case 'participant-updated': {
+        const data = msg.data as ParticipantInfo;
+        const participant = this.getParticipant(data.id);
+        if (participant?._applyInfo(data)) this.emit('participantUpdated', participant);
+        break;
+      }
+      case 'participant-left': {
+        const { participantId, reason } = msg.data as { participantId: string; reason: 'left' | 'removed' | 'disconnected' };
+        const participant = this.remotes.get(participantId);
+        if (!participant) break;
+        this.remotes.delete(participantId);
+        if (this.activeSpeaker === participant) {
+          this.activeSpeaker = null;
+          this.emit('activeSpeakerChanged', null);
+        }
+        this.emit('participantLeft', { participant, reason });
+        break;
+      }
+      case 'meeting-updated':
+        this.info = msg.data as MeetingInfo;
+        this.emit('meetingUpdated', this.info);
+        break;
+      case 'subscriber-offer': {
+        const { sdp, streams } = msg.data as { sdp: string; streams: [] };
+        void this.subscriber?.handleOffer(sdp, streams).catch((err) => this.ctx.log.error(err));
+        break;
+      }
+      case 'chat': {
+        const message = msg.data as ChatMessage;
+        this.messages.push(message);
+        this.emit('chatMessage', message);
+        break;
+      }
+      case 'reaction': {
+        const { participantId, emoji } = msg.data as { participantId: string; emoji: string };
+        this.emit('reaction', { participantId, participant: this.getParticipant(participantId), emoji });
+        break;
+      }
+      case 'speaking': {
+        const { participantId, speaking } = msg.data as { participantId: string; speaking: boolean };
+        const participant = this.getParticipant(participantId);
+        if (!participant) break;
+        participant._setSpeaking(speaking);
+        this.emit('participantUpdated', participant);
+        if (speaking && this.activeSpeaker !== participant) {
+          this.activeSpeaker = participant;
+          this.emit('activeSpeakerChanged', participant);
+        }
+        break;
+      }
+      case 'muted-by-host': {
+        const by = this.getParticipant((msg.data as { byId: string }).byId);
+        if (this.micTrack) this.micTrack.enabled = false;
+        this.micMuted = true;
+        this.local?._setLocalState({ micMuted: true });
+        this.emit('mutedByHost', { by });
+        break;
+      }
+      case 'video-stopped-by-host': {
+        const by = this.getParticipant((msg.data as { byId: string }).byId);
+        void this.setCameraEnabled(false).catch(() => undefined);
+        this.emit('videoStoppedByHost', { by });
+        break;
+      }
+      case 'unmute-requested':
+        this.emit('unmuteRequested', { by: this.getParticipant((msg.data as { byId: string }).byId) });
+        break;
+      case 'waiting-room-updated':
+        this.waitingRoom = (msg.data as { waiting: WaitingParticipant[] }).waiting;
+        this.emit('waitingRoomUpdated', this.waitingRoom);
+        break;
+      case 'admitted':
+        this.admission?.resolve(msg.data as JoinedResult);
+        this.admission = null;
+        break;
+      case 'denied':
+        this.admission?.reject(new DMeetError('denied', 'The host did not let you in.'));
+        this.admission = null;
+        break;
+      case 'removed':
+        this.finish('removed');
+        break;
+      case 'meeting-ended':
+        this.finish('ended-by-host');
+        break;
+    }
+  }
+
+  private upsertRemote(info: ParticipantInfo, makeStream: (t: MediaStreamTrack[]) => MediaStream): void {
+    const existing = this.remotes.get(info.id);
+    if (existing) {
+      if (existing._applyInfo(info)) this.emit('participantUpdated', existing);
+      return;
+    }
+    const participant = new Participant(info, false, makeStream);
+    this.remotes.set(info.id, participant);
+    this.assignTracks(participant);
+    this.emit('participantJoined', participant);
+  }
+
+  private applyRemoteTracks(tracks: RemoteTrack[]): void {
+    this.remoteTracks = tracks;
+    for (const participant of this.remotes.values()) {
+      if (this.assignTracks(participant)) this.emit('participantUpdated', participant);
+    }
+  }
+
+  private assignTracks(participant: Participant): boolean {
+    const next = new Map<TrackSource, MediaStreamTrack>();
+    for (const t of this.remoteTracks) {
+      if (t.participantId === participant.id) next.set(t.source, t.track);
+    }
+    return participant._setTracks(next);
+  }
+
+  // ================================================================ internals: helpers
+
+  private async setHand(raised: boolean): Promise<void> {
+    this.assertJoined();
+    await this.request('set-hand', { raised });
+    this.local!._setLocalState({ handRaised: raised });
+    this.emit('participantUpdated', this.local!);
+  }
+
+  private async moderate<M extends Method>(method: M, params: RequestParams<M>): Promise<void> {
+    this.assertJoined();
+    if (!this.canModerate) throw new DMeetError('forbidden', 'Only hosts and co-hosts can do this.');
+    await this.request(method, params);
+  }
+
+  /** Device problems go to Meeting Insights too. */
+  private reportMediaError(err: DMeetError): void {
+    const name = (err.cause as { name?: string } | undefined)?.name ?? null;
+    const device = /screen/i.test(err.message) ? 'screen' : /camera/i.test(err.message) ? 'camera' : /microphone/i.test(err.message) ? 'microphone' : null;
+    this.telemetry?.event('client.media_error', { code: err.code, name, device, message: err.message.slice(0, 300) });
+  }
+
+  private async restartCamera(): Promise<void> {
+    // Stop first: many phones can't open two cameras at once.
+    this.cameraTrack?.stop();
+    this.cameraTrack = await captureCamera(this.ctx.impl(), this.videoOptions);
+    await this.publisher!.replaceTrack('camera', this.cameraOff ? null : this.cameraTrack);
+    this.local!._setTrack('camera', this.cameraOff ? null : this.cameraTrack);
+    this.emit('participantUpdated', this.local!);
+  }
+
+  private request<M extends Method>(method: M, params: RequestParams<M>): Promise<RequestResult<M>> {
+    if (!this.signaling) return Promise.reject(new DMeetError('invalid-state', 'Not connected.'));
+    return this.signaling.request(method, params);
+  }
+
+  private assertJoined(): void {
+    if (this.state !== 'joined' || !this.local || !this.publisher) {
+      throw new DMeetError('invalid-state', `Not in the meeting (state is "${this.state}").`);
+    }
+  }
+
+  private setState(state: MeetingState): void {
+    if (state === this.state) return;
+    const previous = this.state;
+    this.state = state;
+    this.emit('stateChanged', { state, previous });
+  }
+
+  private stopScreenTracks(): void {
+    this.screenTracks?.video.stop();
+    this.screenTracks?.audio?.stop();
+    this.screenTracks = null;
+  }
+
+  private closeMedia(): void {
+    this.publisher?.close();
+    this.subscriber?.close();
+    this.publisher = null;
+    this.subscriber = null;
+  }
+
+  /** Final cleanup: release devices, close connections, emit 'ended'. */
+  private finish(reason: EndReason, error?: DMeetError): void {
+    if (this.state === 'ended') return;
+    this.telemetry?.stop();
+    this.admission?.reject(new DMeetError('connection-failed', 'Join cancelled.'));
+    this.admission = null;
+    this.closeMedia();
+    this.signaling?.close();
+    this.signaling = null;
+    this.micTrack?.stop();
+    this.cameraTrack?.stop();
+    this.stopScreenTracks();
+    this.micTrack = null;
+    this.cameraTrack = null;
+    this.local?._setTrack('camera', null);
+    this.local?._setTrack('screen', null);
+    this.applyRemoteTracks([]);
+    this.setState('ended');
+    this.emit('ended', { reason, error });
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

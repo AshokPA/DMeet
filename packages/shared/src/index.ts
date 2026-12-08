@@ -1,0 +1,31 @@
+/**
+ * Platform-agnostic DMeet app logic. Used unchanged by the web app, the
+ * desktop app (Electron) and the React Native app. Rules: no DOM, no
+ * react-native imports; platform features come in through adapters
+ * (Notifier, setPersistStorage).
+ */
+
+// Notifications: each platform provides the UI
+export { NotifierProvider, useNotifier, type Notifier, type NotifyOptions } from './notify/notifier';
+
+// Account and API (the platform passes the base URL)
+export { createApi, ApiProvider, useApi, useAuth, useCan, type AppApi, type AuthState, type AuthStatus } from './auth/auth';
+export { ApiError } from '@dmeet/api-client';
+
+// State
+export { usePreferences, resolveTheme, type PreferencesState, type ThemePreference, type DeviceKind } from './stores/preferences';
+export { useRoomUi, type RoomPanel, type FloatingReaction } from './stores/room-ui';
+export { setPersistStorage } from './stores/storage';
+
+// Meeting helpers
+export { isValidMeetingCode, generateMeetingCode, parseMeetingCode, meetingLink, REACTIONS } from './lib/meeting-code';
+export { galleryLayout } from './lib/gallery-layout';
+export { portalPages, PORTAL_PAGES, type PortalPage } from './lib/portal-access';
+
+// Hooks
+export { useMeetingNotifications, CHAT_NOTIFICATION_ID } from './hooks/use-meeting-notifications';
+export { useRunAction } from './hooks/use-run-action';
+export { useErrorMessage } from './hooks/use-error-message';
+export { useFormat } from './hooks/use-format';
+export { useNow } from './hooks/use-now';
+export { useMeetingAccess, type MeetingAccess, type JoinAccess } from './hooks/use-meeting-access';

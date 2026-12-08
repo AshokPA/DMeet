@@ -1,0 +1,33 @@
+{
+  "name": "dmeet",
+  "private": true,
+  "description": "DMeet: company suite (meetings, messaging, calls, calendar). Monorepo for the SDK (@dmeet/core), the DMeet server, the API, the worker, the web app and the e2e tests.",
+  "workspaces": [
+    "packages/*",
+    "middleware",
+    "services/*",
+    "apps/*",
+    "tests/e2e"
+  ],
+  "scripts": {
+    "build": "npm run build -w @dmeet/core && npm run build -w @dmeet/react && npm run build -w dmeet-middleware && npm run build -w @dmeet/api && npm run build -w @dmeet/worker && npm run build -w @dmeet/web",
+    "dev:middleware": "npm run dev -w dmeet-middleware",
+    "dev:api": "npm run dev -w @dmeet/api",
+    "dev:worker": "npm run dev -w @dmeet/worker",
+    "db:generate": "npm run generate -w @dmeet/db",
+    "db:migrate": "npm run migrate -w @dmeet/db",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:e2e": "npm test -w dmeet-e2e",
+    "test:pair": "npm run pair -w dmeet-e2e",
+    "test:web": "npm run web -w dmeet-e2e",
+    "test:portal": "npm run portal -w dmeet-e2e",
+    "test:unit": "npm test -w @dmeet/worker && npm test -w @dmeet/api",
+    "dev:web": "npm run dev -w @dmeet/web",
+    "build:web": "npm run build -w @dmeet/web",
+    "preview:web": "npm run build -w @dmeet/web && npm run preview -w @dmeet/web",
+    "deploy": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/deploy-gcloud.ps1",
+    "server:start": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/vm.ps1 start",
+    "server:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/vm.ps1 stop",
+    "server:status": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/vm.ps1 status"
+  }
+}

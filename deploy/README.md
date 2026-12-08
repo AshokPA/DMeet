@@ -1,0 +1,171 @@
+# Deploy DMeet on Google Cloud
+
+This guide puts the whole stack on one public server, so clients can open `https://<name>.duckdns.org` from any network. The stack is the web app, the DMeet server, the media server and a TURN relay.
+
+**Cost:** paid from the Google Cloud free-trial credit. The e2-medium VM uses about ₹2,500 a month, so the credit lasts the whole 90-day trial. DuckDNS gives you a free domain.
+
+**When the trial ends:** Google **stops** the VM and doesn't charge you. You then have about 30 days to upgrade before the VM is deleted. Only clicking **Upgrade** turns on billing, so don't click it until you mean to pay.
+
+**Time:** about 45 minutes, most of it waiting for the media server build.
+
+## Quick way: one script
+
+`deploy-gcloud.ps1` does steps 1 to 6 from your laptop.
+
+1. On <https://www.duckdns.org>, sign in, add a subdomain such as `dmeet-demo`, and copy the **token** shown at the top of the page.
+2. Put the domain in `apps/web/.env.production`. This is the only place it's set: the web app, https and TURN all read it from there.
+
+   ```
+   VITE_DMEET_SERVER_URL=wss://dmeet-demo.duckdns.org/ws
+   ```
+
+3. In PowerShell, run:
+
+```powershell
+cd C:\Users\Ashok\Docs\DMeet
+npm run deploy -- -DuckDnsToken <your-token>
+```
+
+The first run:
+- installs the Google Cloud CLI;
+- opens your browser so you can sign in;
+- creates the static IP, the firewall rules and the VM;
+- points DuckDNS at the VM;
+- uploads the project and installs it.
+
+After code changes, run `npm run deploy`. It uploads the code and updates the app. The token is only needed when DuckDNS must be pointed at the VM again.
+
+**Environments:**
+
+| File | Used by | Server URL |
+|---|---|---|
+| `apps/web/.env.development` | `npm run dev:web` (local) | `ws://localhost:4000` |
+| `apps/web/.env.production` | `npm run build:web`, `npm run preview:web`, `npm run deploy` | `wss://<domain>/ws` |
+
+To move to a new domain, change `.env.production` and run `npm run deploy -- -DuckDnsToken <token>`. The server notices the change and redoes https and TURN.
+
+Day-to-day commands, from the repo root:
+
+| Command | What it does |
+|---|---|
+| `npm run server:start` | Start the VM. DMeet comes up by itself, and the command waits until `/health` answers. |
+| `npm run server:stop` | Stop the VM to save credit. The IP and setup are kept. |
+| `npm run server:status` | Show whether the VM is running, and DMeet's health |
+| `npm run deploy` | Upload the latest code and update the app (domain from `apps/web/.env.production`) |
+
+The steps below are the same work, done by hand in the console.
+
+## 1. Create the VM
+
+In the [Google Cloud console](https://console.cloud.google.com), click **Create a VM**. If it asks you to enable the **Compute Engine API**, click **Enable** and wait about a minute.
+
+| Section | Setting |
+|---|---|
+| **Machine configuration** | Name `dmeet`. Region **asia-south1 (Mumbai)**, any zone. Series **E2**, machine type **e2-medium** (2 vCPU, 4 GB). |
+| **OS and storage** | **Change**, then Operating system **Ubuntu**, Version **Ubuntu 24.04 LTS** (x86/64, *not* "Minimal"), Size **20 GB**, then **Select** |
+| **Networking** | Tick **Allow HTTP traffic** and **Allow HTTPS traffic**. Under **Network tags**, add `dmeet`. |
+
+Click **Create**. After a minute the VM shows a green tick under **Compute Engine → VM instances**.
+
+## 2. Make the IP address static
+
+Without this, the IP changes whenever the VM restarts, and the domain stops working.
+
+1. Go to **☰ → VPC network → IP addresses**.
+2. Find the VM's external IP and click **⋮ → Promote to static IP address**. Name it `dmeet-ip`.
+3. Copy the IP. This is `VM_IP` in the rest of this guide.
+
+## 3. Open the ports for video
+
+The HTTP and HTTPS ticks from step 1 cover the web app. Audio, video and the TURN relay need one more rule.
+
+Go to **☰ → VPC network → Firewall → Create firewall rule**:
+
+| Field | Value |
+|---|---|
+| Name | `dmeet-media` |
+| Direction / Action | **Ingress** / **Allow** |
+| Targets | **Specified target tags**, then `dmeet` |
+| Source IPv4 ranges | `0.0.0.0/0` |
+| Protocols and ports | ✔ **TCP** `3478` · ✔ **UDP** `443,3478,20000-41000` |
+
+Click **Create**.
+
+## 4. Get a free domain
+
+Browsers only allow the camera and mic on **https**, and https needs a domain name.
+
+1. Go to <https://www.duckdns.org> and sign in with Google or GitHub.
+2. Type a subdomain, for example `dmeet-demo`, and click **add domain**.
+3. In the **current ip** box, replace your home IP with **VM_IP** and click **update ip**.
+
+Check it from PowerShell: `Resolve-DnsName dmeet-demo.duckdns.org` must show VM_IP.
+
+## 5. Pack the project (on your laptop)
+
+```powershell
+cd C:\Users\Ashok\Docs\DMeet
+tar.exe -czf $HOME\Desktop\dmeet.tgz --exclude=node_modules --exclude=dist --exclude=tests/e2e/shots .
+```
+
+This leaves `dmeet.tgz` on your Desktop. It's only a few MB.
+
+## 6. Upload and install
+
+1. Go to **Compute Engine → VM instances** and click **SSH** next to `dmeet`. A terminal opens in your browser, with no keys to set up.
+2. In that window, click **Upload file** and choose `dmeet.tgz` from your Desktop.
+3. Run these, using your own domain:
+
+```bash
+sudo mkdir -p /opt/dmeet && sudo tar -xzf ~/dmeet.tgz -C /opt/dmeet
+sudo sed -i 's/\r$//' /opt/dmeet/deploy/*.sh
+sudo bash /opt/dmeet/deploy/install.sh
+```
+
+The script takes 10 to 20 minutes. It ends by printing the `/health` result and your link.
+
+It sets up:
+- the media server, listening only on 127.0.0.1, with an admin key;
+- the DMeet server on port 4000, also local only;
+- TURN, with a generated password;
+- Caddy, which gets the https certificate itself;
+- systemd services, so everything starts again after a reboot.
+
+The generated secrets are in `/etc/dmeet/secrets`.
+
+## 7. Check it before the demo
+
+1. Open `https://dmeet-demo.duckdns.org/health`. It must show `"status":"ok"` and `"mediaServer":true`.
+2. On your laptop, open `https://dmeet-demo.duckdns.org`, click **New meeting**, and allow the camera.
+3. On your **phone, using mobile data (Wi-Fi off)**, open the same meeting link. You must see and hear each other both ways. This proves media works across networks, as it will for clients.
+4. Try a meeting with 3 or 4 people, and test screen share.
+
+## Updating after code changes
+
+1. Pack the project again (step 5).
+2. In the browser SSH window, upload the new `dmeet.tgz`, which replaces the old one.
+3. Run:
+
+```bash
+sudo bash /opt/dmeet/deploy/update.sh
+```
+
+This restarts the DMeet server. Don't run it during a client's meeting.
+
+## Troubleshooting
+
+| Problem | Check |
+|---|---|
+| The site doesn't load, or shows a certificate error | DuckDNS points to VM_IP (step 4). HTTP and HTTPS are ticked on the VM (**Edit** the VM, then **Networking**). Run `sudo journalctl -u caddy -n 50`. |
+| `/health` shows 503 or `mediaServer:false` | `sudo systemctl status dmeet-media` and `sudo journalctl -u dmeet-media -n 50` |
+| The meeting joins but there's no video between networks | The `dmeet-media` firewall rule exists and the VM has the `dmeet` network tag (step 3). Run `sudo journalctl -u coturn -n 50`. |
+| The server's own logs | `sudo journalctl -u dmeet-server -f` |
+| Restart everything | `sudo systemctl restart dmeet-media dmeet-server coturn caddy` |
+
+## Good to know
+
+- **Credit:** check **Billing → Overview** now and then. Video traffic is the main cost after the VM itself: one 30-minute meeting with 4 people is about 4 GB.
+- **Budget alert:** set one at about ₹3,000 (**Billing → Budgets & alerts**). It only emails you; it never stops the VM.
+- **Meetings live in memory.** A server restart ends meetings in progress, and clients reconnect within about 30 seconds.
+- **There are no accounts yet.** Anyone with a meeting link can join, and the first person in is the host. Use the waiting room or lock the meeting in demos.
+- **Size:** e2-medium comfortably handles a couple of meetings of around 5 people at once. For bigger demos, stop the VM, change the machine type to e2-standard-4, and start it again.

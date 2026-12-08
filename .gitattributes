@@ -1,0 +1,6 @@
+# Keep LF everywhere: the setup and deploy scripts run in WSL and on Linux.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.ico binary

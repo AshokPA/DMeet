@@ -1,0 +1,24 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+apps/web/node_modules/.vite/
+
+# Local secrets and machine settings
+.env.local
+.env.*.local
+*.pem
+*.key
+.claude/settings.local.json
+
+# Test artifacts
+tests/e2e/shots/
+
+# Logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Router generator temp files
+.tanstack/

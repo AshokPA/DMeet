@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DMeet</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<link rel="stylesheet" href="css/dmeet.css">
+<script src="js/settings.js"></script>
+<script type="module" src="js/meeting.js"></script>
+</head>
+<body>
+
+<!-- Lobby: enter a name and join -->
+<section id="lobby" class="screen center">
+	<div class="card">
+		<div class="brand brand-lg">
+			<img src="favicon.svg" alt="" class="brand-mark">
+			<span>DMeet</span>
+		</div>
+		<h1>Join the meeting</h1>
+		<p class="subtle" id="lobby-room-name"></p>
+		<form id="join-form" autocomplete="off" novalidate>
+			<label for="display-name" class="visually-hidden">Your name</label>
+			<input id="display-name" type="text" maxlength="40" placeholder="Your name" required>
+			<button id="join-btn" type="submit" class="btn btn-primary">Join now</button>
+		</form>
+		<p id="join-error" class="form-error" role="alert"></p>
+	</div>
+</section>
+
+<!-- Waiting room -->
+<section id="waiting" class="screen center hide">
+	<div class="card">
+		<div class="brand brand-lg">
+			<img src="favicon.svg" alt="" class="brand-mark">
+			<span>DMeet</span>
+		</div>
+		<h1>Asking to join…</h1>
+		<p class="subtle">You'll join the meeting when someone lets you in.</p>
+		<i class="fa-solid fa-circle-notch fa-spin fa-2x subtle"></i>
+		<p><button id="cancel-wait-btn" class="btn btn-ghost">Cancel</button></p>
+	</div>
+</section>
+
+<!-- Meeting: video grid, side panel and controls -->
+<section id="meeting" class="screen hide">
+	<div class="stage">
+		<main id="grid" class="grid" aria-live="polite"></main>
+		<aside id="panel" class="panel hide">
+			<header class="panel-header">
+				<h2 id="panel-title">People</h2>
+				<button id="panel-close" class="icon-btn" title="Close"><i class="fa-solid fa-xmark"></i></button>
+			</header>
+			<div id="people-panel" class="panel-body">
+				<div id="moderation" class="moderation hide">
+					<button id="mute-all-btn" class="btn btn-small">Mute all</button>
+					<label class="switch"><input type="checkbox" id="lock-toggle"> Lock meeting</label>
+					<label class="switch"><input type="checkbox" id="waiting-toggle"> Waiting room</label>
+				</div>
+				<div id="waiting-section" class="hide">
+					<div class="section-title">
+						<span>Waiting to join</span>
+						<button id="admit-all-btn" class="link-btn">Admit all</button>
+					</div>
+					<ul id="waiting-list" class="list"></ul>
+				</div>
+				<div class="section-title"><span>In the meeting</span></div>
+				<ul id="people-list" class="list"></ul>
+			</div>
+			<div id="chat-panel" class="panel-body chat hide">
+				<ul id="chat-list" class="chat-list"></ul>
+				<form id="chat-form" class="chat-form" autocomplete="off">
+					<select id="chat-to" title="Send to"><option value="">Everyone</option></select>
+					<div class="chat-input-row">
+						<input id="chat-input" type="text" maxlength="2000" placeholder="Send a message">
+						<button class="icon-btn" title="Send"><i class="fa-solid fa-paper-plane"></i></button>
+					</div>
+				</form>
+			</div>
+		</aside>
+	</div>
+	<footer class="controls">
+		<div class="controls-side">
+			<span id="clock"></span>
+			<span class="divider">|</span>
+			<span id="room-name"></span>
+			<i id="lock-icon" class="fa-solid fa-lock subtle hide" title="Meeting is locked"></i>
+		</div>
+		<div class="controls-center">
+			<button id="mic-btn" class="round-btn" title="Turn off microphone"><i class="fa-solid fa-microphone"></i></button>
+			<button id="cam-btn" class="round-btn" title="Turn off camera"><i class="fa-solid fa-video"></i></button>
+			<button id="screen-btn" class="round-btn" title="Present your screen"><i class="fa-solid fa-display"></i></button>
+			<button id="hand-btn" class="round-btn" title="Raise hand"><i class="fa-solid fa-hand"></i></button>
+			<div class="reactions">
+				<button id="react-btn" class="round-btn" title="Send a reaction"><i class="fa-regular fa-face-smile"></i></button>
+				<div id="react-menu" class="react-menu hide">
+					<button>👍</button><button>❤️</button><button>😂</button><button>🎉</button><button>👏</button>
+				</div>
+			</div>
+			<button id="leave-btn" class="round-btn leave" title="Leave call"><i class="fa-solid fa-phone"></i></button>
+		</div>
+		<div class="controls-side right">
+			<button id="people-btn" class="pill-btn" title="People">
+				<i class="fa-solid fa-user-group"></i> <span id="people-count">1</span>
+				<span id="waiting-dot" class="dot hide"></span>
+			</button>
+			<button id="chat-btn" class="pill-btn" title="Chat">
+				<i class="fa-regular fa-message"></i>
+				<span id="chat-dot" class="dot hide"></span>
+			</button>
+			<button id="end-btn" class="pill-btn danger hide" title="End the meeting for everyone">End for all</button>
+		</div>
+	</footer>
+</section>
+
+<!-- After leaving, or when the meeting can't continue -->
+<section id="ended" class="screen center hide">
+	<div class="card">
+		<div class="brand brand-lg">
+			<img src="favicon.svg" alt="" class="brand-mark">
+			<span>DMeet</span>
+		</div>
+		<h1 id="ended-title">You left the meeting</h1>
+		<p class="subtle" id="ended-text"></p>
+		<button id="rejoin-btn" class="btn btn-primary">Rejoin</button>
+	</div>
+</section>
+
+<div id="banner" class="banner hide"><i class="fa-solid fa-circle-notch fa-spin"></i> Reconnecting…</div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<template id="tile-template">
+	<div class="tile">
+		<video autoplay playsinline></video>
+		<div class="avatar"></div>
+		<i class="fa-solid fa-hand tile-hand" title="Hand raised"></i>
+		<div class="tile-label">
+			<i class="fa-solid fa-microphone-slash mic-off" title="Muted"></i>
+			<span class="tile-name"></span>
+		</div>
+	</div>
+</template>
+
+</body>
+</html>
