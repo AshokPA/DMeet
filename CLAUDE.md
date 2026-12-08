@@ -2,7 +2,16 @@
 
 DMeet is a company suite along the lines of Microsoft Teams: messaging, one-to-one and group calls, meetings and calendar. Video meetings (like Google Meet) are built; the rest is planned in [docs/plan.md](docs/plan.md). It ships as our own apps (web now, then desktop with Electron and mobile with React Native) and as a sellable SDK (`@dmeet/core` + `@dmeet/react`).
 
-Goals, roadmap and decisions: [docs/plan.md](docs/plan.md). Read it before starting a feature, and update its Status and Decisions log when one lands. Every built feature is ticked in [docs/features.md](docs/features.md): add a line there too when a feature lands.
+Goals, roadmap and decisions: [docs/plan.md](docs/plan.md). Read it before starting a feature, and update its Status and Decisions log when one lands.
+
+**Every new requirement goes through the `dmeet-feature` skill:**
+
+1. Research how Daily, Zoom and Google Meet do it (the `dmeet-researcher` agent).
+2. Design it, with scaling and performance (the `dmeet-architect` agent).
+3. The user approves the design.
+4. Build it (the `dmeet-implementer` agent).
+
+Each feature's research and design live in `docs/designs/<feature>.md`. Bug fixes and small tweaks skip this. Every built feature is ticked in [docs/features.md](docs/features.md): add a line there too when a feature lands.
 
 ## Layout
 
@@ -68,6 +77,7 @@ StreamHub, in WSL: `wsl -d Ubuntu -u root -- bash /mnt/c/Users/Ashok/Docs/DMeet/
 - `dmeet-frontend`: how to build UI and where code goes.
 - `dmeet-backend`: API endpoints, permissions, database, worker and WebSocket methods, in the right order.
 - `dmeet-standards`: coding rules for every layer.
+- `dmeet-feature`: a new requirement from research to design to approval to build, with the `dmeet-researcher`, `dmeet-architect` and `dmeet-implementer` agents in `.claude/agents/`.
 - `dmeet-review`: audit features and write a scorecard. `bash .claude/skills/dmeet-review/check.sh --full` runs the automatic rule checks; the latest review is `docs/review-2026-12-08.md`.
 
 ## Gotchas
