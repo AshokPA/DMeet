@@ -61,7 +61,12 @@ npm run test:web                    # React app browser test (stack + dev:web ru
 npm run test:e2e                    # reference app browser test
 ```
 
-StreamHub, in WSL: `wsl -d Ubuntu -u root -- bash /mnt/c/Users/Ashok/Docs/DMeet/setup/start-streamhub.sh`. Rebuild it with `setup/build-streamhub.sh` (keeps existing configs in `/opt/dmeet-streamhub/etc/streamhub`). Deploy: `npm run deploy`; cloud VM: `npm run server:start|stop|status`. Project skills: `dmeet-stack` (start, check and test everything) and `dmeet-frontend` (how to build UI and where code goes).
+StreamHub, in WSL: `wsl -d Ubuntu -u root -- bash /mnt/c/Users/Ashok/Docs/DMeet/setup/start-streamhub.sh`. Rebuild it with `setup/build-streamhub.sh` (keeps existing configs in `/opt/dmeet-streamhub/etc/streamhub`). Deploy: `npm run deploy`; cloud VM: `npm run server:start|stop|status`. Project skills:
+- `dmeet-stack`: start, check and test everything.
+- `dmeet-frontend`: how to build UI and where code goes.
+- `dmeet-backend`: API endpoints, permissions, database, worker and WebSocket methods, in the right order.
+- `dmeet-standards`: coding rules for every layer.
+- `dmeet-review`: audit features and write a scorecard. `bash .claude/skills/dmeet-review/check.sh --full` runs the automatic rule checks; the latest review is `docs/review-2026-12-08.md`.
 
 ## Gotchas
 
