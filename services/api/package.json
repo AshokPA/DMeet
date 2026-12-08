@@ -24,7 +24,7 @@
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
     "ioredis": "^6.1.1",
-    "jose": "^6.2.19",
+    "jose": "^6.3.0",
     "pino": "^10.4.0",
     "pino-pretty": "^13.2.0",
     "postgres": "^4.2.0",
