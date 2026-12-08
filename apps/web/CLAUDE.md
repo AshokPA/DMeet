@@ -21,6 +21,7 @@ What's shared and what's web-only decides where code goes. Code that could run o
 | Meeting state and hooks (`MeetingProvider`, `useParticipants`, `useMeetingSession`…) | `packages/react` (`@dmeet/react`) |
 | Translations, language metadata (RTL), i18next setup, error message keys | `packages/i18n` (`@dmeet/i18n`) |
 | App logic with no DOM: stores (preferences, call UI), meeting codes, gallery layout, notification and action hooks | `packages/shared` (`@dmeet/shared`) |
+| Server data: TanStack Query hooks for the DMeet API and the shared `queryKeys` list (pages only call the hooks) | `packages/shared` (`@dmeet/shared`) |
 | DOM and web UI | `apps/web/src` (this app) |
 
 What belongs in `apps/web/src`:

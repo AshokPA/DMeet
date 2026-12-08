@@ -54,9 +54,30 @@ check "No Date passed into a Drizzle sql template" no grep -rn -E "sql\`[^\`]*\\
 check "No database access from the DMeet server" no grep -rn -E "@dmeet/db|drizzle|postgres" middleware/src
 check "Media server not named outside setup/streamhub" no bash -c "grep -rn -i -E 'jan[u]s' apps packages middleware services frontend docs deploy tests CLAUDE.md README.md --include=*.ts --include=*.tsx --include=*.js --include=*.mjs --include=*.md --include=*.sh --include=*.json -l | grep -v node_modules"
 
-echo "== Repository"
-check "Linter configured" no bash -c "ls eslint.config.* .eslintrc* >/dev/null 2>&1 || echo 'no ESLint config (review F7)'"
-check "CI configured" no bash -c "ls .github/workflows/*.yml >/dev/null 2>&1 || echo 'no CI workflow (review F8)'"
+J="node .claude/skills/dmeet-review/checks.mjs"
+echo "== Architecture"
+check "Server data is fetched through hooks in @dmeet/shared (F13)" no $J shared-queries
+check "Query keys come from one queryKeys list, not inline (F13)" no $J query-keys
+check "Old data is deleted on a schedule (F17)" no $J retention
+check "StreamHub has one source of truth (F20)" no $J streamhub-source
+check "Lists without a cursor that stop at a fixed size (F18)" yes $J list-caps
+
+echo "== Standards"
+check "Every error code has a translated message (F23)" no $J error-codes
+check "Workspaces share strict TypeScript settings (F21)" no $J tsconfig
+check "Configuration is checked at startup, not raw Number(process.env) (F22)" no $J config
+check "SDK packages ship a licence and changelog (F15)" no $J sdk-release
+
+echo "== Tests"
+check "SDK, shared packages and the DMeet server have unit tests (F8, F14)" no $J package-tests
+
+echo "== Repository and operations"
+check "Linter configured (F7)" no bash -c "ls eslint.config.* .eslintrc* >/dev/null 2>&1 || echo 'no ESLint config (review F7)'"
+check "CI configured (F8)" no bash -c "ls .github/workflows/*.yml >/dev/null 2>&1 || echo 'no CI workflow (review F8)'"
+check "Pre-commit checks and dependency updates (F27)" no bash -c "{ ls lefthook.yml .husky >/dev/null 2>&1 || echo 'no pre-commit hooks'; }; { ls .github/dependabot.yml renovate.json >/dev/null 2>&1 || echo 'no Dependabot or Renovate'; }"
+check "One Node version pinned (F24)" no $J node-pin
+check "Services expose metrics (F26)" no $J metrics
+check "Main web bundle size (F25)" yes $J bundle
 check "Translations: en and ar have the same keys" no bash -c "npm run -s typecheck -w @dmeet/i18n >/dev/null 2>&1 || echo 'missing or extra keys: run npm run typecheck -w @dmeet/i18n'"
 
 if [ "$1" = "--full" ]; then

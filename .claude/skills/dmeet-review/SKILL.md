@@ -5,7 +5,7 @@ description: Review DMeet code against its architecture rules, coding standards,
 
 # DMeet review
 
-The latest review is `docs/review-2026-12-08.md`. Start by reading it: findings F1 to F12 may already be fixed, or still open. The coding rules being checked are in the `dmeet-standards` skill.
+The latest review is `docs/review-2026-12-08.md`. Start by reading it: findings F1 to F28 may already be fixed, or still open. F1 to F12 cover security, reliability and project rules; F13 to F28 cover architecture and standards. The coding rules being checked are in the `dmeet-standards` skill.
 
 ## 1. Run the automatic checks
 
@@ -21,7 +21,8 @@ Without `--full` it skips typecheck, unit tests and `npm audit`, and takes a few
   - raw colours only over video, in the avatar palette and in the logo.
 
   Anything new there is a finding.
-- When a check gives a false positive, fix the pattern in `check.sh`; don't ignore it.
+- When a check gives a false positive, fix the pattern; don't ignore it. Simple text checks are in `check.sh`; checks that parse files are in `checks.mjs`, one named function each. Run a single one with `node .claude/skills/dmeet-review/checks.mjs <name>`.
+- Each check names the finding it guards (F13…), so a FAIL points straight to the explanation and the fix in the review.
 
 ## 2. Review each feature by reading the code
 
@@ -30,7 +31,13 @@ The scripts can't judge these. For every feature touched, or every feature in a 
 **Architecture**
 - Shapes start in `@dmeet/contracts`, and the protocol starts in `packages/core/src/protocol.ts`.
 - Logic with no DOM lives in a shared package; the app keeps only its UI.
+- Server data comes from shared hooks with shared cache names (F13).
 - The DMeet server never touches the database.
+- **Scaling:** does the feature assume one DMeet server process (F16)? Anything that must reach people on other connections (messaging, presence, calls) needs the decision recorded in `docs/plan.md` first.
+- **Data growth:** does the feature add a table that grows with use? Then it needs a retention rule and a clean-up job (F17).
+- **Lists:** do they page with a cursor, or stop at a cap without saying so (F18)?
+- **Writes:** is an edit protected against two people editing at once, and is a create safe to retry (F19)?
+- **One source of truth:** is the same thing defined in two places (copied code, two lists of codes, StreamHub's source) (F20, F23)?
 
 **Security**
 - **Company scoping:** every API query that reads or changes company data filters on `auth.orgId`. Grep the route's `where:` clauses.
@@ -44,7 +51,16 @@ The scripts can't judge these. For every feature touched, or every feature in a 
 - Queued work isn't lost if the database or Valkey restarts.
 - Timers and listeners are cleared on leave or shutdown.
 
-**SDK contract:** every public method rejects with `DMeetError`, and `packages/core/README.md` matches the API.
+**Configuration and operations**
+- New settings go through the service's checked config schema (F22).
+- A new failure mode gets a metric (F26).
+- Deploy scripts install anything new the same way on the VM.
+
+**SDK contract**
+- Every public method rejects with `DMeetError`, and `packages/core/README.md` matches the API.
+- Every error code has a translated message (F23).
+- A public API change bumps the version and gets a CHANGELOG entry (F15).
+- New SDK logic has unit tests with fakes (F14).
 
 **UI:** every component of the feature meets these.
 - All text goes through `t()`, in both languages.
@@ -52,6 +68,8 @@ The scripts can't judge these. For every feature touched, or every feature in a 
 - Colours come from tokens.
 - Icon buttons have labels.
 - It works at 390 px wide, and in both themes.
+- It passes the accessibility check (F28).
+- Heavy code that only this page needs is loaded on demand (F25).
 
 **Tests:** each feature should have one of these:
 - logic: a unit test;

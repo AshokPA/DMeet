@@ -30,12 +30,16 @@ The split of work:
    - **Audit:** a change writes `await audit(db, req, { orgId, actorUserId, action: '<noun>.<verb>', targetType, targetId, metadata })`. Mask secrets in the metadata.
    - **Several writes** go in one `db.transaction`.
    - **Rate limit:** a route anyone can reach without signing in gets `{ config: { rateLimit: { max, timeWindow } } }`.
+   - **Lists:** take `?cursor=&limit=` (limit capped, for example 100) and return `{ items, nextCursor }`. Order by a unique column, for example `(createdAt, id)`. Never silently stop at a fixed number.
+   - **`PATCH`:** take the `updatedAt` the client loaded. Update `where id = … and updated_at = …`; if no row changed, throw `conflict`.
+   - **`POST` that creates something:** honour an `Idempotency-Key` header. Store key → response in Valkey for 24 hours, and return the stored response for a repeat.
    - **Return** the DTO with `satisfies <Dto>`.
 4. **Client:** add the method to `packages/api-client/src/index.ts`.
 5. **Apps:**
-   - a TanStack Query hook in `@dmeet/shared` (or the web feature);
-   - if it's a page, a `portalPages()` entry in `@dmeet/shared`;
-   - the UI, per the `dmeet-frontend` skill.
+   - **Data hook:** a TanStack Query hook in `@dmeet/shared`, never in a web page, so React Native and Electron reuse it. Use a cache name from the shared `queryKeys` list; a mutation hook refreshes what it changed.
+   - **Page:** if it's a page, a `portalPages()` entry in `@dmeet/shared`.
+   - **UI:** per the `dmeet-frontend` skill.
+   - **Error codes:** a new one gets `errors.<code>` in both languages.
 6. **Test:**
    - a unit test for any new rule;
    - an API test proving another company gets a 404;
@@ -65,6 +69,16 @@ The DMeet server can't query PostgreSQL. Facts reach it two ways:
 - **Storing:** the worker stores events in `ingest.ts`. It must be idempotent, because the same event can arrive twice after a retry.
 - **Background jobs:** use a BullMQ queue in the worker, with `attempts` and `backoff`, and a `jobId` when the job must not run twice.
 - **Never take work off a queue before it is stored** (review F3).
+- **Retention:** a table that grows with use (events, samples, messages, logs) gets a retention period written in `docs/plan.md`, and a daily worker job that deletes older rows in batches of a few thousand, so the table isn't locked for long. Index the timestamp it deletes by.
+
+## Configuration and metrics
+
+- **New settings:** a new environment variable is added to the service's zod config schema (coerced and checked at startup), to `deploy/install.sh` (which writes `/etc/dmeet/dmeet.env`), and to the service's README or `docs/start-locally.md`.
+- **Metrics:** a new failure mode or queue gets a counter, gauge or histogram on the service's `/metrics` endpoint, with labels that have few distinct values: route, code, status. Never put user ids or meeting codes in labels.
+
+## Scaling the DMeet server
+
+Today one DMeet server process holds every live meeting in memory (`MeetingRegistry`). Before building anything that must reach people connected to different processes (messaging, presence, calls, notifications), record the design in `docs/plan.md` (Decisions log) and follow it. For example, Valkey pub/sub between server processes, with each meeting kept on the process its code maps to.
 
 ## Gotchas
 

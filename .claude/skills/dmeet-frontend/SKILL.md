@@ -14,7 +14,8 @@ Ask: "Would the React Native app need this exact logic?"
 - **Yes, and there's no DOM or UI in it** → `packages/shared` (`@dmeet/shared`): stores, helpers, hooks that turn meeting events into behavior. Anything platform-specific (toasts, storage) comes in through an adapter: `Notifier` / `NotifierProvider`, or `setPersistStorage`.
 - **It's generic meeting state for any customer's app** → `packages/react` (`@dmeet/react`). This package is sold, so give it a stable API, JSDoc, and update `packages/react` exports.
 - **It's user-visible text** → `packages/i18n/src/locales/en.json` and `ar.json`. Write both; the Arabic must be real, natural Arabic, not left in English.
-- **It needs the DOM, CSS or a browser API** → `apps/web/src`.
+- **It loads or changes server data** → a hook in `packages/shared` (`useMembers`, `useCreateMeeting`…) using a cache name from the shared `queryKeys` list. Pages never call `useQuery`/`useMutation` with `api.*` themselves. Queries over browser APIs (devices, permissions) stay in `apps/web/src/hooks`.
+- **It needs the DOM, CSS or a browser API** → `apps/web/src`. Heavy code that only one page needs (the SDK, charts, the Arabic translations) is loaded on demand.
 
 Never import `react-dom`, `window`, `document`, `localStorage`, `navigator.mediaDevices` or sonner inside `packages/shared`, `packages/react` or `packages/i18n`.
 
@@ -54,6 +55,9 @@ A new meeting capability touches these layers in order:
 ```powershell
 npm run typecheck            # all workspaces, including the i18n key check
 npm run test:web             # needs the stack running (use the dmeet-stack skill)
+bash .claude/skills/dmeet-review/check.sh   # project rule checks
 ```
+
+A new error code the UI can show needs `errors.<code>` in both `en.json` and `ar.json`, and an entry in `packages/i18n/src/errors.ts`.
 
 Then look at the screenshots in `tests/e2e/shots/web-*.png`: light and dark, English and Arabic. For layout changes, also check a phone viewport (390×844).
