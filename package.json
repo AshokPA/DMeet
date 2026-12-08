@@ -9,6 +9,9 @@
     "apps/*",
     "tests/e2e"
   ],
+  "engines": {
+    "node": ">=22.12 <23"
+  },
   "scripts": {
     "build": "npm run build -w @dmeet/core && npm run build -w @dmeet/react && npm run build -w dmeet-middleware && npm run build -w @dmeet/api && npm run build -w @dmeet/worker && npm run build -w @dmeet/web",
     "dev:middleware": "npm run dev -w dmeet-middleware",
@@ -21,13 +24,27 @@
     "test:pair": "npm run pair -w dmeet-e2e",
     "test:web": "npm run web -w dmeet-e2e",
     "test:portal": "npm run portal -w dmeet-e2e",
-    "test:unit": "npm test -w @dmeet/worker && npm test -w @dmeet/api",
+    "test:unit": "npm test -w @dmeet/core -w @dmeet/react -w @dmeet/shared -w dmeet-middleware -w @dmeet/worker -w @dmeet/api",
     "dev:web": "npm run dev -w @dmeet/web",
     "build:web": "npm run build -w @dmeet/web",
     "preview:web": "npm run build -w @dmeet/web && npm run preview -w @dmeet/web",
     "deploy": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/deploy-gcloud.ps1",
     "server:start": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/vm.ps1 start",
     "server:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/vm.ps1 stop",
-    "server:status": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/vm.ps1 status"
+    "server:status": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/vm.ps1 status",
+    "lint": "eslint .",
+    "format": "prettier --write \"apps/web/src/**/*.{ts,tsx}\" \"packages/*/{src,test}/**/*.{ts,tsx}\" \"services/*/{src,test}/**/*.ts\" \"middleware/{src,test}/**/*.ts\" \"tests/e2e/*.mjs\" \"*.mjs\" \".claude/skills/**/*.mjs\" \"packages/*/scripts/*.mjs\"",
+    "format:check": "prettier --check \"apps/web/src/**/*.{ts,tsx}\" \"packages/*/{src,test}/**/*.{ts,tsx}\" \"services/*/{src,test}/**/*.ts\" \"middleware/{src,test}/**/*.ts\" \"tests/e2e/*.mjs\" \"*.mjs\" \".claude/skills/**/*.mjs\" \"packages/*/scripts/*.mjs\"",
+    "prepare": "node -e \"try{require('child_process').execSync('git config core.hooksPath .githooks',{stdio:'ignore'})}catch{}\"",
+    "test:prod": "npm run build -w @dmeet/web && npm run prod -w dmeet-e2e"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript-eslint": "^8.75.0"
   }
 }

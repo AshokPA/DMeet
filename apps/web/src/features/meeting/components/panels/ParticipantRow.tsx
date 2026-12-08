@@ -60,12 +60,8 @@ export function ParticipantRow({ participant: p }: { participant: ParticipantVie
                 <Menu label={t('people.moreActions', { name: p.displayName })}>
                   {!p.cameraOff && <MenuItem icon={VideoOff} label={t('people.stopVideo')} onSelect={act(() => meeting.stopParticipantVideo(p.id))} />}
                   {p.handRaised && <MenuItem icon={Hand} label={t('people.lowerHand')} onSelect={act(() => meeting.lowerParticipantHand(p.id))} />}
-                  {isHost && p.role === 'participant' && (
-                    <MenuItem icon={ShieldCheck} label={t('people.makeCohost')} onSelect={act(() => meeting.setRole(p.id, 'cohost'))} />
-                  )}
-                  {isHost && p.role === 'cohost' && (
-                    <MenuItem icon={ShieldOff} label={t('people.removeCohost')} onSelect={act(() => meeting.setRole(p.id, 'participant'))} />
-                  )}
+                  {isHost && p.role === 'participant' && <MenuItem icon={ShieldCheck} label={t('people.makeCohost')} onSelect={act(() => meeting.setRole(p.id, 'cohost'))} />}
+                  {isHost && p.role === 'cohost' && <MenuItem icon={ShieldOff} label={t('people.removeCohost')} onSelect={act(() => meeting.setRole(p.id, 'participant'))} />}
                   {isHost && <MenuItem icon={Crown} label={t('people.makeHost')} onSelect={act(() => meeting.setRole(p.id, 'host'))} />}
                   {canRemove && (
                     <>

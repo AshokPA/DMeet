@@ -39,7 +39,11 @@ export class Participant extends Emitter<ParticipantEvents> {
   private cachedScreenStream: MediaStream | null = null;
 
   /** @internal */
-  constructor(info: ParticipantInfo, isLocal: boolean, private readonly makeStream: StreamFactory) {
+  constructor(
+    info: ParticipantInfo,
+    isLocal: boolean,
+    private readonly makeStream: StreamFactory,
+  ) {
     super();
     this.id = info.id;
     this.isLocal = isLocal;
@@ -80,9 +84,7 @@ export class Participant extends Emitter<ParticipantEvents> {
   /** Camera video (+ microphone audio for remote participants). null when there are no tracks. */
   get stream(): MediaStream | null {
     if (!this.cachedStream) {
-      const tracks = [this.videoTrack, this.isLocal ? null : this.audioTrack].filter(
-        (t): t is MediaStreamTrack => t !== null,
-      );
+      const tracks = [this.videoTrack, this.isLocal ? null : this.audioTrack].filter((t): t is MediaStreamTrack => t !== null);
       if (tracks.length) this.cachedStream = this.makeStream(tracks);
     }
     return this.cachedStream;
@@ -91,9 +93,7 @@ export class Participant extends Emitter<ParticipantEvents> {
   /** The shared screen (+ its audio for remote participants). null when not sharing. */
   get screenStream(): MediaStream | null {
     if (!this.cachedScreenStream) {
-      const tracks = [this.screenTrack, this.isLocal ? null : this.screenAudioTrack].filter(
-        (t): t is MediaStreamTrack => t !== null,
-      );
+      const tracks = [this.screenTrack, this.isLocal ? null : this.screenAudioTrack].filter((t): t is MediaStreamTrack => t !== null);
       if (tracks.length) this.cachedScreenStream = this.makeStream(tracks);
     }
     return this.cachedScreenStream;

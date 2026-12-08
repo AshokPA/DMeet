@@ -1,41 +1,29 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { CalendarPlus, Clock, Link2, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { MeetingDto } from '@dmeet/contracts';
-import { useApi, useAuth, useCan, useFormat, useNotifier, useRunAction } from '@dmeet/shared';
+import { useAuth, useCan, useCreateMeeting, useFormat, useMeetings, useNotifier, useRunAction, type MeetingScope } from '@dmeet/shared';
 import { Button, buttonStyles, Card, IconButton, SegmentedControl, Switch } from '@/components/ui';
 import { useCopy } from '@/hooks/use-copy';
 import { shareLink } from '@/lib/links';
 import { PageHeader } from '../PortalLayout';
-import { QueryState } from '../common';
+import { LoadMore, QueryState } from '../common';
 import { MeetingDialog } from './MeetingDialog';
 import { MeetingStatusBadge } from './MeetingStatusBadge';
 
-type Scope = 'upcoming' | 'past' | 'all';
-
 export function MeetingsPage() {
   const { t } = useTranslation();
-  const { api } = useApi();
   const can = useCan();
   const me = useAuth((s) => s.me)!;
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const run = useRunAction();
-  const [scope, setScope] = useState<Scope>('upcoming');
+  const [scope, setScope] = useState<MeetingScope>('upcoming');
   const [wholeCompany, setWholeCompany] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const all = wholeCompany && can('meetings.manage_all');
-  const meetings = useQuery({ queryKey: ['meetings', me.activeOrgId, scope, all], queryFn: () => api.meetings(scope, all) });
-
-  const instant = useMutation({
-    mutationFn: () => api.createMeeting({ type: 'instant', title: t('meetings.instantTitle', { name: me.user.displayName }) }),
-    onSuccess: (m) => {
-      void queryClient.invalidateQueries({ queryKey: ['meetings'] });
-      void navigate({ to: '/$meetingId', params: { meetingId: m.code } });
-    },
-  });
+  const meetings = useMeetings(scope, all);
+  const instant = useCreateMeeting({ onSuccess: (m) => void navigate({ to: '/$meetingId', params: { meetingId: m.code } }) });
 
   return (
     <div data-testid="meetings-page">
@@ -45,7 +33,12 @@ export function MeetingsPage() {
         actions={
           can('meetings.create') && (
             <>
-              <Button startIcon={Video} loading={instant.isPending} onClick={() => void run(() => instant.mutateAsync())} data-testid="start-instant">
+              <Button
+                startIcon={Video}
+                loading={instant.isPending}
+                onClick={() => void run(() => instant.mutateAsync({ body: { type: 'instant', title: t('meetings.instantTitle', { name: me.user.displayName }) } }))}
+                data-testid="start-instant"
+              >
                 {t('meetings.startInstant')}
               </Button>
               <Button variant="outline" startIcon={CalendarPlus} onClick={() => setScheduling(true)} data-testid="schedule-meeting">
@@ -68,12 +61,15 @@ export function MeetingsPage() {
         isPending={meetings.isPending}
         error={meetings.error}
         onRetry={() => void meetings.refetch()}
-        empty={!meetings.data?.length}
+        empty={!meetings.items.length}
         emptyText={scope === 'upcoming' ? t('meetings.emptyUpcoming') : t('meetings.empty')}
       >
         <div className="grid gap-3" data-testid="meeting-list">
-          {meetings.data?.map((m, i) => <MeetingCard key={m.id} meeting={m} index={i} />)}
+          {meetings.items.map((m, i) => (
+            <MeetingCard key={m.id} meeting={m} index={i} />
+          ))}
         </div>
+        <LoadMore query={meetings} />
       </QueryState>
       <MeetingDialog open={scheduling} onClose={() => setScheduling(false)} />
     </div>
@@ -87,7 +83,11 @@ function MeetingCard({ meeting: m, index }: { meeting: MeetingDto; index: number
   const { copy } = useCopy();
   const joinable = m.status === 'scheduled' || m.status === 'live';
   return (
-    <Card className="lift flex animate-enter flex-col gap-3 p-4 shadow-none sm:flex-row sm:items-center" style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }} data-testid="meeting-card">
+    <Card
+      className="lift flex animate-enter flex-col gap-3 p-4 shadow-none sm:flex-row sm:items-center"
+      style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
+      data-testid="meeting-card"
+    >
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <Link to="/app/meetings/$id" params={{ id: m.id }} className="min-w-0 truncate font-semibold text-fg hover:underline" dir="auto">
@@ -118,4 +118,3 @@ function MeetingCard({ meeting: m, index }: { meeting: MeetingDto; index: number
     </Card>
   );
 }
-

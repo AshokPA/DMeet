@@ -232,10 +232,7 @@ export class MediaHandle extends EventEmitter<HandleEvents> {
 
   /** Forward an ICE candidate; null = end of candidates. */
   async trickle(candidate: Record<string, unknown> | null): Promise<void> {
-    await this.session.request(
-      msgOf('trickle', { handle_id: this.id, candidate: candidate ?? { completed: true } }),
-      true,
-    );
+    await this.session.request(msgOf('trickle', { handle_id: this.id, candidate: candidate ?? { completed: true } }), true);
   }
 
   async detach(): Promise<void> {

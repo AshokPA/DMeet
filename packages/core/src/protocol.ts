@@ -137,6 +137,8 @@ export type ErrorCode =
   /** The ticket is invalid, expired, or for another meeting. */
   | 'ticket-invalid'
   | 'meeting-full'
+  /** Too many requests from this connection: slow down. Flooding gets the connection closed (code 1008). */
+  | 'rate-limited'
   | 'internal-error';
 
 export interface ProtocolError {
@@ -170,13 +172,7 @@ export interface QualitySample {
   availableOutKbps?: number;
 }
 
-export type ClientEventType =
-  | 'client.media_error'
-  | 'client.ice_state'
-  | 'client.connection_state'
-  | 'client.ice_failed'
-  | 'client.selected_path'
-  | 'client.error';
+export type ClientEventType = 'client.media_error' | 'client.ice_state' | 'client.connection_state' | 'client.ice_failed' | 'client.selected_path' | 'client.error';
 
 export interface ClientTelemetryEvent {
   type: ClientEventType;
@@ -310,8 +306,7 @@ export interface RequestMessage<M extends Method = Method> {
 }
 
 export type ResponseMessage<M extends Method = Method> =
-  | { type: 'response'; id: number; ok: true; result: RequestResult<M> }
-  | { type: 'response'; id: number; ok: false; error: ProtocolError };
+  { type: 'response'; id: number; ok: true; result: RequestResult<M> } | { type: 'response'; id: number; ok: false; error: ProtocolError };
 
 export interface EventMessage<E extends EventName = EventName> {
   type: 'event';

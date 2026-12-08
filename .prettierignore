@@ -1,0 +1,8 @@
+node_modules
+dist
+streamhub
+apps/web/src/routeTree.gen.ts
+packages/db/drizzle
+tests/e2e/shots
+*.md
+package-lock.json

@@ -46,10 +46,7 @@ function videoConstraints(opts: VideoOptions): MediaTrackConstraints {
   return constraints;
 }
 
-export async function captureMicrophone(
-  impl: WebRTCImplementation,
-  opts: AudioOptions = {},
-): Promise<MediaStreamTrack> {
+export async function captureMicrophone(impl: WebRTCImplementation, opts: AudioOptions = {}): Promise<MediaStreamTrack> {
   try {
     const stream = await impl.mediaDevices.getUserMedia({ audio: audioConstraints(opts), video: false });
     return stream.getAudioTracks()[0]!;
@@ -58,10 +55,7 @@ export async function captureMicrophone(
   }
 }
 
-export async function captureCamera(
-  impl: WebRTCImplementation,
-  opts: VideoOptions = {},
-): Promise<MediaStreamTrack> {
+export async function captureCamera(impl: WebRTCImplementation, opts: VideoOptions = {}): Promise<MediaStreamTrack> {
   try {
     const stream = await impl.mediaDevices.getUserMedia({ audio: false, video: videoConstraints(opts) });
     return stream.getVideoTracks()[0]!;
@@ -111,10 +105,7 @@ export async function captureUserMedia(
   return { audio: audioTrack, video: videoTrack, errors };
 }
 
-export async function captureScreen(
-  impl: WebRTCImplementation,
-  opts: ScreenShareOptions = {},
-): Promise<{ video: MediaStreamTrack; audio: MediaStreamTrack | null }> {
+export async function captureScreen(impl: WebRTCImplementation, opts: ScreenShareOptions = {}): Promise<{ video: MediaStreamTrack; audio: MediaStreamTrack | null }> {
   const devices = impl.mediaDevices as MediaDevices & { getDisplayMedia?: MediaDevices['getDisplayMedia'] };
   if (!devices.getDisplayMedia) {
     throw mediaError({ name: 'NotSupportedError', message: 'Screen sharing is not supported here.' }, 'screen share');

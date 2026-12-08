@@ -24,7 +24,8 @@
   --border-strong: #cfcbbf;
   --fg: #12201d;
   --fg-muted: #55635f;
-  --fg-subtle: #87938f;
+  /* At least 4.5:1 on canvas, surface and surface-muted (WCAG AA), checked by axe in the browser tests. */
+  --fg-subtle: #5f6b67;
   --primary: #0b7a66;
   --primary-hover: #086656;
   --primary-fg: #ffffff;
@@ -43,6 +44,9 @@
   --danger-soft-fg: #b4262b;
   --success: #1f9b57;
   --warning: #e8950f;
+  /* Warning and success as text (badges, labels, log lines): the plain colors are too light to read on light backgrounds. */
+  --warning-soft-fg: #875700;
+  --success-soft-fg: #17733f;
   --overlay: rgb(8 18 16 / 0.45);
   /* Chart series, fixed order (validated categorical palette, see dataviz) */
   --series-1: #257de0;
@@ -69,7 +73,7 @@
   --border-strong: #31423d;
   --fg: #e8f1ee;
   --fg-muted: #9cb0aa;
-  --fg-subtle: #677b75;
+  --fg-subtle: #7f938d;
   --primary: #34c9a8;
   --primary-hover: #52d6b8;
   --primary-fg: #04201a;
@@ -87,6 +91,8 @@
   --danger-soft-fg: #ffb3b5;
   --success: #3cc47a;
   --warning: #f2b04a;
+  --warning-soft-fg: #f2b04a;
+  --success-soft-fg: #3cc47a;
   --overlay: rgb(0 0 0 / 0.6);
   /* Chart series, fixed order (validated categorical palette, see dataviz) */
   --series-1: #338ced;
@@ -132,6 +138,8 @@
   --color-brand-to: var(--brand-to);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-warning-soft-fg: var(--warning-soft-fg);
+  --color-success-soft-fg: var(--success-soft-fg);
   --color-overlay: var(--overlay);
   --color-stage: var(--stage);
   --color-tile: var(--tile);

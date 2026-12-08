@@ -1,4 +1,5 @@
 import { Emitter } from '../emitter.js';
+import { DMeetError } from '../errors.js';
 import type { Logger } from '../logger.js';
 import type { IceServer, PublishedStream, TrackKind, TrackSource } from '../protocol.js';
 import type { SignalingClient } from '../signaling.js';
@@ -48,8 +49,12 @@ export class Publisher extends Emitter<PublisherEvents> {
   /** Swap the track for a source without renegotiating. null stops sending. */
   async replaceTrack(source: 'microphone' | 'camera', track: MediaStreamTrack | null): Promise<void> {
     const transceiver = this.transceivers.get(source);
-    if (!transceiver) throw new Error(`no ${source} transceiver`);
-    await transceiver.sender.replaceTrack(track);
+    if (!transceiver) throw new DMeetError('invalid-state', `Not sending ${source} media yet.`);
+    try {
+      await transceiver.sender.replaceTrack(track);
+    } catch (err) {
+      throw asDMeetError(err, `Could not switch the ${source}`);
+    }
   }
 
   async startScreen(video: MediaStreamTrack, audio: MediaStreamTrack | null): Promise<void> {
@@ -97,14 +102,18 @@ export class Publisher extends Emitter<PublisherEvents> {
   private negotiate(): Promise<void> {
     const run = async () => {
       if (this.closed) return;
-      const offer = await this.pc.createOffer();
-      await this.pc.setLocalDescription(offer);
-      const { sdp } = await this.signaling.request('publish', {
-        sdp: this.pc.localDescription!.sdp,
-        streams: this.describeStreams(),
-      });
-      if (this.closed) return;
-      await this.pc.setRemoteDescription({ type: 'answer', sdp });
+      try {
+        const offer = await this.pc.createOffer();
+        await this.pc.setLocalDescription(offer);
+        const { sdp } = await this.signaling.request('publish', {
+          sdp: this.pc.localDescription!.sdp,
+          streams: this.describeStreams(),
+        });
+        if (this.closed) return;
+        await this.pc.setRemoteDescription({ type: 'answer', sdp });
+      } catch (err) {
+        throw asDMeetError(err, 'Could not start sending media');
+      }
     };
     const result = this.queue.then(run);
     this.queue = result.catch(() => undefined);
@@ -120,4 +129,10 @@ export class Publisher extends Emitter<PublisherEvents> {
     }
     return streams;
   }
+}
+
+/** Browser WebRTC errors (InvalidStateError, OperationError…) become DMeetError, so every public SDK method rejects with DMeetError. */
+function asDMeetError(err: unknown, what: string): DMeetError {
+  if (err instanceof DMeetError) return err;
+  return new DMeetError('media-error', `${what}: ${(err as Error)?.message ?? String(err)}`, err);
 }

@@ -185,6 +185,7 @@ function renderParticipant(p) {
 	camera.classList.toggle('speaking', p.speaking && !p.micMuted);
 	camera.classList.toggle('hand', p.handRaised);
 	setStream(camera.querySelector('video'), p.stream);
+	if (!p.isLocal) setAudio(camera.querySelector('audio'), p.audioTrack);
 
 	if (p.screenStream) {
 		const screen = ensureTile(p.id + ':screen', p, true);
@@ -201,10 +202,12 @@ function ensureTile(key, p, isScreen) {
 	if (tile) return tile;
 	tile = $('tile-template').content.firstElementChild.cloneNode(true);
 	tile.dataset.participant = p.id;
-	if (p.isLocal) {
-		tile.classList.add('local');
-		tile.querySelector('video').muted = true;   // never play your own audio
-	}
+	if (p.isLocal) tile.classList.add('local');
+	// Camera tiles show video only. A remote person's microphone gets its own <audio>: inside the
+	// <video> it would only play once camera frames arrive, so people with the camera off were silent.
+	if (!isScreen) tile.querySelector('video').muted = true;
+	if (!isScreen && !p.isLocal) tile.append(el('audio', { autoplay: true }));
+	if (isScreen && p.isLocal) tile.querySelector('video').muted = true;   // never play your own audio
 	if (isScreen) tile.classList.add('screen');
 	tiles.set(key, tile);
 	// Screens first, then you, then everyone else.
@@ -217,6 +220,15 @@ function ensureTile(key, p, isScreen) {
 
 function setStream(video, stream) {
 	if (video.srcObject !== stream) video.srcObject = stream;
+}
+
+/** Plays one microphone track; a new stream only when the track changes. */
+const audioTracks = new WeakMap();
+function setAudio(audio, track) {
+	if (audioTracks.get(audio) === track) return;
+	audioTracks.set(audio, track);
+	audio.srcObject = track ? new MediaStream([track]) : null;
+	if (track) audio.play().catch(() => document.addEventListener('pointerdown', () => audio.play().catch(() => {}), { once: true }));
 }
 
 function removeTile(key) {

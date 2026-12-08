@@ -50,10 +50,12 @@ This is an npm-workspaces monorepo. `apps/*` are things you run, and `packages/*
 ```powershell
 npm install; npm run build          # root: builds core → react → server → web
 npm run typecheck                   # all workspaces
+npm run lint; npm run format        # ESLint (incl. React hooks, accessibility) and Prettier; format:check is what CI runs
 npm run dev:middleware              # DMeet server with reload (tsx watch)
 npm run dev:api; npm run dev:worker # DMeet API (:4100) and worker (need PostgreSQL + Valkey: setup/start-data.sh in WSL)
 npm run db:migrate                  # apply database migrations
-npm run test:unit                   # detector, roles and options
+npm run test:unit                   # SDK, React store, shared helpers, DMeet server rules, API, worker
+npm run test:prod                   # production build in a browser: CSP, real text in en/ar (no services needed)
 npm run test:portal                 # portal browser test (whole stack running)
 npm run dev:web                     # React web app → http://localhost:5173 (HMR, uses package sources)
 node frontend/serve.js              # web app → http://localhost:3000/?m=<meeting>&debug=true
@@ -74,7 +76,8 @@ StreamHub, in WSL: `wsl -d Ubuntu -u root -- bash /mnt/c/Users/Ashok/Docs/DMeet/
   - Strip CRLF first: `sed -i 's/\r$//'`.
   - Don't pass `$VAR`s inline from PowerShell to wsl; use script files instead.
   - Python isn't installed: use node or sed.
-- **Ports:** 8000 is taken by the user's "Manager" app. Reference app: 3000. React app: 5173 (proxies `/api` to 4100). DMeet server: 4000. DMeet API: 4100. PostgreSQL 5432 and Valkey 6379 in WSL.
+- **Translations in production:** keep `<I18nextProvider>` in `apps/web/src/app/providers.tsx`. The production bundler drops `initReactI18next`'s setup, and without the provider every text shows as its key. The dev server hides this; `npm run test:prod` catches it.
+- **Ports:** 8000 is taken by the user's "Manager" app. Reference app: 3000. React app: 5173 (proxies `/api` to 4100). DMeet server: 4000. DMeet API: 4100. Metrics (127.0.0.1 only): 9400 DMeet server, 9401 API, 9402 worker. PostgreSQL 5432 and Valkey 6379 in WSL.
 - **Drizzle raw SQL:** never pass a `Date` into a `sql` template (postgres.js can't serialize it there); pass `date.toISOString()` with `::timestamptz`.
 - **"Invalid hook call" in the web app** after a restart means Vite re-bundled dependencies mid-session and the page mixed two copies of React. A new third-party package used by a workspace package (like `zod` through `@dmeet/contracts`) goes in `optimizeDeps.include` in `apps/web/vite.config.ts`; then stop Vite, delete `apps/web/node_modules/.vite` and start it again.
 - **Data services in WSL** stop when WSL shuts down: `wsl -d Ubuntu -u root -- bash /mnt/c/Users/Ashok/Docs/DMeet/setup/start-data.sh`.

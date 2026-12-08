@@ -3,8 +3,7 @@ import { MeetingPage } from '@/features/meeting/MeetingPage';
 import { isValidMeetingCode } from '@dmeet/shared';
 
 export const Route = createFileRoute('/$meetingId')({
-  validateSearch: (search: Record<string, unknown>): { debug?: boolean } =>
-    search.debug === true || search.debug === 'true' ? { debug: true } : {},
+  validateSearch: (search: Record<string, unknown>): { debug?: boolean } => (search.debug === true || search.debug === 'true' ? { debug: true } : {}),
   beforeLoad: ({ params }) => {
     if (!isValidMeetingCode(params.meetingId)) throw notFound();
   },

@@ -7,6 +7,7 @@ import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { axeProblems } from './a11y.mjs';
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('./shots', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
@@ -36,12 +37,16 @@ async function browser(name) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.evaluateOnNewDocument(() =>
-    localStorage.getItem('dmeet.preferences') ||
-    localStorage.setItem(
-      'dmeet.preferences',
-      JSON.stringify({ state: { theme: 'light', language: 'en', displayName: '', micEnabled: true, cameraEnabled: true, microphoneId: '', cameraId: '', speakerId: '' }, version: 1 }),
-    ),
+  await page.evaluateOnNewDocument(
+    () =>
+      localStorage.getItem('dmeet.preferences') ||
+      localStorage.setItem(
+        'dmeet.preferences',
+        JSON.stringify({
+          state: { theme: 'light', language: 'en', displayName: '', micEnabled: true, cameraEnabled: true, microphoneId: '', cameraId: '', speakerId: '' },
+          version: 1,
+        }),
+      ),
   );
   const u = { name, browser: b, page, errors };
   users.push(u);
@@ -77,7 +82,11 @@ try {
   check('Owner lands on Meetings after sign-up', await has(owner, $('meetings-page')), path(owner));
   check('Owner role shown', (await text(owner, $('my-role'))) === 'Owner');
   const ownerNav = await owner.page.$$eval('[data-testid^="nav-"]', (els) => els.map((e) => e.getAttribute('data-testid')));
-  check('Owner sees admin pages', ['nav-meetings', 'nav-insights', 'nav-people', 'nav-company', 'nav-audit', 'nav-profile'].every((n) => ownerNav.includes(n)), ownerNav.join(','));
+  check(
+    'Owner sees admin pages',
+    ['nav-meetings', 'nav-insights', 'nav-people', 'nav-company', 'nav-audit', 'nav-profile'].every((n) => ownerNav.includes(n)),
+    ownerNav.join(','),
+  );
   check('Owner does not see Platform', !ownerNav.includes('nav-platform'));
 
   // ------------------------------------------------------------ schedule a meeting with a passcode
@@ -133,7 +142,11 @@ try {
   check('Member is in the company', (await text(member, $('active-company'))).includes(COMPANY) || (await member.page.$($('company-switcher'))) !== null);
   check('Member role shown', (await text(member, $('my-role'))) === 'Member');
   const memberNav = await member.page.$$eval('[data-testid^="nav-"]', (els) => els.map((e) => e.getAttribute('data-testid')));
-  check('Member sees Meetings, Insights, People', ['nav-meetings', 'nav-insights', 'nav-people'].every((n) => memberNav.includes(n)), memberNav.join(','));
+  check(
+    'Member sees Meetings, Insights, People',
+    ['nav-meetings', 'nav-insights', 'nav-people'].every((n) => memberNav.includes(n)),
+    memberNav.join(','),
+  );
   check('Member does not see Company or Audit', !memberNav.includes('nav-company') && !memberNav.includes('nav-audit'));
   await member.page.goto(`${BASE}/app/audit`);
   check('Member opening Audit directly is refused', await has(member, $('no-access')));
@@ -143,6 +156,10 @@ try {
   await owner.page.goto(`${BASE}/app/people`);
   check('Member listed in People', await waitFor(owner, (e) => document.querySelector('[data-testid="members-table"]')?.textContent.includes(e), MEMBER.email));
   await shot(owner, 'people');
+  {
+    const problems = await axeProblems(owner.page);
+    check('People: no serious accessibility problems', !problems, problems);
+  }
 
   // ------------------------------------------------------------ instant meeting, member joins with a ticket
   await owner.page.goto(`${BASE}/app/meetings`);
@@ -151,7 +168,10 @@ try {
   check('Instant meeting opens the pre-join screen', await has(owner, $('join-button')));
   const code = path(owner).slice(1);
   check('Pre-join shows the company meeting', await waitFor(owner, () => document.querySelector('[data-testid="meeting-preview"]')?.textContent.includes('Olivia Owner')));
-  check('Name comes from the account', await waitFor(owner, (n) => document.querySelector('[data-testid="display-name"]')?.value === n && document.querySelector('[data-testid="display-name"]').readOnly, OWNER.name));
+  check(
+    'Name comes from the account',
+    await waitFor(owner, (n) => document.querySelector('[data-testid="display-name"]')?.value === n && document.querySelector('[data-testid="display-name"]').readOnly, OWNER.name),
+  );
   await owner.page.goto(`${BASE}/${code}?debug=true`);
   await owner.page.waitForSelector($('join-button'));
   await sleep(500);
@@ -177,7 +197,7 @@ try {
   // ------------------------------------------------------------ insights
   await owner.page.goto(`${BASE}/app/insights`);
   check('Session listed in Insights', await waitFor(owner, () => document.querySelectorAll('[data-testid="session-row"]').length > 0, null, 30000));
-  await owner.page.evaluate((c) => [...document.querySelectorAll('[data-testid="session-row"] a')].find((a) => a.textContent.includes('Olivia'))?.click(), code);
+  await owner.page.evaluate(() => [...document.querySelectorAll('[data-testid="session-row"] a')].find((a) => a.textContent.includes('Olivia'))?.click());
   check('Session detail opens', await has(owner, $('participants-table')));
   check('Both people in the attendance', await waitFor(owner, () => document.querySelectorAll('[data-testid="participant-insight-row"]').length === 2, null, 20000));
   let incident = false;
@@ -187,6 +207,10 @@ try {
   }
   check('The drop is explained as a network problem', incident);
   await shot(owner, 'session-detail');
+  {
+    const problems = await axeProblems(owner.page);
+    check('Session detail: no serious accessibility problems', !problems, problems);
+  }
 
   // ------------------------------------------------------------ audit log and platform admin
   await owner.page.goto(`${BASE}/app/audit`);
@@ -197,6 +221,10 @@ try {
   await owner.page.goto(`${BASE}/app/meetings`);
   await owner.page.waitForSelector($('meetings-page'));
   await shot(owner, 'meetings');
+  {
+    const problems = await axeProblems(owner.page);
+    check('Meetings: no serious accessibility problems', !problems, problems);
+  }
 
   // ------------------------------------------------------------ Arabic
   await owner.page.evaluate(() => {

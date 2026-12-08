@@ -134,7 +134,8 @@ export class Telemetry {
 
   private readPath(target: 'publisher' | 'subscriber', all: Map<string, Stats>): void {
     const transport = [...all.values()].find((s) => s.type === 'transport');
-    const pair = (transport?.selectedCandidatePairId ? all.get(String(transport.selectedCandidatePairId)) : undefined) ??
+    const pair =
+      (transport?.selectedCandidatePairId ? all.get(String(transport.selectedCandidatePairId)) : undefined) ??
       [...all.values()].find((s) => s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded');
     if (!pair) return;
     const local = all.get(String(pair.localCandidateId));

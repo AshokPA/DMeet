@@ -8,9 +8,11 @@
     "pair": "node pair.mjs",
     "probe": "node camera-probe.mjs",
     "web": "node web.test.mjs",
-    "portal": "node portal.test.mjs"
+    "portal": "node portal.test.mjs",
+    "prod": "node prod.test.mjs"
   },
   "devDependencies": {
+    "axe-core": "^4.14.1",
     "puppeteer-core": "^26.0.0"
   }
 }

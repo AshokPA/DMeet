@@ -22,11 +22,7 @@ export function AloneCard({ style }: { style?: CSSProperties }) {
       <code className="max-w-full truncate rounded-lg bg-surface-muted px-3 py-1.5 text-sm text-fg-muted" dir="ltr">
         {shareLink(meeting.id)}
       </code>
-      <Button
-        variant="soft"
-        startIcon={copied ? Check : Link2}
-        onClick={() => void copy(shareLink(meeting.id)).then(() => notifier.success(t('notify.linkCopied')))}
-      >
+      <Button variant="soft" startIcon={copied ? Check : Link2} onClick={() => void copy(shareLink(meeting.id)).then(() => notifier.success(t('notify.linkCopied')))}>
         {copied ? t('common.copied') : t('controls.copyLink')}
       </Button>
     </div>

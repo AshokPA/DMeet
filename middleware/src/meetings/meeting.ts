@@ -17,6 +17,7 @@ import type {
 } from '@dmeet/core/protocol';
 import { uuidv7, type MeetingPolicy, type ParticipantJoinedData, type RtcEventType, type SessionEndReason } from '@dmeet/contracts';
 import { config } from '../config.js';
+import { iceServersFor } from '../signaling/turn.js';
 import { RequestError } from '../errors.js';
 import type { MediaConnection, MediaHandle, Jsep, PluginData } from '../media/client.js';
 import { ROOM_PLUGIN } from '../media/wire.js';
@@ -103,9 +104,7 @@ export class Meeting {
       locked: this.locked,
       waitingRoomEnabled: this.waitingRoomEnabled,
       startedAt: this.startedAt,
-      ...(this.policy
-        ? { features: { chat: this.policy.settings.chat, reactions: this.policy.settings.reactions, screenShare: this.policy.settings.screenShare } }
-        : {}),
+      ...(this.policy ? { features: { chat: this.policy.settings.chat, reactions: this.policy.settings.reactions, screenShare: this.policy.settings.screenShare } } : {}),
     };
   }
 
@@ -309,7 +308,7 @@ export class Meeting {
       messages: this.chat.filter((m) => m.toId === null || m.toId === p.id || m.fromId === p.id),
       waiting: isModerator(p.role) ? this.waitingList() : [],
       resumeToken: p.resumeToken,
-      iceServers: config.iceServers,
+      iceServers: iceServersFor(p.id),
     };
     this.broadcast('participant-joined', p.info(), p);
     // After the join response has gone out: subscribe them to everyone already publishing.
@@ -550,7 +549,8 @@ export class Meeting {
       }
     } catch (err) {
       this.log.warn({ participant: p.id, err: (err as Error).message }, 'subscription update failed, retrying');
-      if (p.sub.retries >= 3) this.emit('media.subscribe_failed', { participantId: p.id, connectionId: p.connectionId ?? undefined, severity: 'error', data: { message: (err as Error).message } });
+      if (p.sub.retries >= 3)
+        this.emit('media.subscribe_failed', { participantId: p.id, connectionId: p.connectionId ?? undefined, severity: 'error', data: { message: (err as Error).message } });
       p.sub.busy = false;
       if (p.sub.retries++ < 3) setTimeout(() => void this.syncSubscriptions(p), 1000 * p.sub.retries);
       return;
@@ -590,11 +590,7 @@ export class Meeting {
   }
 
   private applySubscribedStreams(p: Participant, streams: PluginData[]): void {
-    p.sub.current = new Set(
-      streams
-        .filter((s) => s.type !== 'data' && s.active !== false && s.feed_id)
-        .map((s) => `${s.feed_id}:${s.feed_mid}`),
-    );
+    p.sub.current = new Set(streams.filter((s) => s.type !== 'data' && s.active !== false && s.feed_id).map((s) => `${s.feed_id}:${s.feed_mid}`));
   }
 
   private describeSubscribedStreams(streams: PluginData[]): SubscribedStream[] {
@@ -602,8 +598,7 @@ export class Meeting {
       .filter((s) => s.type === 'audio' || s.type === 'video')
       .map((s) => {
         const owner = this.feeds.get(s.feed_id);
-        const source: TrackSource =
-          owner?.streams.find((o) => o.mid === s.feed_mid)?.source ?? (s.type === 'audio' ? 'microphone' : 'camera');
+        const source: TrackSource = owner?.streams.find((o) => o.mid === s.feed_mid)?.source ?? (s.type === 'audio' ? 'microphone' : 'camera');
         return {
           mid: String(s.mid),
           participantId: owner?.id ?? '',
@@ -648,7 +643,8 @@ export class Meeting {
     const ids = { participantId: p.id, connectionId: p.connectionId ?? undefined };
     if (state.micMuted !== undefined && state.micMuted !== p.micMuted) this.emit(state.micMuted ? 'media.mic_muted' : 'media.mic_unmuted', ids);
     if (state.cameraOff !== undefined && state.cameraOff !== p.cameraOff) this.emit(state.cameraOff ? 'media.camera_off' : 'media.camera_on', ids);
-    if (state.screenSharing !== undefined && state.screenSharing !== p.screenSharing) this.emit(state.screenSharing ? 'media.screen_share_started' : 'media.screen_share_stopped', ids);
+    if (state.screenSharing !== undefined && state.screenSharing !== p.screenSharing)
+      this.emit(state.screenSharing ? 'media.screen_share_started' : 'media.screen_share_stopped', ids);
     if (state.micMuted !== undefined) {
       p.micMuted = state.micMuted;
       if (!state.micMuted && p.moderated.audio) {
@@ -729,9 +725,7 @@ export class Meeting {
     if (t === by) throw new RequestError('invalid-request', 'Use leave() to leave the meeting.');
     if (t.role === 'host' && by.role !== 'host') throw new RequestError('forbidden', 'Co-hosts cannot remove the host.');
     if (t.media) {
-      await this.control({ request: 'kick', id: t.media.feedId }).catch((err) =>
-        this.log.warn({ err: (err as Error).message }, 'kick failed'),
-      );
+      await this.control({ request: 'kick', id: t.media.feedId }).catch((err) => this.log.warn({ err: (err as Error).message }, 'kick failed'));
     }
     const client = t.client;
     this.emit('participant.removed', { participantId: by.id, targetParticipantId: t.id });
@@ -880,9 +874,7 @@ export class Meeting {
   private async moderateStream(p: Participant, source: TrackSource, mute: boolean): Promise<void> {
     const mid = p.streamMid(source);
     if (!mid || !p.media) return;
-    await this.control({ request: 'moderate', id: p.media.feedId, mid, mute }).catch((err) =>
-      this.log.warn({ err: (err as Error).message }, 'moderate failed'),
-    );
+    await this.control({ request: 'moderate', id: p.media.feedId, mid, mute }).catch((err) => this.log.warn({ err: (err as Error).message }, 'moderate failed'));
   }
 
   private async muteOne(by: Participant, t: Participant): Promise<void> {

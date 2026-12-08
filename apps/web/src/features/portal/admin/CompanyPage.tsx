@@ -1,8 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { PLATFORM_MEETING_DEFAULTS, type MeetingSettingsPatch } from '@dmeet/contracts';
-import { useApi, useAuth, useErrorMessage, useNotifier } from '@dmeet/shared';
+import { useAuth, useCreateOrg, useErrorMessage, useNotifier, useOrg, useUpdateOrg } from '@dmeet/shared';
 import { Button, Card, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { PageHeader } from '../PortalLayout';
@@ -17,11 +16,9 @@ export function CompanyPage() {
 
 function CompanySettings({ orgId }: { orgId: string }) {
   const { t } = useTranslation();
-  const { api, reloadMe } = useApi();
   const notifier = useNotifier();
   const errorMessage = useErrorMessage();
-  const queryClient = useQueryClient();
-  const org = useQuery({ queryKey: ['org', orgId], queryFn: () => api.org(orgId) });
+  const org = useOrg(orgId);
   const [name, setName] = useState('');
   const [defaults, setDefaults] = useState<MeetingSettingsPatch>({});
   useEffect(() => {
@@ -30,17 +27,10 @@ function CompanySettings({ orgId }: { orgId: string }) {
       setDefaults(org.data.meetingDefaults);
     }
   }, [org.data]);
-  const save = useMutation({
-    mutationFn: () => api.updateOrg(orgId, { name: name.trim(), meetingDefaults: defaults }),
-    onSuccess: (saved) => {
-      queryClient.setQueryData(['org', orgId], saved);
-      notifier.success(t('portal.saved'));
-      void reloadMe();
-    },
-  });
+  const save = useUpdateOrg(orgId, { onSuccess: () => notifier.success(t('portal.saved')) });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    save.mutate();
+    save.mutate({ name: name.trim(), meetingDefaults: defaults });
   };
 
   return (
@@ -74,18 +64,10 @@ function CompanySettings({ orgId }: { orgId: string }) {
 
 function CreateCompany() {
   const { t } = useTranslation();
-  const { api } = useApi();
   const notifier = useNotifier();
   const errorMessage = useErrorMessage();
-  const queryClient = useQueryClient();
   const [name, setName] = useState('');
-  const create = useMutation({
-    mutationFn: () => api.createOrg(name.trim()),
-    onSuccess: () => {
-      notifier.success(t('company.created'));
-      void queryClient.invalidateQueries();
-    },
-  });
+  const create = useCreateOrg({ onSuccess: () => notifier.success(t('company.created')) });
   return (
     <div data-testid="create-company">
       <PageHeader title={t('company.createTitle')} subtitle={t('company.createText')} />
@@ -94,7 +76,7 @@ function CreateCompany() {
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (name.trim().length >= 2) create.mutate();
+            if (name.trim().length >= 2) create.mutate(name.trim());
           }}
         >
           <TextField label={t('company.name')} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} data-testid="new-company-name" />

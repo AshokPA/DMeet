@@ -21,15 +21,12 @@ export function useFormat() {
   const dateTime = useCallback((value: DateInput) => formats.dateTime.format(toDate(value)), [formats]);
   const number = useCallback((value: number) => formats.number.format(value), [formats]);
   /** 1:05:09 or 5:09 */
-  const duration = useCallback(
-    (seconds: number) => {
-      const s = Math.max(0, Math.round(seconds));
-      const h = Math.floor(s / 3600);
-      const m = Math.floor((s % 3600) / 60);
-      const pad = (n: number) => String(n).padStart(2, '0');
-      return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
-    },
-    [formats],
-  );
+  const duration = useCallback((seconds: number) => {
+    const s = Math.max(0, Math.round(seconds));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+  }, []);
   return { time, date, dateTime, number, duration };
 }

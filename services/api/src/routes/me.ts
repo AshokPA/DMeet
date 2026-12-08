@@ -17,7 +17,11 @@ export async function meRoutes(app: FastifyInstance, { db }: Deps) {
   app.patch('/me', async (req) => {
     const auth = requireAuth(req);
     const body = parse(updateMeSchema, req.body);
-    const [user] = await db.update(users).set({ ...body, updatedAt: new Date() }).where(eq(users.id, auth.user.id)).returning();
+    const [user] = await db
+      .update(users)
+      .set({ ...body, updatedAt: new Date() })
+      .where(eq(users.id, auth.user.id))
+      .returning();
     return meResponse(db, user!, auth.orgId);
   });
 
@@ -41,16 +45,14 @@ export async function meRoutes(app: FastifyInstance, { db }: Deps) {
       .from(authSessions)
       .where(and(eq(authSessions.userId, auth.user.id), isNull(authSessions.revokedAt), gt(authSessions.expiresAt, new Date())))
       .orderBy(desc(authSessions.lastUsedAt));
-    return rows.map(
-      (s): DeviceSessionDto => ({
-        id: s.id,
-        platform: s.platform,
-        userAgent: s.userAgent,
-        createdAt: s.createdAt.toISOString(),
-        lastUsedAt: s.lastUsedAt.toISOString(),
-        current: s.id === auth.sessionId,
-      }),
-    );
+    return rows.map((s): DeviceSessionDto => ({
+      id: s.id,
+      platform: s.platform,
+      userAgent: s.userAgent,
+      createdAt: s.createdAt.toISOString(),
+      lastUsedAt: s.lastUsedAt.toISOString(),
+      current: s.id === auth.sessionId,
+    }));
   });
 
   app.delete<{ Params: { id: string } }>('/me/sessions/:id', async (req, reply) => {

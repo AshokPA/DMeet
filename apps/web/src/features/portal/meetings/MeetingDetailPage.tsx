@@ -1,40 +1,34 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowLeft, Ban, Check, Link2, Pencil, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { MeetingSettings } from '@dmeet/contracts';
-import { portalPages, useApi, useAuth, useFormat, useNotifier, useRunAction } from '@dmeet/shared';
+import { portalPages, useAuth, useCancelMeeting, useFormat, useMeeting, useNotifier, useRunAction, useSessions } from '@dmeet/shared';
 import { Badge, Button, buttonStyles, Card, Dialog, Typography } from '@/components/ui';
 import { useCopy } from '@/hooks/use-copy';
 import { shareLink } from '@/lib/links';
 import { PageHeader } from '../PortalLayout';
-import { Field, QueryState } from '../common';
+import { Field, LoadMore, QueryState } from '../common';
 import { SessionsTable } from '../insights/SessionsTable';
 import { MeetingDialog } from './MeetingDialog';
 import { MeetingStatusBadge } from './MeetingStatusBadge';
 
 export function MeetingDetailPage({ id }: { id: string }) {
   const { t } = useTranslation();
-  const { api } = useApi();
   const me = useAuth((s) => s.me);
   const { dateTime } = useFormat();
   const notifier = useNotifier();
   const run = useRunAction();
-  const queryClient = useQueryClient();
   const { copy, copied } = useCopy();
   const [editing, setEditing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const meeting = useQuery({ queryKey: ['meeting', id], queryFn: () => api.meeting(id) });
+  const meeting = useMeeting(id);
   const showInsights = portalPages(me).has('insights');
-  const sessions = useQuery({ queryKey: ['sessions', { meetingId: id }], queryFn: () => api.sessions({ meetingId: id }), enabled: showInsights && !!meeting.data });
-  const cancel = useMutation({
-    mutationFn: () => api.cancelMeeting(id),
+  const sessions = useSessions({ meetingId: id }, { enabled: showInsights && !!meeting.data });
+  const cancel = useCancelMeeting(id, {
     onSuccess: () => {
       notifier.success(t('meetings.cancelled'));
       setCancelling(false);
-      void queryClient.invalidateQueries({ queryKey: ['meetings'] });
-      void queryClient.invalidateQueries({ queryKey: ['meeting', id] });
     },
   });
 
@@ -61,7 +55,11 @@ export function MeetingDetailPage({ id }: { id: string }) {
                           {t('meetings.join')}
                         </Link>
                       )}
-                      <Button variant="outline" startIcon={copied ? Check : Link2} onClick={() => void copy(shareLink(m.code)).then(() => notifier.success(t('meetings.linkCopied')))}>
+                      <Button
+                        variant="outline"
+                        startIcon={copied ? Check : Link2}
+                        onClick={() => void copy(shareLink(m.code)).then(() => notifier.success(t('meetings.linkCopied')))}
+                      >
                         {t('meetings.copyLink')}
                       </Button>
                       {m.canManage && active && (
@@ -123,8 +121,9 @@ export function MeetingDetailPage({ id }: { id: string }) {
                 {showInsights && (
                   <section className="mt-8 space-y-3">
                     <Typography variant="h3">{t('meetings.sessions')}</Typography>
-                    <QueryState isPending={sessions.isPending} error={sessions.error} empty={!sessions.data?.length} emptyText={t('meetings.noSessions')}>
-                      <SessionsTable sessions={sessions.data ?? []} />
+                    <QueryState isPending={sessions.isPending} error={sessions.error} empty={!sessions.items.length} emptyText={t('meetings.noSessions')}>
+                      <SessionsTable sessions={sessions.items} />
+                      <LoadMore query={sessions} />
                     </QueryState>
                   </section>
                 )}

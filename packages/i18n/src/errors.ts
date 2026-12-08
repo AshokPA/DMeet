@@ -1,4 +1,8 @@
-/** SDK, DMeet server and DMeet API error codes that have their own message in errors.*. */
+/**
+ * SDK, DMeet server and DMeet API error codes that have their own message in errors.*.
+ * scripts/check-keys.mjs fails when a code in API_ERROR_CODES (contracts), ErrorCode (protocol) or
+ * DMeetErrorCode (SDK) is missing here or has no message in a locale.
+ */
 const KNOWN = [
   'meeting-locked',
   'meeting-ended',
@@ -22,6 +26,15 @@ const KNOWN = [
   'network-error',
   'not-found',
   'invalid-request',
+  'conflict',
+  'internal-error',
+  // DMeet server and SDK
+  'not-joined',
+  'already-joined',
+  'denied',
+  'webrtc-not-supported',
+  'media-error',
+  'invalid-state',
 ] as const;
 
 export type ErrorMessageKey = `errors.${(typeof KNOWN)[number]}` | 'errors.generic';

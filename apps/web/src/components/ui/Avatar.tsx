@@ -13,8 +13,8 @@ const avatar = cva('inline-flex shrink-0 select-none items-center justify-center
   defaultVariants: { size: 'md' },
 });
 
-/** Pleasant, high-contrast background colors; picked from the name so each person keeps theirs. */
-const PALETTE = ['#0b7a66', '#e0663d', '#7c5cd6', '#c2417a', '#2f8f4e', '#b7791f', '#2f7fb5', '#9a4fb0'];
+/** Background colors picked from the name so each person keeps theirs. Each is at least 4.5:1 against the white initials (WCAG AA). */
+const PALETTE = ['#0b7a66', '#c4502a', '#7c5cd6', '#c2417a', '#2a7d44', '#9a6312', '#2a6f9e', '#9a4fb0'];
 
 function colorFor(name: string): string {
   let hash = 0;

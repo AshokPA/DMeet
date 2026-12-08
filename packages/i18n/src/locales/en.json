@@ -15,7 +15,8 @@
     "aHost": "A host",
     "backHome": "Back to home",
     "loading": "Loading…",
-    "settings": "Settings"
+    "settings": "Settings",
+    "loadMore": "Load more"
   },
   "home": {
     "title": "Video meetings for everyone",
@@ -97,7 +98,15 @@
     "rate-limited": "Too many tries. Wait a minute and try again.",
     "network-error": "Couldn't reach DMeet. Check your connection.",
     "not-found": "We couldn't find that.",
-    "invalid-request": "Some details aren't right. Check the form and try again."
+    "invalid-request": "Some details aren't right. Check the form and try again.",
+    "conflict": "Someone else changed this at the same time. Reload to see the latest, then try again.",
+    "internal-error": "Something went wrong on our side. Please try again.",
+    "not-joined": "You're not in the meeting any more. Rejoin to continue.",
+    "already-joined": "You're already in this meeting.",
+    "denied": "The host didn't let you in.",
+    "webrtc-not-supported": "This browser can't make video calls. Try a recent Chrome, Edge, Firefox or Safari.",
+    "media-error": "Your camera or microphone couldn't start. Check that no other app is using it.",
+    "invalid-state": "That can't be done right now. Try again in a moment."
   },
   "room": {
     "reconnecting": "Connection lost. Reconnecting…",
@@ -494,7 +503,9 @@
       "high": "high",
       "medium": "medium",
       "low": "low"
-    }
+    },
+    "eventsTruncated": "Showing the first {{count}} events of this session.",
+    "qualityTruncated": "The quality chart shows the first part of this session only."
   },
   "company": {
     "title": "Company",
@@ -557,5 +568,10 @@
   "waitingHost": {
     "title": "Waiting for the host",
     "text": "The meeting starts when a host joins."
+  },
+  "crash": {
+    "title": "Something went wrong",
+    "body": "This page ran into a problem. Try again, or go back to the home page.",
+    "retry": "Try again"
   }
 }

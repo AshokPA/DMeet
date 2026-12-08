@@ -77,10 +77,7 @@ export function Popover({ trigger, children, side = 'bottom', align = 'center', 
           <div
             ref={contentRef}
             style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? 'visible' : 'hidden' }}
-            className={cn(
-              'fixed z-50 animate-pop-in rounded-2xl border border-border bg-surface p-1.5 text-fg shadow-float',
-              className,
-            )}
+            className={cn('fixed z-50 animate-pop-in rounded-2xl border border-border bg-surface p-1.5 text-fg shadow-float', className)}
           >
             {typeof children === 'function' ? children(api) : children}
           </div>,

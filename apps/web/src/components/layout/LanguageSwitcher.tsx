@@ -12,9 +12,7 @@ export function LanguageSwitcher({ side = 'bottom' }: { side?: 'top' | 'bottom' 
     <Popover
       side={side}
       align="end"
-      trigger={({ open, toggle }) => (
-        <IconButton icon={Languages} label={t('settings.language')} tooltip={!open} tooltipSide={side} aria-expanded={open} onClick={toggle} />
-      )}
+      trigger={({ open, toggle }) => <IconButton icon={Languages} label={t('settings.language')} tooltip={!open} tooltipSide={side} aria-expanded={open} onClick={toggle} />}
     >
       {({ close }) => (
         <Menu label={t('settings.language')} className="min-w-44">

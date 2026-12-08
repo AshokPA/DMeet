@@ -32,6 +32,11 @@ if ! grep -q '^DATABASE_URL=' /etc/dmeet/dmeet.env 2>/dev/null; then
   exec bash "$APP/deploy/install.sh"
 fi
 
+if [ "$(cat /etc/dmeet/install-version 2>/dev/null || echo 1)" != "$INSTALL_VERSION" ]; then
+  echo "Server configuration changed (install version $INSTALL_VERSION): running the full install."
+  exec bash "$APP/deploy/install.sh"
+fi
+
 build_all "$APP"
 migrate_db "$APP"
 chown -R dmeet:dmeet "$APP"

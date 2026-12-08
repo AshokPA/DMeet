@@ -3,7 +3,8 @@ import puppeteer from 'puppeteer-core';
 const M = 'pair-' + Date.now().toString(36);
 async function user(name) {
   const browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new',
+    executablePath: process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    headless: 'new',
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
   });
   const page = await browser.newPage();
@@ -16,10 +17,12 @@ async function user(name) {
 const a = await user('A');
 const b = await user('B');
 await new Promise((r) => setTimeout(r, 6000));
-const probe = (u) => u.page.evaluate(() => ({
-  local: document.querySelector('.tile.local video')?.videoWidth ?? -1,
-  remote: [...document.querySelectorAll('.tile:not(.local) video')].map((v) => v.videoWidth),
-  remoteTrack: window.meeting.participants.map((p) => !!p.videoTrack),
-}));
+const probe = (u) =>
+  u.page.evaluate(() => ({
+    local: document.querySelector('.tile.local video')?.videoWidth ?? -1,
+    remote: [...document.querySelectorAll('.tile:not(.local) video')].map((v) => v.videoWidth),
+    remoteTrack: window.meeting.participants.map((p) => !!p.videoTrack),
+  }));
 console.log('A', JSON.stringify(await probe(a)), '| B', JSON.stringify(await probe(b)));
-await a.browser.close(); await b.browser.close();
+await a.browser.close();
+await b.browser.close();

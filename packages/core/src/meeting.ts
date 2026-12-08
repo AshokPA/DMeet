@@ -1,15 +1,7 @@
 import { Emitter } from './emitter.js';
 import { DMeetError } from './errors.js';
 import type { Logger } from './logger.js';
-import {
-  captureCamera,
-  captureMicrophone,
-  captureScreen,
-  captureUserMedia,
-  type AudioOptions,
-  type ScreenShareOptions,
-  type VideoOptions,
-} from './media/capture.js';
+import { captureCamera, captureMicrophone, captureScreen, captureUserMedia, type AudioOptions, type ScreenShareOptions, type VideoOptions } from './media/capture.js';
 import { Publisher } from './media/publisher.js';
 import { Subscriber, type RemoteTrack } from './media/subscriber.js';
 import { Telemetry, type TelemetryOptions } from './media/telemetry.js';
@@ -45,13 +37,7 @@ export type MeetingState =
   /** Final: the meeting is over for us. See the 'ended' event for why. */
   | 'ended';
 
-export type EndReason =
-  | 'left'
-  | 'ended-by-host'
-  | 'removed'
-  | 'denied'
-  | 'connection-lost'
-  | 'join-failed';
+export type EndReason = 'left' | 'ended-by-host' | 'removed' | 'denied' | 'connection-lost' | 'join-failed';
 
 export interface JoinOptions {
   displayName: string;
@@ -153,7 +139,10 @@ export class Meeting extends Emitter<MeetingEvents> {
   waitingReason: 'lobby' | 'host-not-here' | null = null;
 
   /** @internal Use `dmeet.meeting(id)`. */
-  constructor(id: string, private readonly ctx: MeetingContext) {
+  constructor(
+    id: string,
+    private readonly ctx: MeetingContext,
+  ) {
     super();
     this.id = id;
   }
@@ -231,11 +220,7 @@ export class Meeting extends Emitter<MeetingEvents> {
       const impl = this.ctx.impl();
       const wantAudio = options.audio !== false;
       const wantVideo = options.video !== false && !this.cameraOff;
-      const captured = await captureUserMedia(
-        impl,
-        wantAudio ? this.audioOptions : null,
-        wantVideo ? this.videoOptions : null,
-      );
+      const captured = await captureUserMedia(impl, wantAudio ? this.audioOptions : null, wantVideo ? this.videoOptions : null);
       this.micTrack = captured.audio;
       this.cameraTrack = captured.video;
       if (this.micTrack) this.micTrack.enabled = !this.micMuted;
@@ -250,8 +235,7 @@ export class Meeting extends Emitter<MeetingEvents> {
       const joined = result.status === 'joined' ? result : await this.waitForAdmission(result.reason ?? 'lobby');
       await this.onJoined(joined);
     } catch (err) {
-      const error =
-        err instanceof DMeetError ? err : new DMeetError('internal-error', String((err as Error)?.message ?? err), err);
+      const error = err instanceof DMeetError ? err : new DMeetError('internal-error', String((err as Error)?.message ?? err), err);
       this.finish(error.code === 'denied' ? 'denied' : 'join-failed', error);
       throw error;
     }

@@ -17,15 +17,7 @@ export function PeoplePanel() {
 
   return (
     <div className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-4 pb-4">
-      <TextField
-        label={t('people.search')}
-        hideLabel
-        startIcon={Search}
-        placeholder={t('people.search')}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        type="search"
-      />
+      <TextField label={t('people.search')} hideLabel startIcon={Search} placeholder={t('people.search')} value={query} onChange={(e) => setQuery(e.target.value)} type="search" />
       {canModerate && <HostControls />}
       {canModerate && <WaitingList />}
       <section className="space-y-1">

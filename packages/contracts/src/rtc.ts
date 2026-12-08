@@ -122,16 +122,7 @@ export type SessionEndReason = 'host_ended' | 'all_left' | 'media_server_lost' |
  * Kept by choice: left. Host or policy: removed_by_host, denied_entry, meeting_locked, host_ended.
  */
 export type LeaveReason =
-  | 'left'
-  | 'host_ended'
-  | 'removed_by_host'
-  | 'denied_entry'
-  | 'network_lost'
-  | 'media_server_failure'
-  | 'server_restart'
-  | 'app_closed'
-  | 'still_in_meeting'
-  | 'unknown';
+  'left' | 'host_ended' | 'removed_by_host' | 'denied_entry' | 'network_lost' | 'media_server_failure' | 'server_restart' | 'app_closed' | 'still_in_meeting' | 'unknown';
 
 /** One measurement window of one stream. Keep in step with `QualitySample` in packages/core/src/protocol.ts. */
 export interface QualitySample {

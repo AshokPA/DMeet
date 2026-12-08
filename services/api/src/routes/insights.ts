@@ -16,6 +16,11 @@ import { meetingHosts, meetings, organizations, participantConnections, qualityS
 import type { Deps } from '../app.js';
 import { requireAuth, type AuthContext } from '../lib/auth.js';
 import { forbidden, notFound, parse } from '../lib/errors.js';
+import { cursorText, decodeCursor, keysetCursor, olderThan, toPage } from '../lib/page.js';
+
+/** Session detail caps: the page shows at most this many raw events and chart points. */
+const EVENT_LIMIT = 3000;
+const QUALITY_LIMIT = 10_000;
 
 type SessionRow = typeof rtcSessions.$inferSelect;
 const iso = (d: Date | null | undefined) => d?.toISOString() ?? null;
@@ -41,7 +46,11 @@ async function summaries(db: Db, rows: SessionRow[]): Promise<SessionSummaryDto[
   const orgIds = [...new Set(rows.map((s) => s.orgId).filter((x): x is string => !!x))];
   const [incidents, orgs] = await Promise.all([
     ids.length
-      ? db.select({ id: sessionIncidents.rtcSessionId, n: count() }).from(sessionIncidents).where(and(inArray(sessionIncidents.rtcSessionId, ids), sql`${sessionIncidents.type} <> 'host_action'`)).groupBy(sessionIncidents.rtcSessionId)
+      ? db
+          .select({ id: sessionIncidents.rtcSessionId, n: count() })
+          .from(sessionIncidents)
+          .where(and(inArray(sessionIncidents.rtcSessionId, ids), sql`${sessionIncidents.type} <> 'host_action'`))
+          .groupBy(sessionIncidents.rtcSessionId)
       : [],
     orgIds.length ? db.select({ id: organizations.id, name: organizations.name }).from(organizations).where(inArray(organizations.id, orgIds)) : [],
   ]);
@@ -78,13 +87,23 @@ export async function insightsRoutes(app: FastifyInstance, { db }: Deps) {
     else if (auth.permissions.includes('insights.view_all')) scope = eq(rtcSessions.orgId, auth.orgId);
     else if (auth.permissions.includes('insights.view_own')) scope = and(eq(rtcSessions.orgId, auth.orgId), inArray(rtcSessions.meetingId, ownMeetingIds(db, auth.user.id)));
     else throw forbidden('Your role does not include Insights.');
+    const cursor = decodeCursor(q.cursor, keysetCursor);
     const rows = await db
-      .select()
+      .select({ s: rtcSessions, t: cursorText(rtcSessions.startedAt) })
       .from(rtcSessions)
-      .where(and(scope, q.meetingId ? eq(rtcSessions.meetingId, q.meetingId) : undefined))
-      .orderBy(desc(rtcSessions.startedAt))
-      .limit(q.limit);
-    return summaries(db, rows);
+      .where(and(scope, q.meetingId ? eq(rtcSessions.meetingId, q.meetingId) : undefined, olderThan(rtcSessions.startedAt, rtcSessions.id, cursor)))
+      .orderBy(desc(rtcSessions.startedAt), desc(rtcSessions.id))
+      .limit(q.limit + 1);
+    return toPage(
+      rows,
+      q.limit,
+      (shown) =>
+        summaries(
+          db,
+          shown.map((r) => r.s),
+        ),
+      (r) => ({ t: r.t, id: r.s.id }),
+    );
   });
 
   async function loadSession(req: FastifyRequest<{ Params: { id: string } }>) {
@@ -102,7 +121,12 @@ export async function insightsRoutes(app: FastifyInstance, { db }: Deps) {
       db.select().from(sessionParticipants).where(eq(sessionParticipants.rtcSessionId, s.id)).orderBy(asc(sessionParticipants.firstJoinedAt)),
       db.select().from(participantConnections).where(eq(participantConnections.rtcSessionId, s.id)).orderBy(asc(participantConnections.openedAt)),
       db.select().from(sessionIncidents).where(eq(sessionIncidents.rtcSessionId, s.id)).orderBy(asc(sessionIncidents.startedAt)),
-      db.select().from(rtcEvents).where(eq(rtcEvents.rtcSessionId, s.id)).orderBy(asc(rtcEvents.occurredAt)).limit(3000),
+      db
+        .select()
+        .from(rtcEvents)
+        .where(eq(rtcEvents.rtcSessionId, s.id))
+        .orderBy(asc(rtcEvents.occurredAt))
+        .limit(EVENT_LIMIT + 1),
       db
         .select({
           participantId: qualitySamples.participantId,
@@ -119,88 +143,79 @@ export async function insightsRoutes(app: FastifyInstance, { db }: Deps) {
         .where(eq(qualitySamples.rtcSessionId, s.id))
         .groupBy(qualitySamples.participantId, qualitySamples.direction, qualitySamples.media, sql`4`)
         .orderBy(sql`4`)
-        .limit(10_000),
+        .limit(QUALITY_LIMIT + 1),
     ]);
 
     const detail: SessionDetailDto = {
       session: { ...summary!, node: s.realtimeNode, mediaRoom: s.mediaRoom, settings: (s.effectiveSettings as MeetingSettings | null) ?? null },
-      participants: participants.map(
-        (p): SessionParticipantDto => ({
-          id: p.id,
-          kind: p.kind as SessionParticipantDto['kind'],
-          userId: p.userId,
-          displayName: p.displayName,
-          roleAtJoin: p.roleAtJoin as SessionParticipantDto['roleAtJoin'],
-          finalRole: p.finalRole as SessionParticipantDto['finalRole'],
-          firstJoinedAt: iso(p.firstJoinedAt),
-          lastLeftAt: iso(p.lastLeftAt),
-          durationSec: p.totalDurationSec,
-          leaveReason: (p.leaveReason as SessionParticipantDto['leaveReason']) ?? null,
-          connectionCount: p.connectionCount,
-          rejoinCount: p.rejoinCount,
-          waitedSec: p.waitingSince && p.admittedAt ? Math.round((p.admittedAt.getTime() - p.waitingSince.getTime()) / 1000) : null,
-          quality: (p.qualitySummary as QualitySummary | null) ?? null,
-          hadIncident: p.hadIncident,
-        }),
-      ),
-      connections: connections.map(
-        (c): SessionConnectionDto => ({
-          id: c.id,
-          participantId: c.participantId,
-          openedAt: c.openedAt.toISOString(),
-          closedAt: iso(c.closedAt),
-          closeCode: c.closeCode,
-          closeReason: c.closeReason,
-          browser: c.browser,
-          os: c.os,
-          platform: c.platform,
-          sdkVersion: c.sdkVersion,
-          networkType: c.networkType,
-          iceLocalType: c.iceLocalType,
-          iceProtocol: c.iceProtocol,
-        }),
-      ),
-      incidents: incidents.map(
-        (i): IncidentDto => ({
-          id: i.id,
-          type: i.type as IncidentDto['type'],
-          severity: i.severity as IncidentDto['severity'],
-          cause: i.cause as IncidentDto['cause'],
-          confidence: i.confidence as IncidentDto['confidence'],
-          startedAt: i.startedAt.toISOString(),
-          endedAt: iso(i.endedAt),
-          affectedParticipantIds: i.affectedParticipantIds,
-          relatedParticipantId: i.relatedParticipantId,
-          summary: i.summary,
-          params: i.params,
-          evidence: i.evidence,
-        }),
-      ),
-      events: events.map(
-        (e): SessionEventDto => ({
-          id: e.id,
-          at: e.occurredAt.toISOString(),
-          type: e.type as SessionEventDto['type'],
-          source: e.source as SessionEventDto['source'],
-          severity: e.severity as SessionEventDto['severity'],
-          participantId: e.participantId,
-          targetParticipantId: e.targetParticipantId,
-          data: e.payload,
-        }),
-      ),
-      quality: quality.map(
-        (q): QualityPointDto => ({
-          participantId: q.participantId,
-          at: new Date(q.at).toISOString(),
-          direction: q.direction as QualityPointDto['direction'],
-          media: q.media as QualityPointDto['media'],
-          lossPct: q.lossPct,
-          rttMs: q.rttMs,
-          jitterMs: q.jitterMs,
-          bitrateKbps: q.bitrateKbps,
-          fps: q.fps,
-        }),
-      ),
+      participants: participants.map((p): SessionParticipantDto => ({
+        id: p.id,
+        kind: p.kind as SessionParticipantDto['kind'],
+        userId: p.userId,
+        displayName: p.displayName,
+        roleAtJoin: p.roleAtJoin as SessionParticipantDto['roleAtJoin'],
+        finalRole: p.finalRole as SessionParticipantDto['finalRole'],
+        firstJoinedAt: iso(p.firstJoinedAt),
+        lastLeftAt: iso(p.lastLeftAt),
+        durationSec: p.totalDurationSec,
+        leaveReason: (p.leaveReason as SessionParticipantDto['leaveReason']) ?? null,
+        connectionCount: p.connectionCount,
+        rejoinCount: p.rejoinCount,
+        waitedSec: p.waitingSince && p.admittedAt ? Math.round((p.admittedAt.getTime() - p.waitingSince.getTime()) / 1000) : null,
+        quality: (p.qualitySummary as QualitySummary | null) ?? null,
+        hadIncident: p.hadIncident,
+      })),
+      connections: connections.map((c): SessionConnectionDto => ({
+        id: c.id,
+        participantId: c.participantId,
+        openedAt: c.openedAt.toISOString(),
+        closedAt: iso(c.closedAt),
+        closeCode: c.closeCode,
+        closeReason: c.closeReason,
+        browser: c.browser,
+        os: c.os,
+        platform: c.platform,
+        sdkVersion: c.sdkVersion,
+        networkType: c.networkType,
+        iceLocalType: c.iceLocalType,
+        iceProtocol: c.iceProtocol,
+      })),
+      incidents: incidents.map((i): IncidentDto => ({
+        id: i.id,
+        type: i.type as IncidentDto['type'],
+        severity: i.severity as IncidentDto['severity'],
+        cause: i.cause as IncidentDto['cause'],
+        confidence: i.confidence as IncidentDto['confidence'],
+        startedAt: i.startedAt.toISOString(),
+        endedAt: iso(i.endedAt),
+        affectedParticipantIds: i.affectedParticipantIds,
+        relatedParticipantId: i.relatedParticipantId,
+        summary: i.summary,
+        params: i.params,
+        evidence: i.evidence,
+      })),
+      truncated: { events: events.length > EVENT_LIMIT, quality: quality.length > QUALITY_LIMIT },
+      events: events.slice(0, EVENT_LIMIT).map((e): SessionEventDto => ({
+        id: e.id,
+        at: e.occurredAt.toISOString(),
+        type: e.type as SessionEventDto['type'],
+        source: e.source as SessionEventDto['source'],
+        severity: e.severity as SessionEventDto['severity'],
+        participantId: e.participantId,
+        targetParticipantId: e.targetParticipantId,
+        data: e.payload,
+      })),
+      quality: quality.slice(0, QUALITY_LIMIT).map((q): QualityPointDto => ({
+        participantId: q.participantId,
+        at: new Date(q.at).toISOString(),
+        direction: q.direction as QualityPointDto['direction'],
+        media: q.media as QualityPointDto['media'],
+        lossPct: q.lossPct,
+        rttMs: q.rttMs,
+        jitterMs: q.jitterMs,
+        bitrateKbps: q.bitrateKbps,
+        fps: q.fps,
+      })),
     };
     return detail;
   });
@@ -216,10 +231,6 @@ export async function insightsRoutes(app: FastifyInstance, { db }: Deps) {
         [p.displayName, p.kind, p.finalRole, iso(p.firstJoinedAt), iso(p.lastLeftAt), Math.round(p.totalDurationSec / 60), p.leaveReason, p.connectionCount].map(cell).join(','),
       ),
     ];
-    return reply
-      .header('content-type', 'text/csv; charset=utf-8')
-      .header('content-disposition', `attachment; filename="attendance-${s.code}.csv"`)
-      .send(lines.join('\r\n'));
+    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="attendance-${s.code}.csv"`).send(lines.join('\r\n'));
   });
 }
-

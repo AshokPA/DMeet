@@ -12,6 +12,9 @@ export { NotifierProvider, useNotifier, type Notifier, type NotifyOptions } from
 export { createApi, ApiProvider, useApi, useAuth, useCan, type AppApi, type AuthState, type AuthStatus } from './auth/auth';
 export { ApiError } from '@dmeet/api-client';
 
+// Server data (TanStack Query hooks over the DMeet API; the app provides the QueryClient)
+export * from './data/queries';
+
 // State
 export { usePreferences, resolveTheme, type PreferencesState, type ThemePreference, type DeviceKind } from './stores/preferences';
 export { useRoomUi, type RoomPanel, type FloatingReaction } from './stores/room-ui';

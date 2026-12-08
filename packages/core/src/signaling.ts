@@ -1,15 +1,7 @@
 import { Emitter } from './emitter.js';
 import { DMeetError } from './errors.js';
 import type { Logger } from './logger.js';
-import {
-  PROTOCOL,
-  type EventMessage,
-  type Method,
-  type RequestMessage,
-  type RequestParams,
-  type RequestResult,
-  type ServerMessage,
-} from './protocol.js';
+import { PROTOCOL, type EventMessage, type Method, type RequestMessage, type RequestParams, type RequestResult, type ServerMessage } from './protocol.js';
 
 interface SignalingEvents {
   event: EventMessage;

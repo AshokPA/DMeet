@@ -1,0 +1,18 @@
+# Changelog: @dmeet/core
+
+This package follows [semantic versioning](https://semver.org): a change that can break an app that uses it gets a new major version. Each release lists what changed for people who integrate the SDK.
+
+## Unreleased
+
+### Added
+
+- Error code `rate-limited`: the DMeet server refuses requests sent too fast (more than 20 a second on average, or more than 3 chat messages, reactions or hand changes a second). Slow down and try again.
+- `join()` returns TURN servers with a credential for that participant only, valid 12 hours.
+
+### Changed
+
+- Publishing media now always rejects with a `DMeetError`: `invalid-state` when the connection isn't ready, `media-error` (with the original error as `cause`) when the browser fails.
+
+## 0.1.0
+
+- First version: meetings, roles, waiting room, chat, reactions, host controls, screen share, device switching, automatic reconnect and telemetry.

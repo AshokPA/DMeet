@@ -123,6 +123,13 @@ The backend and database design for all of this (accounts, companies, participan
   - **Phase 2:** instant and scheduled meetings with the v1 options, passcode and co-hosts; join tickets (JWT) checked by the DMeet server; the meeting policy published in Valkey for joins without a ticket; every live session recorded (sessions, participants, connections, events) through a Valkey queue; SDK `telemetry` (quality every 10 s, device and ICE errors).
   - **Phase 3:** the detector (drops, mass disconnects, server restarts, device errors, ICE/TURN, poor quality, load after someone joins or shares) runs live and at the end; health score; session list and session page with incidents, attendance, quality chart, devices and timeline; attendance CSV.
   - **Tests:** `npm run test:unit` (detector, roles, options) and `npm run test:portal` (sign-up, roles, invitation, passcode, instant meeting with tickets, an abrupt drop explained in Insights, Arabic).
+- **Hardening from the [2026-12-08 review](review-2026-12-08.md)** (findings F1–F28, status in that file):
+  - **Security:** short-lived TURN credentials; a rate limit on the meeting WebSocket; security headers and a Content-Security-Policy; the media server runs as the `dmeet` user and every service is sandboxed by systemd; settings checked at startup; constant-time passcode checks.
+  - **Data:** the worker no longer loses events if it stops mid-batch; nightly database backups; old data is deleted (retention below).
+  - **API:** paged lists (`Page<T>` with `nextCursor`); a meeting edit that would overwrite someone else's fails with `conflict`; creating a meeting accepts an `Idempotency-Key`.
+  - **Apps:** every API query and mutation is a hook in `@dmeet/shared` (one `queryKeys` list), ready for React Native; a localized crash page; Arabic and the SDK load only when needed.
+  - **Operations:** `/metrics` on the DMeet server (:9400), API (:9401) and worker (:9402), reachable only from the machine.
+  - **Safety nets:** shared TypeScript settings; Node 22 pinned; ESLint and Prettier; unit tests for the SDK, the React store, shared helpers and the DMeet server's meeting rules; accessibility checks (axe-core) in the browser tests; a production-build test; GitHub Actions CI, Dependabot, a pre-commit hook and a PR template.
 - **Docs:** `README.md`, `docs/start-locally.md`, `deploy/README.md`, `setup/streamhub/README.md` and `packages/core/README.md` (the SDK guide).
 
 ### Roadmap
@@ -156,6 +163,19 @@ The backend and database design for all of this (accounts, companies, participan
 - [ ] Desktop app: Electron loading `apps/web`, with `desktopCapturer` for screen picking.
 - [ ] Mobile app: `apps/mobile`, Expo + react-native-webrtc + NativeWind, on `@dmeet/react`, `@dmeet/shared` and `@dmeet/i18n`.
 
+## Data retention
+
+The worker deletes old data every night at 03:17 (server time), in batches. Change the periods with `RETENTION_RAW_DAYS` and `RETENTION_SESSION_DAYS` on the worker.
+
+| Data | Kept for |
+|---|---|
+| Raw meeting events and quality samples | 30 days |
+| Session summaries (sessions, participants, connections, incidents) | 1 year |
+| Sign-in sessions | 30 days after they expire or are signed out |
+| Invitations | 90 days after they expire |
+| Audit log | As long as the company exists |
+| Database backups (on the VM) | 7 days; copies in a Cloud Storage bucket follow that bucket's own rules |
+
 ## Decisions log
 
 | Date | Decision | Why |
@@ -184,3 +204,10 @@ The backend and database design for all of this (accounts, companies, participan
 | 2026-12-05 | Deferred: OpenAPI generation, row-level security, table partitioning, email sending (emails are logged), StreamHub's own event handler (media events come from the DMeet server's handles) | Not needed to prove phases 0–3 end to end; each is listed in backend/plan.md. |
 | 2026-12-05 | New brand: a speech-bubble "D" logo with a coral live dot; Lagoon green primary and Coral accent on warm neutrals; gentle entrance, hover and live animations (off under reduced motion) | The owner wanted a unique identity instead of the default blue look. |
 | 2026-12-05 | Proposed: a stored `participant_id` per person per live session, separate from `user_id` and from connections | Guests and SDK end-users have no DMeet account, one person can reconnect or use two devices, and Insights needs facts as they were at the time. |
+| 2026-12-08 | TURN uses short-lived credentials (coturn `use-auth-secret`): each join gets its own, valid 12 hours | A leaked credential stops working by itself, and there's no shared password to hand out. |
+| 2026-12-08 | Lists page with an opaque cursor (`{ items, nextCursor }`, `limit` 1–100); keyset on (time, id) where the time is always set | Lists no longer stop silently at 200 or 500 rows, and pages stay correct while new rows arrive. |
+| 2026-12-08 | Meeting edits send the `updatedAt` they started from; a stale one fails with `conflict`. Creates accept an `Idempotency-Key` (kept 24 hours in Valkey) | Two organizers can't overwrite each other, and a double click or a lost answer can't make two meetings. |
+| 2026-12-08 | Server data in every app goes through TanStack Query hooks in `@dmeet/shared`; pages never call `api.*` with their own keys | The React Native and desktop apps get the same caching and refresh rules, and one key list decides what a change refreshes. |
+| 2026-12-08 | Only English is in the web app's main bundle; other languages load when chosen, before the first render. The i18next instance is also passed by `I18nextProvider` | A smaller first download. The production bundler drops `initReactI18next`'s setup call, which showed translation keys instead of text. |
+| 2026-12-08 | ESLint 9 (typescript-eslint, react-hooks, jsx-a11y) and Prettier (180 columns); GitHub Actions runs typecheck, lint, format, unit tests, build, a production-build browser test and `npm audit` | The coding standards check themselves. Browser tests that need StreamHub stay local. |
+| 2026-12-08 | Open, to decide before messaging (review F16): how events reach people on different DMeet servers. Proposal: Valkey pub/sub between servers, each meeting assigned to one server by its code | Live meetings live in one process's memory today; chat and presence will need more than one server. |

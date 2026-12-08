@@ -9,6 +9,7 @@ import { SidePanel } from '../panels/SidePanel';
 import { ReconnectingBanner } from '../status/ReconnectingBanner';
 import { ControlBar } from './ControlBar';
 import { EndMeetingDialog } from './EndMeetingDialog';
+import { RemoteAudio } from './RemoteAudio';
 import { VideoStage } from './VideoStage';
 
 /** The in-call screen. */
@@ -48,6 +49,7 @@ export function MeetingRoom() {
       <ControlBar />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} onDeviceChange={onDeviceChange} />
       <EndMeetingDialog />
+      <RemoteAudio />
     </div>
   );
 }

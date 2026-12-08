@@ -24,7 +24,7 @@ export function ChatPanel() {
   // Reading the chat: the 'new message' toast is no longer needed.
   useEffect(() => {
     notifier.dismiss(CHAT_NOTIFICATION_ID);
-  }, [messages.length]);
+  }, [messages.length, notifier]);
 
   // Recipient left: back to everyone.
   useEffect(() => {
@@ -34,7 +34,7 @@ export function ChatPanel() {
   // Stick to the newest message.
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages.length]);
+  }, [messages.length, notifier]);
 
   const send = (e?: FormEvent) => {
     e?.preventDefault();
@@ -83,10 +83,7 @@ export function ChatPanel() {
           value={toId}
           onValueChange={setToId}
           className="h-9 rounded-lg text-xs"
-          options={[
-            { value: '', label: t('chat.everyone') },
-            ...others.map((p) => ({ value: p.id, label: t('chat.privateOption', { name: p.displayName }) })),
-          ]}
+          options={[{ value: '', label: t('chat.everyone') }, ...others.map((p) => ({ value: p.id, label: t('chat.privateOption', { name: p.displayName }) }))]}
         />
         <div className="flex items-end gap-2 rounded-2xl bg-surface-muted p-1.5 ps-3 focus-within:ring-2 focus-within:ring-primary/30">
           <textarea

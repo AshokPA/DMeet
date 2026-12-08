@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
 import { UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, useApi, useErrorMessage } from '@dmeet/shared';
+import { ApiError, useApi, useErrorMessage, useInvitation } from '@dmeet/shared';
 import { Button, TextField, Typography } from '@/components/ui';
 import { safeRedirect } from '@/lib/redirect';
 import { AuthLayout, FormError } from './AuthLayout';
@@ -16,7 +15,7 @@ export function RegisterPage({ redirect, invite }: { redirect?: string; invite?:
   const router = useRouter();
   const errorMessage = useErrorMessage();
   // Signing up from an invitation: the email is fixed and no company is created.
-  const invitation = useQuery({ queryKey: ['invitation', invite], queryFn: () => api.invitation(invite!), enabled: !!invite });
+  const invitation = useInvitation(invite);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -67,7 +66,16 @@ export function RegisterPage({ redirect, invite }: { redirect?: string; invite?:
       }
     >
       <form onSubmit={(e) => void submit(e)} className="space-y-4" noValidate>
-        <TextField label={t('auth.displayName')} autoComplete="name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} error={errors.name} autoFocus data-testid="register-name" />
+        <TextField
+          label={t('auth.displayName')}
+          autoComplete="name"
+          value={name}
+          maxLength={60}
+          onChange={(e) => setName(e.target.value)}
+          error={errors.name}
+          autoFocus
+          data-testid="register-name"
+        />
         <TextField
           label={t('auth.email')}
           type="email"
@@ -80,9 +88,26 @@ export function RegisterPage({ redirect, invite }: { redirect?: string; invite?:
           dir="ltr"
           data-testid="register-email"
         />
-        <TextField label={t('auth.password')} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} hint={t('auth.passwordHint')} error={errors.password} data-testid="register-password" />
+        <TextField
+          label={t('auth.password')}
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          hint={t('auth.passwordHint')}
+          error={errors.password}
+          data-testid="register-password"
+        />
         {!invitedEmail && (
-          <TextField label={t('auth.companyName')} autoComplete="organization" value={company} maxLength={80} onChange={(e) => setCompany(e.target.value)} hint={t('auth.companyNameHint')} data-testid="register-company" />
+          <TextField
+            label={t('auth.companyName')}
+            autoComplete="organization"
+            value={company}
+            maxLength={80}
+            onChange={(e) => setCompany(e.target.value)}
+            hint={t('auth.companyNameHint')}
+            data-testid="register-company"
+          />
         )}
         {error && <FormError>{error}</FormError>}
         <Button type="submit" size="lg" fullWidth startIcon={UserPlus} loading={busy} data-testid="register-submit">

@@ -39,7 +39,9 @@ export class Emitter<Events extends object> {
       try {
         (listener as Listener<Events[K]>)(payload);
       } catch (err) {
-        // A failing app listener must never break the SDK.
+        // A failing app listener must never break the SDK. The emitter has no logger, and an app bug
+        // must not vanish silently, so this one goes to the console whatever the log level.
+        // eslint-disable-next-line no-console
         console.error(`[dmeet] listener for "${String(event)}" threw`, err);
       }
     }

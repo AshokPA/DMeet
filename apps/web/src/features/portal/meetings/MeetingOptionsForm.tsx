@@ -37,7 +37,12 @@ export function MeetingOptionsForm({ value, base, onChange }: { value: MeetingSe
           options={(['organizers', 'company', 'everyone'] as const).map((o) => ({ value: o, label: t(`meetingOptions.lobbyBypassOption.${o}`) }))}
         />
       )}
-      <Switch label={t('meetingOptions.joinBeforeHost')} description={t('meetingOptions.joinBeforeHostHint')} checked={v.joinBeforeHost} onCheckedChange={(x) => set('joinBeforeHost', x)} />
+      <Switch
+        label={t('meetingOptions.joinBeforeHost')}
+        description={t('meetingOptions.joinBeforeHostHint')}
+        checked={v.joinBeforeHost}
+        onCheckedChange={(x) => set('joinBeforeHost', x)}
+      />
       <Switch label={t('meetingOptions.muteOnEntry')} checked={v.muteOnEntry} onCheckedChange={(x) => set('muteOnEntry', x)} />
       <Switch label={t('meetingOptions.videoOffOnEntry')} checked={v.videoOffOnEntry} onCheckedChange={(x) => set('videoOffOnEntry', x)} />
       <Switch label={t('meetingOptions.chat')} checked={v.chat} onCheckedChange={(x) => set('chat', x)} />

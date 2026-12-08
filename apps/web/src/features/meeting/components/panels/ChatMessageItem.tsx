@@ -26,7 +26,7 @@ export function ChatMessageItem({ message, isOwn, recipientName, grouped }: Chat
         </div>
       )}
       {message.toId && (
-        <span className="inline-flex items-center gap-1 px-1 text-[11px] font-medium text-warning">
+        <span className="inline-flex items-center gap-1 px-1 text-[11px] font-medium text-warning-soft-fg">
           <Lock className="size-3" aria-hidden />
           {t('chat.privateTo', { name: recipientName ?? t('common.someone') })}
         </span>

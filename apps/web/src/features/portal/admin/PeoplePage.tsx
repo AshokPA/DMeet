@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, MoreHorizontal, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { canAssignRole, ORG_ROLES, type InvitationDto, type MemberDto, type OrgRole } from '@dmeet/contracts';
-import { useApi, useAuth, useCan, useErrorMessage, useFormat, useNotifier, useRunAction } from '@dmeet/shared';
+import { canAssignRole, ORG_ROLES, type InvitationDto, type MemberDto, type OrgRole, type UpdateMemberRequest } from '@dmeet/contracts';
+import { useAuth, useCan, useErrorMessage, useFormat, useInvitations, useInvite, useMembers, useNotifier, useRevokeInvitation, useRunAction, useUpdateMember } from '@dmeet/shared';
 import { Avatar, Badge, Button, Dialog, IconButton, Menu, MenuItem, MenuSeparator, Popover, Select, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { useCopy } from '@/hooks/use-copy';
@@ -12,15 +11,14 @@ import { QueryState, Table, td } from '../common';
 
 export function PeoplePage() {
   const { t } = useTranslation();
-  const { api } = useApi();
   const can = useCan();
   const me = useAuth((s) => s.me)!;
   const orgId = me.activeOrgId!;
   const orgName = me.memberships.find((m) => m.orgId === orgId)?.orgName ?? '';
   const manage = can('members.manage');
   const [inviting, setInviting] = useState(false);
-  const members = useQuery({ queryKey: ['members', orgId], queryFn: () => api.members(orgId) });
-  const invitations = useQuery({ queryKey: ['invitations', orgId], queryFn: () => api.invitations(orgId), enabled: manage });
+  const members = useMembers(orgId);
+  const invitations = useInvitations(orgId, manage);
 
   return (
     <div data-testid="people-page">
@@ -37,7 +35,9 @@ export function PeoplePage() {
       />
       <QueryState isPending={members.isPending} error={members.error} onRetry={() => void members.refetch()}>
         <Table testId="members-table" head={[t('members.name'), t('members.role'), t('members.status'), t('members.lastSeen'), '']}>
-          {members.data?.map((m) => <MemberRow key={m.id} member={m} orgId={orgId} manage={manage} myRole={me.role!} isMe={m.userId === me.user.id} />)}
+          {members.data?.map((m) => (
+            <MemberRow key={m.id} member={m} orgId={orgId} manage={manage} myRole={me.role!} isMe={m.userId === me.user.id} />
+          ))}
         </Table>
       </QueryState>
       {manage && !!invitations.data?.filter((i) => i.status === 'pending').length && (
@@ -59,16 +59,14 @@ export function PeoplePage() {
 
 function MemberRow({ member: m, orgId, manage, myRole, isMe }: { member: MemberDto; orgId: string; manage: boolean; myRole: OrgRole; isMe: boolean }) {
   const { t } = useTranslation();
-  const { api } = useApi();
   const { dateTime } = useFormat();
   const notifier = useNotifier();
   const run = useRunAction();
-  const queryClient = useQueryClient();
-  const update = (body: Parameters<typeof api.updateMember>[2]) =>
+  const updateMember = useUpdateMember(orgId);
+  const update = (body: UpdateMemberRequest) =>
     run(async () => {
-      await api.updateMember(orgId, m.id, body);
+      await updateMember.mutateAsync({ memberId: m.id, body });
       notifier.success(t('members.updated'));
-      await queryClient.invalidateQueries({ queryKey: ['members', orgId] });
     });
   const roles = ORG_ROLES.filter((r) => r !== m.role && canAssignRole(myRole, m.role, r));
   const canEdit = manage && !isMe && (myRole === 'owner' || m.role !== 'owner');
@@ -100,7 +98,9 @@ function MemberRow({ member: m, orgId, manage, myRole, isMe }: { member: MemberD
           <Popover
             align="end"
             className="w-56"
-            trigger={({ toggle }) => <IconButton icon={MoreHorizontal} label={t('members.actions', { name: m.displayName })} size="sm" onClick={toggle} data-testid="member-actions" />}
+            trigger={({ toggle }) => (
+              <IconButton icon={MoreHorizontal} label={t('members.actions', { name: m.displayName })} size="sm" onClick={toggle} data-testid="member-actions" />
+            )}
           >
             {({ close }) => (
               <Menu>
@@ -134,11 +134,10 @@ function MemberRow({ member: m, orgId, manage, myRole, isMe }: { member: MemberD
 
 function InvitationRow({ invitation: i, orgId }: { invitation: InvitationDto; orgId: string }) {
   const { t } = useTranslation();
-  const { api } = useApi();
   const { date } = useFormat();
   const notifier = useNotifier();
   const run = useRunAction();
-  const queryClient = useQueryClient();
+  const revoke = useRevokeInvitation(orgId);
   return (
     <tr data-testid="invitation-row">
       <td className={td} dir="ltr">
@@ -152,9 +151,8 @@ function InvitationRow({ invitation: i, orgId }: { invitation: InvitationDto; or
           size="sm"
           onClick={() =>
             void run(async () => {
-              await api.revokeInvitation(orgId, i.id);
+              await revoke.mutateAsync(i.id);
               notifier.success(t('members.revoked'));
-              await queryClient.invalidateQueries({ queryKey: ['invitations', orgId] });
             })
           }
         >
@@ -167,16 +165,11 @@ function InvitationRow({ invitation: i, orgId }: { invitation: InvitationDto; or
 
 function InviteDialog({ open, onClose, orgId, myRole }: { open: boolean; onClose: () => void; orgId: string; myRole: OrgRole }) {
   const { t } = useTranslation();
-  const { api } = useApi();
   const errorMessage = useErrorMessage();
-  const queryClient = useQueryClient();
   const { copy, copied } = useCopy();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<OrgRole>('member');
-  const invite = useMutation({
-    mutationFn: () => api.invite(orgId, { email: email.trim().toLowerCase(), role }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['invitations', orgId] }),
-  });
+  const invite = useInvite(orgId);
   const close = () => {
     onClose();
     setEmail('');
@@ -184,7 +177,7 @@ function InviteDialog({ open, onClose, orgId, myRole }: { open: boolean; onClose
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (email.trim()) invite.mutate();
+    if (email.trim()) invite.mutate({ email: email.trim().toLowerCase(), role });
   };
   const roles = ORG_ROLES.filter((r) => canAssignRole(myRole, 'guest', r));
 
@@ -204,8 +197,23 @@ function InviteDialog({ open, onClose, orgId, myRole }: { open: boolean; onClose
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-4" noValidate>
-          <TextField label={t('members.inviteEmail')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('auth.emailPlaceholder')} dir="ltr" autoFocus data-testid="invite-email" />
-          <Select label={t('members.role')} value={role} onValueChange={(r) => setRole(r as OrgRole)} options={roles.map((r) => ({ value: r, label: t(`roles.${r}`) }))} data-testid="invite-role" />
+          <TextField
+            label={t('members.inviteEmail')}
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder={t('auth.emailPlaceholder')}
+            dir="ltr"
+            autoFocus
+            data-testid="invite-email"
+          />
+          <Select
+            label={t('members.role')}
+            value={role}
+            onValueChange={(r) => setRole(r as OrgRole)}
+            options={roles.map((r) => ({ value: r, label: t(`roles.${r}`) }))}
+            data-testid="invite-role"
+          />
           {invite.isError && <FormError>{errorMessage(invite.error)}</FormError>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={close}>

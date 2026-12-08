@@ -20,38 +20,12 @@ export type IconButtonProps = Omit<ButtonProps, 'startIcon' | 'endIcon' | 'child
 
 /** A square button with only an icon. <IconButton icon={Mic} label="Mute" variant="secondary" /> */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  {
-    icon: Icon,
-    label,
-    tooltip = true,
-    tooltipSide = 'top',
-    flipInRtl,
-    badge,
-    variant = 'ghost',
-    size,
-    shape,
-    loading,
-    disabled,
-    className,
-    type = 'button',
-    ...props
-  },
+  { icon: Icon, label, tooltip = true, tooltipSide = 'top', flipInRtl, badge, variant = 'ghost', size, shape, loading, disabled, className, type = 'button', ...props },
   ref,
 ) {
   const button = (
-    <button
-      ref={ref}
-      type={type}
-      aria-label={label}
-      disabled={disabled || loading}
-      className={cn(buttonStyles({ variant, size, shape, iconOnly: true }), className)}
-      {...props}
-    >
-      {loading ? (
-        <LoaderCircle className="animate-spin" aria-hidden />
-      ) : (
-        <Icon aria-hidden className={cn(flipInRtl && 'rtl:-scale-x-100')} />
-      )}
+    <button ref={ref} type={type} aria-label={label} disabled={disabled || loading} className={cn(buttonStyles({ variant, size, shape, iconOnly: true }), className)} {...props}>
+      {loading ? <LoaderCircle className="animate-spin" aria-hidden /> : <Icon aria-hidden className={cn(flipInRtl && 'rtl:-scale-x-100')} />}
       {badge !== undefined && badge !== false && badge !== 0 && (
         <span
           className={cn(

@@ -71,15 +71,50 @@ export function ControlBar() {
             side="top"
             align="end"
             trigger={({ open, toggle }) => (
-              <ControlButton icon={Ellipsis} label={t('common.settings')} tooltip={false} state={open ? 'active' : 'on'} badge={waitingCount > 0 || unreadChat > 0} onClick={toggle} />
+              <ControlButton
+                icon={Ellipsis}
+                label={t('common.settings')}
+                tooltip={false}
+                state={open ? 'active' : 'on'}
+                badge={waitingCount > 0 || unreadChat > 0}
+                onClick={toggle}
+              />
             )}
           >
             {({ close }) => (
               <Menu>
-                <MenuItem icon={Hand} label={handRaised ? t('controls.lowerHand') : t('controls.raiseHand')} onSelect={() => { close(); void toggleHand(); }} />
-                <MenuItem icon={Users} label={`${t('controls.people')} (${peopleCount})`} onSelect={() => { close(); togglePanel('people'); }} />
-                <MenuItem icon={MessageSquareText} label={t('controls.chat')} onSelect={() => { close(); togglePanel('chat'); }} />
-                <MenuItem icon={Settings} label={t('controls.settings')} onSelect={() => { close(); setSettingsOpen(true); }} />
+                <MenuItem
+                  icon={Hand}
+                  label={handRaised ? t('controls.lowerHand') : t('controls.raiseHand')}
+                  onSelect={() => {
+                    close();
+                    void toggleHand();
+                  }}
+                />
+                <MenuItem
+                  icon={Users}
+                  label={`${t('controls.people')} (${peopleCount})`}
+                  onSelect={() => {
+                    close();
+                    togglePanel('people');
+                  }}
+                />
+                <MenuItem
+                  icon={MessageSquareText}
+                  label={t('controls.chat')}
+                  onSelect={() => {
+                    close();
+                    togglePanel('chat');
+                  }}
+                />
+                <MenuItem
+                  icon={Settings}
+                  label={t('controls.settings')}
+                  onSelect={() => {
+                    close();
+                    setSettingsOpen(true);
+                  }}
+                />
               </Menu>
             )}
           </Popover>
@@ -94,11 +129,12 @@ export function ControlBar() {
               variant={panel === 'people' ? 'soft' : 'ghost'}
               size="lg"
               startIcon={Users}
-              aria-label={`${t('controls.people')} (${peopleCount})`}
               data-testid="control-people"
               onClick={() => togglePanel('people')}
               className="px-3.5 tabular-nums"
             >
+              {/* The name reads "People 3": it contains the visible number, which voice-control users say. */}
+              <span className="sr-only">{t('controls.people')} </span>
               {peopleCount}
               {waitingCount > 0 && <span className="absolute -end-0.5 -top-0.5 size-3.5 rounded-full border-2 border-canvas bg-warning" />}
             </Button>

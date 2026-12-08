@@ -224,6 +224,7 @@ Every failure is a `DMeetError` with `code`, `message` and, when there is one, t
 | `media-permission-denied`, `media-device-not-found`, `media-error` | Camera, microphone or screen problems |
 | `invalid-state` | Called at the wrong time, for example `setMicEnabled` before `join` |
 | `forbidden` | Your role can't do that |
+| `rate-limited` | Too many requests too fast: on average more than 20 a second, or more than 3 chat messages, reactions or hand changes a second. Wait a moment and try again. A client that keeps flooding is disconnected. |
 | `meeting-locked`, `denied`, `meeting-ended`, `meeting-full` | Join refused |
 | `ticket-required`, `ticket-invalid` | The meeting needs a join ticket, or the one given is wrong or expired |
 | `not-found`, `invalid-request`, `not-joined`, `already-joined` | Bad request |

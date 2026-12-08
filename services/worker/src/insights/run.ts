@@ -13,24 +13,30 @@ export async function runDetector(db: Db, sessionId: string): Promise<{ incident
   ]);
   const result = analyzeSession({
     session: { startedAt: session.startedAt.getTime(), endedAt: session.endedAt?.getTime() ?? null, endReason: session.endReason },
-    events: events.map((e) => ({ id: e.id, type: e.type, at: e.occurredAt.getTime(), source: e.source, participantId: e.participantId, targetParticipantId: e.targetParticipantId, data: e.payload })),
-    samples: samples.map(
-      (s): DetectorSample => ({
-        participantId: s.participantId,
-        at: s.windowStart.getTime(),
-        windowSec: s.windowSec,
-        direction: s.direction as DetectorSample['direction'],
-        media: s.media as DetectorSample['media'],
-        packetLossPct: s.packetLossPct,
-        jitterMs: s.jitterMs,
-        rttMs: s.rttMs,
-        bitrateKbps: s.bitrateKbps,
-        fps: s.fps,
-        freezeMs: s.freezeMs,
-        concealmentPct: s.concealmentPct,
-        qualityLimitation: s.qualityLimitation,
-      }),
-    ),
+    events: events.map((e) => ({
+      id: e.id,
+      type: e.type,
+      at: e.occurredAt.getTime(),
+      source: e.source,
+      participantId: e.participantId,
+      targetParticipantId: e.targetParticipantId,
+      data: e.payload,
+    })),
+    samples: samples.map((s): DetectorSample => ({
+      participantId: s.participantId,
+      at: s.windowStart.getTime(),
+      windowSec: s.windowSec,
+      direction: s.direction as DetectorSample['direction'],
+      media: s.media as DetectorSample['media'],
+      packetLossPct: s.packetLossPct,
+      jitterMs: s.jitterMs,
+      rttMs: s.rttMs,
+      bitrateKbps: s.bitrateKbps,
+      fps: s.fps,
+      freezeMs: s.freezeMs,
+      concealmentPct: s.concealmentPct,
+      qualityLimitation: s.qualityLimitation,
+    })),
     now: Date.now(),
   });
 

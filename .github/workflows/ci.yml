@@ -1,0 +1,41 @@
+# Checks every push and pull request: types, lint, formatting, unit tests, a production build and
+# known-vulnerable dependencies. Browser tests need StreamHub and the data services, so they run locally
+# (npm run test:web / test:portal / test:e2e) before merging.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # The DMeet server and the web app use the SDK's built types.
+      - run: npm run build -w @dmeet/core
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run test:unit
+      - run: npm run build
+      - name: Production build in a browser (CSP, real text in English and Arabic)
+        run: npm run prod -w dmeet-e2e
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - name: Dependency audit (high and critical)
+        run: npm audit --omit=dev --audit-level=high

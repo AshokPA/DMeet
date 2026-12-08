@@ -27,9 +27,7 @@ const schemas = {
   leave: empty,
   publish: z.object({
     sdp: z.string().min(1).max(200_000),
-    streams: z
-      .array(z.object({ mid: z.string().min(1).max(16), kind: z.enum(['audio', 'video']), source }))
-      .max(8),
+    streams: z.array(z.object({ mid: z.string().min(1).max(16), kind: z.enum(['audio', 'video']), source })).max(8),
   }),
   'subscriber-answer': z.object({ sdp: z.string().min(1).max(200_000) }),
   trickle: z.object({
@@ -107,6 +105,9 @@ const schemas = {
 } satisfies Record<Method, z.ZodType>;
 
 type Params<M extends Method> = z.infer<(typeof schemas)[M]>;
+
+/** Whether a name is a method of the protocol. */
+export const isMethod = (name: string): name is Method => Object.hasOwn(schemas, name);
 
 // ---------------------------------------------------------------- handlers
 
@@ -189,7 +190,7 @@ const handlers: { [M in Exclude<Method, 'join'>]: { moderator?: boolean; run: Ha
 };
 
 export async function handleRequest(conn: ClientConnection, method: string, rawParams: unknown): Promise<unknown> {
-  if (!(method in schemas)) throw new RequestError('invalid-request', `Unknown method "${method}".`);
+  if (!isMethod(method)) throw new RequestError('invalid-request', `Unknown method "${method}".`);
   const parsed = schemas[method as Method].safeParse(rawParams);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];

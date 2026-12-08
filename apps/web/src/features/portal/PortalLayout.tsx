@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { LogOut, Menu as MenuIcon, UserRound, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { portalPages, useApi, useAuth, useRunAction, type PortalPage } from '@dmeet/shared';
+import { portalPages, useApi, useAuth, useRunAction, useSwitchOrg, type PortalPage } from '@dmeet/shared';
 import { Avatar, Badge, IconButton, Menu, MenuItem, Popover, Select, Spinner, Typography } from '@/components/ui';
 import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
 import { Logo } from '@/components/layout/Logo';
@@ -94,8 +93,7 @@ function Sidebar() {
 
 function CompanySwitcher() {
   const { t } = useTranslation();
-  const { api } = useApi();
-  const queryClient = useQueryClient();
+  const switchOrg = useSwitchOrg();
   const run = useRunAction();
   const me = useAuth((s) => s.me)!;
   const active = me.memberships.find((m) => m.orgId === me.activeOrgId);
@@ -109,12 +107,7 @@ function CompanySwitcher() {
           hideLabel
           value={me.activeOrgId ?? ''}
           options={me.memberships.map((m) => ({ value: m.orgId, label: orgLabel(m) }))}
-          onValueChange={(orgId) =>
-            void run(async () => {
-              await api.switchOrg(orgId);
-              await queryClient.invalidateQueries();
-            })
-          }
+          onValueChange={(orgId) => void run(() => switchOrg.mutateAsync(orgId))}
           data-testid="company-switcher"
         />
       ) : (
@@ -123,7 +116,11 @@ function CompanySwitcher() {
         </Typography>
       )}
       <div className="flex flex-wrap gap-1">
-        {me.role && <Badge tone="primary" data-testid="my-role">{t(`roles.${me.role}`)}</Badge>}
+        {me.role && (
+          <Badge tone="primary" data-testid="my-role">
+            {t(`roles.${me.role}`)}
+          </Badge>
+        )}
         {me.user.platformRole === 'superadmin' && <Badge tone="warning">{t('roles.superadmin')}</Badge>}
       </div>
     </div>
@@ -141,7 +138,7 @@ function AccountMenu() {
       align="start"
       className="w-56"
       trigger={({ toggle }) => (
-        <button type="button" onClick={toggle} aria-label={t('portal.accountMenu')} className="flex w-full items-center gap-3 rounded-xl p-2 text-start hover:bg-surface-muted" data-testid="account-menu">
+        <button type="button" onClick={toggle} className="flex w-full items-center gap-3 rounded-xl p-2 text-start hover:bg-surface-muted" data-testid="account-menu">
           <Avatar name={me.user.displayName} size="sm" />
           <span className="min-w-0 flex-1">
             <Typography variant="label" truncate className="block">
@@ -150,6 +147,8 @@ function AccountMenu() {
             <Typography variant="caption" truncate className="block" dir="ltr">
               {me.user.email}
             </Typography>
+            {/* Named by what it shows (name and email), then what it opens. */}
+            <span className="sr-only">{t('portal.accountMenu')}</span>
           </span>
         </button>
       )}

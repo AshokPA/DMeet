@@ -9,6 +9,7 @@ import {
   updateMeetingSchema,
   type JoinTicketClaims,
   type JoinTicketResponse,
+  IDEMPOTENCY_HEADER,
   type MeetingDto,
   type MeetingPolicy,
   type MeetingPreviewDto,
@@ -21,8 +22,13 @@ import type { Deps } from '../app.js';
 import { config } from '../config.js';
 import { audit } from '../lib/audit.js';
 import { requireOrg, type AuthContext } from '../lib/auth.js';
-import { decrypt, encrypt, meetingCode } from '../lib/crypto.js';
+import { decrypt, encrypt, meetingCode, sameSecret } from '../lib/crypto.js';
 import { ApiError, forbidden, notFound, parse } from '../lib/errors.js';
+import { decodeCursor, toPage } from '../lib/page.js';
+import { z } from 'zod';
+
+const IDEMPOTENCY_TTL_SEC = 24 * 60 * 60;
+const offsetCursor = z.object({ o: z.number().int().min(0).max(100_000) });
 
 type MeetingRow = typeof meetings.$inferSelect;
 const ticketKey = new TextEncoder().encode(config.joinTicketSecret);
@@ -54,7 +60,10 @@ async function publish({ db, valkey }: Deps, m: MeetingRow) {
 
 /** Company defaults changed: every meeting that can still be joined gets the new rules. */
 export async function republishOrgMeetings(deps: Deps, orgId: string) {
-  const rows = await deps.db.select().from(meetings).where(and(eq(meetings.orgId, orgId), ne(meetings.status, 'cancelled')));
+  const rows = await deps.db
+    .select()
+    .from(meetings)
+    .where(and(eq(meetings.orgId, orgId), ne(meetings.status, 'cancelled')));
   for (const m of rows) await publish(deps, m);
 }
 
@@ -89,7 +98,12 @@ async function toDtos(db: Db, auth: AuthContext, rows: MeetingRow[]): Promise<Me
   const ids = rows.map((m) => m.id);
   const [cohosts, owners, sessions, defaults] = await Promise.all([
     cohostsOf(db, ids),
-    rows.length ? db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, [...new Set(rows.map((m) => m.ownerUserId))])) : [],
+    rows.length
+      ? db
+          .select({ id: users.id, name: users.displayName })
+          .from(users)
+          .where(inArray(users.id, [...new Set(rows.map((m) => m.ownerUserId))]))
+      : [],
     ids.length
       ? db
           .selectDistinctOn([rtcSessions.meetingId], { meetingId: rtcSessions.meetingId, id: rtcSessions.id })
@@ -101,7 +115,11 @@ async function toDtos(db: Db, auth: AuthContext, rows: MeetingRow[]): Promise<Me
   ]);
   return rows.map((m) => {
     const mine = cohosts.filter((c) => c.meetingId === m.id);
-    const manage = canManage(auth, m, mine.map((c) => c.userId));
+    const manage = canManage(
+      auth,
+      m,
+      mine.map((c) => c.userId),
+    );
     return {
       id: m.id,
       orgId: m.orgId,
@@ -122,6 +140,7 @@ async function toDtos(db: Db, auth: AuthContext, rows: MeetingRow[]): Promise<Me
       cohosts: mine.map(({ userId, email, displayName }) => ({ userId, email, displayName })),
       canManage: manage,
       createdAt: m.createdAt.toISOString(),
+      updatedAt: m.updatedAt.toISOString(),
       lastSessionId: sessions.find((s) => s.meetingId === m.id)?.id ?? null,
     };
   });
@@ -141,7 +160,9 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
 
   app.get<{ Querystring: Record<string, string> }>('/meetings', async (req) => {
     const auth = requireOrg(req, 'meetings.create');
-    const { scope } = parse(listMeetingsQuery, req.query);
+    const { scope, cursor: rawCursor, limit } = parse(listMeetingsQuery, req.query);
+    // Offset cursor: start times can be empty (instant meetings), so there's no clean keyset here.
+    const offset = decodeCursor(rawCursor, offsetCursor)?.o ?? 0;
     const all = req.query.all === 'true' && auth.permissions.includes('meetings.manage_all');
     const notOver = sql`(${meetings.status} = 'live' or ${meetings.startAt} is null or ${meetings.startAt} + make_interval(mins => ${meetings.durationMin}) >= now())`;
     const mine = or(
@@ -153,45 +174,78 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
       .select()
       .from(meetings)
       .where(and(eq(meetings.orgId, auth.orgId), all ? undefined : mine, when))
-      .orderBy(scope === 'upcoming' ? asc(meetings.startAt) : desc(meetings.startAt))
-      .limit(200);
-    return toDtos(db, auth, rows);
+      .orderBy(scope === 'upcoming' ? asc(meetings.startAt) : desc(meetings.startAt), desc(meetings.id))
+      .limit(limit + 1)
+      .offset(offset);
+    return toPage(
+      rows,
+      limit,
+      (shown) => toDtos(db, auth, shown),
+      () => ({ o: offset + limit }),
+    );
   });
 
   app.post('/meetings', async (req, reply) => {
     const auth = requireOrg(req, 'meetings.create');
     const body = parse(createMeetingSchema, req.body);
-    const cohosts = await resolveCohosts(db, auth.orgId, body.cohosts, auth.user.id);
-    const m = await db.transaction(async (tx) => {
-      let row: MeetingRow | undefined;
-      for (let attempt = 0; !row && attempt < 5; attempt++) {
-        [row] = await tx
-          .insert(meetings)
-          .values({
-            orgId: auth.orgId,
-            code: meetingCode(),
-            type: body.type,
-            title: body.title,
-            description: body.description ?? null,
-            ownerUserId: auth.user.id,
-            createdByUserId: auth.user.id,
-            startAt: body.type === 'instant' ? new Date() : new Date(body.startAt!),
-            durationMin: body.durationMin,
-            timezone: body.timezone ?? auth.user.timezone,
-            passcodeEncrypted: body.passcode ? encrypt(body.passcode) : null,
-            settings: body.settings ?? {},
-          })
-          .onConflictDoNothing({ target: meetings.code })
-          .returning();
+    // A retried request with the same Idempotency-Key gets the meeting the first one made, not a second meeting.
+    const idemRaw = req.headers[IDEMPOTENCY_HEADER];
+    const idem = typeof idemRaw === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(idemRaw) ? `dmeet:idem:meeting:${auth.user.id}:${idemRaw}` : null;
+    if (idem) {
+      const first = await deps.valkey.redis.set(idem, 'pending', 'EX', IDEMPOTENCY_TTL_SEC, 'NX');
+      if (first !== 'OK') {
+        const earlier = await deps.valkey.redis.get(idem);
+        if (!earlier || earlier === 'pending') throw new ApiError('conflict', 'This meeting is still being created. Try again in a moment.');
+        const prev = await db.query.meetings.findFirst({ where: and(eq(meetings.id, earlier), eq(meetings.orgId, auth.orgId)) });
+        if (!prev) throw notFound('That meeting');
+        const [again] = await toDtos(db, auth, [prev]);
+        return reply.code(201).send(again);
       }
-      if (!row) throw new ApiError('internal-error', 'Could not create a meeting code.');
-      if (cohosts.length) await tx.insert(meetingHosts).values(cohosts.map((c) => ({ meetingId: row!.id, userId: c.userId })));
-      return row;
-    });
-    await publish(deps, m);
-    await audit(db, req, { orgId: auth.orgId, actorUserId: auth.user.id, action: 'meeting.created', targetType: 'meeting', targetId: m.id, metadata: { type: m.type, code: m.code } });
-    const [dto] = await toDtos(db, auth, [m]);
-    return reply.code(201).send(dto);
+    }
+    try {
+      const cohosts = await resolveCohosts(db, auth.orgId, body.cohosts, auth.user.id);
+      const m = await db.transaction(async (tx) => {
+        let row: MeetingRow | undefined;
+        for (let attempt = 0; !row && attempt < 5; attempt++) {
+          [row] = await tx
+            .insert(meetings)
+            .values({
+              orgId: auth.orgId,
+              code: meetingCode(),
+              type: body.type,
+              title: body.title,
+              description: body.description ?? null,
+              ownerUserId: auth.user.id,
+              createdByUserId: auth.user.id,
+              startAt: body.type === 'instant' ? new Date() : new Date(body.startAt!),
+              durationMin: body.durationMin,
+              timezone: body.timezone ?? auth.user.timezone,
+              passcodeEncrypted: body.passcode ? encrypt(body.passcode) : null,
+              settings: body.settings ?? {},
+            })
+            .onConflictDoNothing({ target: meetings.code })
+            .returning();
+        }
+        if (!row) throw new ApiError('internal-error', 'Could not create a meeting code.');
+        if (cohosts.length) await tx.insert(meetingHosts).values(cohosts.map((c) => ({ meetingId: row!.id, userId: c.userId })));
+        return row;
+      });
+      await publish(deps, m);
+      await audit(db, req, {
+        orgId: auth.orgId,
+        actorUserId: auth.user.id,
+        action: 'meeting.created',
+        targetType: 'meeting',
+        targetId: m.id,
+        metadata: { type: m.type, code: m.code },
+      });
+      if (idem) await deps.valkey.redis.set(idem, m.id, 'EX', IDEMPOTENCY_TTL_SEC);
+      const [dto] = await toDtos(db, auth, [m]);
+      return reply.code(201).send(dto);
+    } catch (err) {
+      if (idem) await deps.valkey.redis.del(idem).catch(() => undefined);
+      throw err;
+    }
   });
 
   app.get<{ Params: { id: string } }>('/meetings/:id', async (req) => (await load(req)).dto);
@@ -201,8 +255,19 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
     if (!dto.canManage) throw forbidden('Only the organizer, co-hosts and admins can change this meeting.');
     if (m.status === 'cancelled') throw new ApiError('meeting-cancelled', 'This meeting was cancelled.');
     const body = parse(updateMeetingSchema, req.body);
+    // Optimistic concurrency: the client sends the updatedAt it last saw. Timestamps are compared at
+    // millisecond precision, because that's all an ISO string (and a JS Date) carries.
+    const sameVersion = body.updatedAt ? sql`date_trunc('milliseconds', ${meetings.updatedAt}) = ${body.updatedAt}::timestamptz` : undefined;
     const cohosts = body.cohosts ? await resolveCohosts(db, auth.orgId, body.cohosts, m.ownerUserId) : null;
     const [updated] = await db.transaction(async (tx) => {
+      if (body.updatedAt) {
+        const [current] = await tx
+          .select({ id: meetings.id })
+          .from(meetings)
+          .where(and(eq(meetings.id, m.id), sameVersion))
+          .for('update');
+        if (!current) throw new ApiError('conflict', 'Someone else changed this meeting. Reload it and try again.');
+      }
       if (cohosts) {
         await tx.delete(meetingHosts).where(eq(meetingHosts.meetingId, m.id));
         if (cohosts.length) await tx.insert(meetingHosts).values(cohosts.map((c) => ({ meetingId: m.id, userId: c.userId })));
@@ -223,7 +288,14 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
         .returning();
     });
     await publish(deps, updated!);
-    await audit(db, req, { orgId: auth.orgId, actorUserId: auth.user.id, action: 'meeting.updated', targetType: 'meeting', targetId: m.id, metadata: { ...body, passcode: body.passcode ? '***' : body.passcode } });
+    await audit(db, req, {
+      orgId: auth.orgId,
+      actorUserId: auth.user.id,
+      action: 'meeting.updated',
+      targetType: 'meeting',
+      targetId: m.id,
+      metadata: { ...body, passcode: body.passcode ? '***' : body.passcode },
+    });
     return (await toDtos(db, auth, [updated!]))[0];
   });
 
@@ -241,7 +313,11 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
 
   async function byCode(code: string) {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(code)) throw notFound('That meeting');
-    const rows = await db.select({ m: meetings, orgName: organizations.name }).from(meetings).innerJoin(organizations, eq(organizations.id, meetings.orgId)).where(eq(meetings.code, code));
+    const rows = await db
+      .select({ m: meetings, orgName: organizations.name })
+      .from(meetings)
+      .innerJoin(organizations, eq(organizations.id, meetings.orgId))
+      .where(eq(meetings.code, code));
     if (!rows[0]) throw notFound('That meeting');
     return rows[0];
   }
@@ -255,7 +331,9 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
     }));
     const host = member && m.ownerUserId === auth.user.id;
     const cohost =
-      member && !host && !!(await db.query.meetingHosts.findFirst({ where: and(eq(meetingHosts.meetingId, m.id), eq(meetingHosts.userId, auth.user.id)), columns: { userId: true } }));
+      member &&
+      !host &&
+      !!(await db.query.meetingHosts.findFirst({ where: and(eq(meetingHosts.meetingId, m.id), eq(meetingHosts.userId, auth.user.id)), columns: { userId: true } }));
     return { member, host, cohost };
   }
 
@@ -294,14 +372,13 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
     if (settings.whoCanJoin === 'company' && !rel.member) throw new ApiError('company-only', 'Only people in this company can join.');
     if (m.passcodeEncrypted && !rel.member) {
       if (!body.passcode) throw new ApiError('passcode-required', 'Enter the meeting passcode.');
-      if (body.passcode !== decrypt(m.passcodeEncrypted)) throw new ApiError('passcode-wrong', 'That passcode is not right.');
+      if (!sameSecret(body.passcode, decrypt(m.passcodeEncrypted))) throw new ApiError('passcode-wrong', 'That passcode is not right.');
     }
     const name = auth ? auth.user.displayName : body.displayName;
     if (!name) throw new ApiError('invalid-request', 'Enter your name.');
 
     const role: RtcRole = rel.host ? 'host' : rel.cohost ? 'cohost' : 'participant';
-    const bypassLobby =
-      settings.lobbyBypass === 'everyone' || rel.host || rel.cohost || (settings.lobbyBypass === 'company' && rel.member);
+    const bypassLobby = settings.lobbyBypass === 'everyone' || rel.host || rel.cohost || (settings.lobbyBypass === 'company' && rel.member);
     const claims: JoinTicketClaims = {
       v: 1,
       code: m.code,

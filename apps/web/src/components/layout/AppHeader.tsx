@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { LayoutDashboard, LogIn, Settings } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@dmeet/shared';
 import { buttonStyles, IconButton } from '@/components/ui';
-import { SettingsDialog } from '@/components/settings/SettingsDialog';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { Logo } from './Logo';
 import { ThemeToggle } from './ThemeToggle';
+
+// Loaded on first open: it brings the SDK (device lists), which pages outside a call don't need.
+const SettingsDialog = lazy(() => import('@/components/settings/SettingsDialog').then((m) => ({ default: m.SettingsDialog })));
 
 /** Top bar for the pages outside a call and outside the portal. */
 export function AppHeader() {
@@ -34,7 +36,11 @@ export function AppHeader() {
           </Link>
         )}
       </div>
-      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsDialog open onClose={() => setSettingsOpen(false)} />
+        </Suspense>
+      )}
     </header>
   );
 }

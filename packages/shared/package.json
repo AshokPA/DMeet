@@ -8,12 +8,14 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test --test-force-exit test/*.test.ts"
   },
   "peerDependencies": {
     "@dmeet/core": "*",
     "@dmeet/i18n": "*",
     "@dmeet/react": "*",
+    "@tanstack/react-query": ">=5",
     "i18next": ">=25",
     "react": ">=18",
     "react-i18next": ">=15",
@@ -22,5 +24,8 @@
   "dependencies": {
     "@dmeet/api-client": "*",
     "@dmeet/contracts": "*"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "^5.108.4"
   }
 }

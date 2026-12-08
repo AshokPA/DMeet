@@ -36,7 +36,11 @@ export function MenuItem({ icon: Icon, label, description, tone = 'default', onS
         <Typography variant="label" tone="inherit" className="block leading-snug">
           {label}
         </Typography>
-        {description && <Typography variant="caption" className="block">{description}</Typography>}
+        {description && (
+          <Typography variant="caption" className="block">
+            {description}
+          </Typography>
+        )}
       </span>
     </button>
   );

@@ -6,6 +6,7 @@ import {
   inviteSchema,
   updateMemberSchema,
   updateOrgSchema,
+  pageQuery,
   type AuditEntryDto,
   type InvitationDto,
   type InvitationPreviewDto,
@@ -18,6 +19,7 @@ import { auditLogs, authSessions, meetings, orgInvitations, orgMembers, organiza
 import type { Deps } from '../app.js';
 import { config } from '../config.js';
 import { audit } from '../lib/audit.js';
+import { cursorText, decodeCursor, keysetCursor, olderThan, toPage } from '../lib/page.js';
 import { requireAuth, requireOrg, signAccessToken } from '../lib/auth.js';
 import { randomToken, sha256, slugify } from '../lib/crypto.js';
 import { ApiError, forbidden, notFound, parse } from '../lib/errors.js';
@@ -49,14 +51,22 @@ export async function orgRoutes(app: FastifyInstance, deps: Deps) {
   const { db } = deps;
 
   const memberCount = async (orgId: string) =>
-    (await db.select({ n: count() }).from(orgMembers).where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.status, 'active'))))[0]?.n ?? 0;
+    (
+      await db
+        .select({ n: count() })
+        .from(orgMembers)
+        .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.status, 'active')))
+    )[0]?.n ?? 0;
 
   /** Create a company; you become its owner and it becomes your active company. */
   app.post('/orgs', async (req, reply) => {
     const auth = requireAuth(req);
     const { name } = parse(createOrgSchema, req.body);
     const org = await db.transaction(async (tx) => {
-      const [org] = await tx.insert(organizations).values({ type: 'company', name, slug: slugify(name), createdByUserId: auth.user.id }).returning();
+      const [org] = await tx
+        .insert(organizations)
+        .values({ type: 'company', name, slug: slugify(name), createdByUserId: auth.user.id })
+        .returning();
       await tx.insert(orgMembers).values({ orgId: org!.id, userId: auth.user.id, role: 'owner', source: 'signup' });
       await tx.update(authSessions).set({ activeOrgId: org!.id }).where(eq(authSessions.id, auth.sessionId));
       await tx.update(users).set({ lastActiveOrgId: org!.id }).where(eq(users.id, auth.user.id));
@@ -186,7 +196,14 @@ export async function orgRoutes(app: FastifyInstance, deps: Deps) {
     await deps.valkey.emailQueue
       .add('invitation', { to: body.email, template: 'invitation', params: { link, orgName: org?.name ?? '', inviterName: auth.user.displayName, role: body.role } })
       .catch((err: Error) => req.log.warn({ err: err.message }, 'could not queue the invitation email'));
-    await audit(db, req, { orgId: auth.orgId, actorUserId: auth.user.id, action: 'member.invited', targetType: 'invitation', targetId: invitation.id, metadata: { email: body.email, role: body.role } });
+    await audit(db, req, {
+      orgId: auth.orgId,
+      actorUserId: auth.user.id,
+      action: 'member.invited',
+      targetType: 'invitation',
+      targetId: invitation.id,
+      metadata: { email: body.email, role: body.role },
+    });
     return reply.code(201).send({ ...invitationDto(invitation, auth.user.displayName), link } satisfies InvitationDto);
   });
 
@@ -263,38 +280,63 @@ export async function orgRoutes(app: FastifyInstance, deps: Deps) {
 
   // ---------------------------------------------------------------- audit log
 
-  app.get<OrgParams & { Querystring: { limit?: string } }>('/orgs/:orgId/audit-log', async (req) => {
+  app.get<OrgParams & { Querystring: Record<string, string> }>('/orgs/:orgId/audit-log', async (req) => {
     const auth = activeOrg(req, 'audit.view');
-    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    const { cursor: raw, limit } = parse(pageQuery, req.query);
+    const cursor = decodeCursor(raw, keysetCursor);
     const rows = await db
-      .select({ a: auditLogs, actorName: users.displayName })
+      .select({ a: auditLogs, actorName: users.displayName, t: cursorText(auditLogs.createdAt) })
       .from(auditLogs)
       .leftJoin(users, eq(users.id, auditLogs.actorUserId))
-      .where(eq(auditLogs.orgId, auth.orgId))
-      .orderBy(desc(auditLogs.createdAt))
-      .limit(limit);
-    return rows.map(
-      ({ a, actorName }): AuditEntryDto => ({
-        id: a.id,
-        at: a.createdAt.toISOString(),
-        actorName,
-        action: a.action,
-        targetType: a.targetType,
-        targetId: a.targetId,
-        metadata: a.metadata,
-      }),
+      .where(and(eq(auditLogs.orgId, auth.orgId), olderThan(auditLogs.createdAt, auditLogs.id, cursor)))
+      .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+      .limit(limit + 1);
+    return toPage(
+      rows,
+      limit,
+      (shown) =>
+        shown.map(({ a, actorName }): AuditEntryDto => ({
+          id: a.id,
+          at: a.createdAt.toISOString(),
+          actorName,
+          action: a.action,
+          targetType: a.targetType,
+          targetId: a.targetId,
+          metadata: a.metadata,
+        })),
+      (r) => ({ t: r.t, id: r.a.id }),
     );
   });
 
   // ---------------------------------------------------------------- platform (DMeet staff)
 
-  app.get('/platform/orgs', async (req) => {
+  app.get<{ Querystring: Record<string, string> }>('/platform/orgs', async (req) => {
     const auth = requireAuth(req);
     if (!auth.permissions.includes('platform.view')) throw forbidden();
-    const orgs = await db.select().from(organizations).orderBy(desc(organizations.createdAt)).limit(500);
+    const { cursor: raw, limit } = parse(pageQuery, req.query);
+    const cursor = decodeCursor(raw, keysetCursor);
+    const rows = await db
+      .select({ o: organizations, t: cursorText(organizations.createdAt) })
+      .from(organizations)
+      .where(olderThan(organizations.createdAt, organizations.id, cursor))
+      .orderBy(desc(organizations.createdAt), desc(organizations.id))
+      .limit(limit + 1);
+    return toPage(
+      rows,
+      limit,
+      (shown) => platformOrgs(shown.map((r) => r.o)),
+      (r) => ({ t: r.t, id: r.o.id }),
+    );
+  });
+
+  async function platformOrgs(orgs: (typeof organizations.$inferSelect)[]) {
     const ids = orgs.map((o) => o.id);
     const members = ids.length
-      ? await db.select({ orgId: orgMembers.orgId, n: count() }).from(orgMembers).where(and(inArray(orgMembers.orgId, ids), eq(orgMembers.status, 'active'))).groupBy(orgMembers.orgId)
+      ? await db
+          .select({ orgId: orgMembers.orgId, n: count() })
+          .from(orgMembers)
+          .where(and(inArray(orgMembers.orgId, ids), eq(orgMembers.status, 'active')))
+          .groupBy(orgMembers.orgId)
       : [];
     const meetingCounts = ids.length ? await db.select({ orgId: meetings.orgId, n: count() }).from(meetings).where(inArray(meetings.orgId, ids)).groupBy(meetings.orgId) : [];
     return orgs.map((o) => ({
@@ -305,7 +347,7 @@ export async function orgRoutes(app: FastifyInstance, deps: Deps) {
       meetingCount: meetingCounts.find((m) => m.orgId === o.id)?.n ?? 0,
       createdAt: o.createdAt.toISOString(),
     }));
-  });
+  }
 }
 
 function memberDto(m: typeof orgMembers.$inferSelect, u: typeof users.$inferSelect): MemberDto {

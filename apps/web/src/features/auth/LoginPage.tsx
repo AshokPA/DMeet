@@ -45,8 +45,27 @@ export function LoginPage({ redirect, invite }: { redirect?: string; invite?: st
       }
     >
       <form onSubmit={(e) => void submit(e)} className="space-y-4" noValidate>
-        <TextField label={t('auth.email')} type="email" autoComplete="email" placeholder={t('auth.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required data-testid="login-email" dir="ltr" />
-        <TextField label={t('auth.password')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required data-testid="login-password" />
+        <TextField
+          label={t('auth.email')}
+          type="email"
+          autoComplete="email"
+          placeholder={t('auth.emailPlaceholder')}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoFocus
+          required
+          data-testid="login-email"
+          dir="ltr"
+        />
+        <TextField
+          label={t('auth.password')}
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+          data-testid="login-password"
+        />
         {error && <FormError>{error}</FormError>}
         <Button type="submit" size="lg" fullWidth startIcon={LogIn} loading={busy} disabled={!email || !password} data-testid="login-submit">
           {t('auth.signIn')}

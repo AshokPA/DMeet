@@ -1,15 +1,5 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type {
-  ChatMessage,
-  DMeetError,
-  EndReason,
-  Meeting,
-  MeetingInfo,
-  MeetingState,
-  Participant,
-  Role,
-  WaitingParticipant,
-} from '@dmeet/core';
+import type { ChatMessage, DMeetError, EndReason, Meeting, MeetingInfo, MeetingState, Participant, Role, WaitingParticipant } from '@dmeet/core';
 
 /**
  * An immutable snapshot of a participant. A new object is created whenever
@@ -136,9 +126,7 @@ export function bindMeetingStore(meeting: Meeting, store: MeetingStore): () => v
 
   const offs = [
     meeting.on('stateChanged', () => store.setState(snapshot(meeting))),
-    meeting.on('ended', ({ reason, error }) =>
-      store.setState({ state: 'ended', endReason: reason, endError: error ?? null }),
-    ),
+    meeting.on('ended', ({ reason, error }) => store.setState({ state: 'ended', endReason: reason, endError: error ?? null })),
     meeting.on('participantJoined', updateParticipant),
     meeting.on('participantUpdated', updateParticipant),
     meeting.on('participantLeft', ({ participant }) =>

@@ -4,6 +4,7 @@
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { axeProblems } from './a11y.mjs';
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('./shots', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
@@ -33,10 +34,16 @@ async function browser(name, { theme = 'light', language = 'en' } = {}) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.evaluateOnNewDocument(
-    (prefs) => localStorage.setItem('dmeet.preferences', JSON.stringify({ state: prefs, version: 1 })),
-    { theme, language, displayName: '', micEnabled: true, cameraEnabled: true, microphoneId: '', cameraId: '', speakerId: '' },
-  );
+  await page.evaluateOnNewDocument((prefs) => localStorage.setItem('dmeet.preferences', JSON.stringify({ state: prefs, version: 1 })), {
+    theme,
+    language,
+    displayName: '',
+    micEnabled: true,
+    cameraEnabled: true,
+    microphoneId: '',
+    cameraId: '',
+    speakerId: '',
+  });
   // Record peer connections and the SDP the media server sends, for the media-branding check.
   await page.evaluateOnNewDocument(() => {
     const Native = window.RTCPeerConnection;
@@ -74,9 +81,7 @@ async function join(u, { expectWaiting = false } = {}) {
   await u.page.waitForSelector('[data-testid="display-name"]');
   await u.page.type('[data-testid="display-name"]', u.name);
   await click(u, '[data-testid="join-button"]');
-  return expectWaiting
-    ? waitFor(u, () => window.meeting?.state === 'waiting')
-    : waitFor(u, () => !!document.querySelector('[data-testid="meeting-room"]'));
+  return expectWaiting ? waitFor(u, () => window.meeting?.state === 'waiting') : waitFor(u, () => !!document.querySelector('[data-testid="meeting-room"]'));
 }
 
 const state = (u) =>
@@ -97,30 +102,30 @@ const remoteVideo = async (u, name) => {
   return ok;
 };
 const remoteVideoRaw = (u, name) =>
-  waitFor(
-    u,
-    (n) =>
-      [...document.querySelectorAll('[data-testid="tile-remote"]')].some(
-        (t) => t.textContent.includes(n) && t.querySelector('video').videoWidth > 2,
-      ),
-    name,
-    20000,
-  );
+  waitFor(u, (n) => [...document.querySelectorAll('[data-testid="tile-remote"]')].some((t) => t.textContent.includes(n) && t.querySelector('video').videoWidth > 2), name, 20000);
 
 // ---------------------------------------------------------------- home page, both themes and languages
 const a = await browser('Ashok', { theme: 'light' });
 await a.page.goto(BASE);
 check('Home renders', await waitFor(a, () => document.querySelector('h1')?.textContent.length > 0));
 await shot(a, '1-home-light');
+let problems = await axeProblems(a.page);
+check('Home: no serious accessibility problems', !problems, problems);
 
 const d = await browser('Dark', { theme: 'dark', language: 'ar' });
 await d.page.goto(BASE);
 check('Arabic home is right-to-left', await waitFor(d, () => document.documentElement.dir === 'rtl' && document.documentElement.classList.contains('dark')));
 await shot(d, '2-home-dark-ar');
+// Arabic isn't in the main bundle: it's fetched before the first render, so no English flashes.
+check('Arabic text loaded', await waitFor(d, () => /[؀-ۿ]/.test(document.querySelector('h1')?.textContent ?? '')));
+problems = await axeProblems(d.page);
+check('Home (dark, Arabic): no serious accessibility problems', !problems, problems);
 await d.page.goto(`${BASE}/${CODE}`);
 await d.page.waitForSelector('[data-testid="preview"]');
 await sleep(1500);
 await shot(d, '3-prejoin-dark-ar');
+problems = await axeProblems(d.page);
+check('Pre-join (dark, Arabic): no serious accessibility problems', !problems, problems);
 await d.browser.close();
 
 // ---------------------------------------------------------------- pre-join and join
@@ -133,12 +138,22 @@ await click(a, '[data-testid="join-button"]');
 check('Ashok joined (room shown)', await waitFor(a, () => !!document.querySelector('[data-testid="meeting-room"]')));
 check('Ashok is host', await waitFor(a, () => window.meeting.local?.role === 'host'));
 await sleep(1200);
+problems = await axeProblems(a.page);
+check('Meeting room: no serious accessibility problems', !problems, problems);
 await shot(a, '5-room-alone');
 
 const b = await browser('Priya', { theme: 'dark' });
 check('Priya joined', await join(b));
 check('Ashok sees Priya video', await remoteVideo(a, 'Priya'));
 check('Priya sees Ashok video', await remoteVideo(b, 'Ashok'));
+// Microphones play through their own <audio>, so they work whether or not cameras are on.
+check(
+  'Ashok hears Priya (audio element playing)',
+  await waitFor(a, () => {
+    const els = [...document.querySelectorAll('[data-testid="remote-audio"]')];
+    return els.length === 1 && els.every((e) => !e.paused && e.srcObject?.getAudioTracks()[0]?.readyState === 'live');
+  }),
+);
 
 // What a browser can see of the media server must carry DMeet's names (StreamHub branding).
 const media = await b.page.evaluate(async () => {
@@ -199,9 +214,17 @@ check('Ravi admitted', await waitFor(c, () => !!document.querySelector('[data-te
 check('Ravi sees Ashok video', await remoteVideo(c, 'Ashok'));
 
 // screen share
-const share = await a.page.evaluate(() => window.meeting.startScreenShare().then(() => 'ok', (e) => e.message));
+const share = await a.page.evaluate(() =>
+  window.meeting.startScreenShare().then(
+    () => 'ok',
+    (e) => e.message,
+  ),
+);
 if (share === 'ok') {
-  check('Priya sees the shared screen', await waitFor(b, () => !!document.querySelector('[data-testid="tile-screen"] video') && document.querySelector('[data-testid="tile-screen"] video').videoWidth > 0));
+  check(
+    'Priya sees the shared screen',
+    await waitFor(b, () => !!document.querySelector('[data-testid="tile-screen"] video') && document.querySelector('[data-testid="tile-screen"] video').videoWidth > 0),
+  );
   await sleep(1000);
   await shot(b, '11-screen-share');
   await a.page.evaluate(() => window.meeting.stopScreenShare());

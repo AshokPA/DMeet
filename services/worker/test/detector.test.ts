@@ -13,10 +13,7 @@ const ev = (sec: number, type: string, participantId: string | null, data: Recor
   targetParticipantId: targetParticipantId ?? null,
   data,
 });
-const join = (sec: number, id: string, name: string, role = 'participant') => [
-  ev(sec, 'participant.joined', id, { name, role }),
-  ev(sec, 'connection.opened', id),
-];
+const join = (sec: number, id: string, name: string, role = 'participant') => [ev(sec, 'participant.joined', id, { name, role }), ev(sec, 'connection.opened', id)];
 const sample = (sec: number, participantId: string, m: Partial<DetectorSample> = {}): DetectorSample => ({
   participantId,
   at: s(sec),
@@ -35,7 +32,12 @@ const analyze = (events: DetectorEvent[], samples: DetectorSample[] = [], endedA
 
 describe('meeting insights detector', () => {
   it('a clean meeting has no incidents, full health, and correct attendance', () => {
-    const r = analyze([...join(0, 'a', 'Ashok', 'host'), ...join(10, 'b', 'Priya'), ev(300, 'participant.left', 'b', { reason: 'left' }), ev(400, 'participant.left', 'a', { reason: 'left' })]);
+    const r = analyze([
+      ...join(0, 'a', 'Ashok', 'host'),
+      ...join(10, 'b', 'Priya'),
+      ev(300, 'participant.left', 'b', { reason: 'left' }),
+      ev(400, 'participant.left', 'a', { reason: 'left' }),
+    ]);
     assert.equal(r.incidents.length, 0);
     assert.equal(r.healthScore, 100);
     assert.equal(r.peakParticipants, 2);
@@ -47,7 +49,16 @@ describe('meeting insights detector', () => {
 
   it('one person drops after their quality degraded: client network, high confidence', () => {
     const samples = [sample(100, 'b'), sample(110, 'b'), sample(250, 'b', { packetLossPct: 22, rttMs: 700 }), sample(260, 'b', { packetLossPct: 30 })];
-    const r = analyze([...join(0, 'a', 'Ashok', 'host'), ...join(10, 'b', 'Ravi'), ...join(12, 'c', 'Sam'), ev(275, 'participant.left', 'b', { reason: 'disconnected', closeCode: 1006 }), ev(305, 'participant.seat_released', 'b')], samples);
+    const r = analyze(
+      [
+        ...join(0, 'a', 'Ashok', 'host'),
+        ...join(10, 'b', 'Ravi'),
+        ...join(12, 'c', 'Sam'),
+        ev(275, 'participant.left', 'b', { reason: 'disconnected', closeCode: 1006 }),
+        ev(305, 'participant.seat_released', 'b'),
+      ],
+      samples,
+    );
     const drop = r.incidents.find((i) => i.type === 'participant_drop')!;
     assert.equal(drop.cause, 'client_network');
     assert.equal(drop.confidence, 'high');
@@ -58,7 +69,14 @@ describe('meeting insights detector', () => {
   });
 
   it('a drop followed by a resume is a warning, not an error', () => {
-    const r = analyze([...join(0, 'a', 'Ashok'), ...join(5, 'b', 'Ravi'), ...join(6, 'c', 'Sam'), ev(100, 'participant.left', 'b', { reason: 'disconnected', closeCode: 1006 }), ev(104, 'participant.resumed', 'b'), ev(104, 'connection.opened', 'b')]);
+    const r = analyze([
+      ...join(0, 'a', 'Ashok'),
+      ...join(5, 'b', 'Ravi'),
+      ...join(6, 'c', 'Sam'),
+      ev(100, 'participant.left', 'b', { reason: 'disconnected', closeCode: 1006 }),
+      ev(104, 'participant.resumed', 'b'),
+      ev(104, 'connection.opened', 'b'),
+    ]);
     const drop = r.incidents.find((i) => i.type === 'participant_drop')!;
     assert.equal(drop.severity, 'warning');
     assert.equal(r.participants.find((p) => p.id === 'b')!.rejoinCount, 1);
@@ -86,7 +104,12 @@ describe('meeting insights detector', () => {
 
   it('a DMeet server restart is blamed on the server, not the people', () => {
     const r = analyze(
-      [...join(0, 'a', 'A'), ...join(1, 'b', 'B'), ev(300, 'participant.left', 'a', { reason: 'disconnected', closeCode: 1001, closeReason: 'server shutting down' }), ev(300, 'participant.left', 'b', { reason: 'disconnected', closeCode: 1001, closeReason: 'server shutting down' })],
+      [
+        ...join(0, 'a', 'A'),
+        ...join(1, 'b', 'B'),
+        ev(300, 'participant.left', 'a', { reason: 'disconnected', closeCode: 1001, closeReason: 'server shutting down' }),
+        ev(300, 'participant.left', 'b', { reason: 'disconnected', closeCode: 1001, closeReason: 'server shutting down' }),
+      ],
       [],
       300,
       'server_restart',
@@ -96,13 +119,23 @@ describe('meeting insights detector', () => {
   });
 
   it('closing the tab is a normal way to leave', () => {
-    const r = analyze([...join(0, 'a', 'A'), ...join(1, 'b', 'B'), ...join(2, 'c', 'C'), ev(100, 'participant.left', 'b', { reason: 'disconnected', closeCode: 1001 }), ev(130, 'participant.seat_released', 'b')]);
+    const r = analyze([
+      ...join(0, 'a', 'A'),
+      ...join(1, 'b', 'B'),
+      ...join(2, 'c', 'C'),
+      ev(100, 'participant.left', 'b', { reason: 'disconnected', closeCode: 1001 }),
+      ev(130, 'participant.seat_released', 'b'),
+    ]);
     assert.equal(r.incidents.length, 0);
     assert.equal(r.participants.find((p) => p.id === 'b')!.leaveReason, 'app_closed');
   });
 
   it('device errors name the cause', () => {
-    const r = analyze([...join(0, 'a', 'A'), ev(1, 'client.media_error', 'a', { name: 'NotReadableError', device: 'camera' }), ev(2, 'client.media_error', 'a', { code: 'media-permission-denied', name: 'NotAllowedError', device: 'microphone' })]);
+    const r = analyze([
+      ...join(0, 'a', 'A'),
+      ev(1, 'client.media_error', 'a', { name: 'NotReadableError', device: 'camera' }),
+      ev(2, 'client.media_error', 'a', { code: 'media-permission-denied', name: 'NotAllowedError', device: 'microphone' }),
+    ]);
     assert.deepEqual(
       r.incidents.map((i) => i.cause),
       ['device_in_use', 'permission_denied'],
@@ -136,7 +169,12 @@ describe('meeting insights detector', () => {
   });
 
   it('host actions are recorded but do not lower the health score', () => {
-    const r = analyze([...join(0, 'a', 'Ashok', 'host'), ...join(5, 'b', 'Guest'), ev(50, 'participant.removed', 'a', {}, 'b'), ev(50, 'participant.left', 'b', { reason: 'removed' })]);
+    const r = analyze([
+      ...join(0, 'a', 'Ashok', 'host'),
+      ...join(5, 'b', 'Guest'),
+      ev(50, 'participant.removed', 'a', {}, 'b'),
+      ev(50, 'participant.left', 'b', { reason: 'removed' }),
+    ]);
     assert.equal(r.incidents[0]!.type, 'host_action');
     assert.equal(r.healthScore, 100);
     assert.equal(r.participants.find((p) => p.id === 'b')!.leaveReason, 'removed_by_host');

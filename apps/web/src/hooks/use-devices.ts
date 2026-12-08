@@ -8,10 +8,7 @@ export const devicesQueryKey = ['devices'] as const;
 export function useDevices() {
   const dmeet = useDMeet();
   const queryClient = useQueryClient();
-  useEffect(
-    () => dmeet.devices.onChange(() => void queryClient.invalidateQueries({ queryKey: devicesQueryKey })),
-    [dmeet, queryClient],
-  );
+  useEffect(() => dmeet.devices.onChange(() => void queryClient.invalidateQueries({ queryKey: devicesQueryKey })), [dmeet, queryClient]);
   return useQuery({
     queryKey: devicesQueryKey,
     queryFn: () => dmeet.devices.list(),

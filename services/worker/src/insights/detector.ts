@@ -261,9 +261,21 @@ export function analyzeSession(input: DetectorInput): DetectorResult {
     const pid = e.participantId ?? null;
     if (e.type === 'participant.join_failed') {
       const code = String(e.data?.code ?? '');
-      const cause: IncidentCause = code === 'media-server-error' ? 'media_server' : ['meeting-locked', 'forbidden', 'denied', 'meeting-ended'].includes(code) ? 'host_action' : 'unknown';
+      const cause: IncidentCause =
+        code === 'media-server-error' ? 'media_server' : ['meeting-locked', 'forbidden', 'denied', 'meeting-ended'].includes(code) ? 'host_action' : 'unknown';
       const name = String(e.data?.name ?? 'Someone');
-      incidents.push(simple(e, cause === 'host_action' ? 'host_action' : 'join_failure', cause === 'host_action' ? 'info' : 'error', cause, cause === 'unknown' ? 'low' : 'high', [], `${name} could not join: ${String(e.data?.message ?? code)}`, { name, code }));
+      incidents.push(
+        simple(
+          e,
+          cause === 'host_action' ? 'host_action' : 'join_failure',
+          cause === 'host_action' ? 'info' : 'error',
+          cause,
+          cause === 'unknown' ? 'low' : 'high',
+          [],
+          `${name} could not join: ${String(e.data?.message ?? code)}`,
+          { name, code },
+        ),
+      );
     } else if (e.type === 'client.media_error') {
       const errName = String(e.data?.name ?? '');
       const code = String(e.data?.code ?? '');
@@ -275,17 +287,53 @@ export function analyzeSession(input: DetectorInput): DetectorResult {
             : errName === 'NotFoundError' || code === 'media-device-not-found'
               ? 'device_missing'
               : 'unknown';
-      incidents.push(simple(e, 'device_error', 'warning', cause, cause === 'unknown' ? 'low' : 'high', pid ? [pid] : [], `${nameOf(pid)}'s ${String(e.data?.device ?? 'device')} could not start (${errName || code}).`, { name: nameOf(pid), device: String(e.data?.device ?? '') }));
+      incidents.push(
+        simple(
+          e,
+          'device_error',
+          'warning',
+          cause,
+          cause === 'unknown' ? 'low' : 'high',
+          pid ? [pid] : [],
+          `${nameOf(pid)}'s ${String(e.data?.device ?? 'device')} could not start (${errName || code}).`,
+          { name: nameOf(pid), device: String(e.data?.device ?? '') },
+        ),
+      );
     } else if (e.type === 'client.ice_failed') {
       const local = String(e.data?.localCandidateType ?? '');
       const hasTurn = e.data?.hasTurn !== false;
       const cause: IncidentCause = local === 'relay' ? 'turn_server' : 'firewall_needs_turn';
-      incidents.push(simple(e, 'media_failure', 'error', cause, hasTurn && local !== 'relay' ? 'medium' : 'high', pid ? [pid] : [], `${nameOf(pid)}'s media connection failed (${String(e.data?.target ?? 'media')}).`, { name: nameOf(pid) }));
+      incidents.push(
+        simple(
+          e,
+          'media_failure',
+          'error',
+          cause,
+          hasTurn && local !== 'relay' ? 'medium' : 'high',
+          pid ? [pid] : [],
+          `${nameOf(pid)}'s media connection failed (${String(e.data?.target ?? 'media')}).`,
+          { name: nameOf(pid) },
+        ),
+      );
     } else if (e.type === 'media.subscribe_failed' || e.type === 'media.publish_failed') {
-      incidents.push(simple(e, 'media_failure', 'error', 'media_server', 'medium', pid ? [pid] : [], `The media server could not ${e.type === 'media.publish_failed' ? 'take' : 'send'} ${nameOf(pid)}'s media.`, { name: nameOf(pid) }));
+      incidents.push(
+        simple(
+          e,
+          'media_failure',
+          'error',
+          'media_server',
+          'medium',
+          pid ? [pid] : [],
+          `The media server could not ${e.type === 'media.publish_failed' ? 'take' : 'send'} ${nameOf(pid)}'s media.`,
+          { name: nameOf(pid) },
+        ),
+      );
     } else if (e.type === 'participant.removed') {
       const target = e.targetParticipantId ?? null;
-      incidents.push({ ...simple(e, 'host_action', 'info', 'host_action', 'high', target ? [target] : [], `${nameOf(pid)} removed ${nameOf(target)}.`, { name: nameOf(target), by: nameOf(pid) }), related: pid });
+      incidents.push({
+        ...simple(e, 'host_action', 'info', 'host_action', 'high', target ? [target] : [], `${nameOf(pid)} removed ${nameOf(target)}.`, { name: nameOf(target), by: nameOf(pid) }),
+        related: pid,
+      });
     }
   }
 
@@ -380,14 +428,34 @@ function simple(
   summary: string,
   params: Record<string, string | number>,
 ): IncidentResult {
-  return { type, severity, cause, confidence, startedAt: e.at, endedAt: null, affected, related: null, triggerEventId: e.id, summary, params, evidence: { eventId: e.id, data: e.data ?? {} } };
+  return {
+    type,
+    severity,
+    cause,
+    confidence,
+    startedAt: e.at,
+    endedAt: null,
+    affected,
+    related: null,
+    triggerEventId: e.id,
+    summary,
+    params,
+    evidence: { eventId: e.id, data: e.data ?? {} },
+  };
 }
 
 const LOAD_TRIGGERS = new Set(['participant.joined', 'media.screen_share_started', 'media.camera_on']);
 
-function poorQualityIncident(pid: string, span: { start: number; end: number; samples: DetectorSample[] }, events: DetectorEvent[], nameOf: (id: string | null | undefined) => string): IncidentResult {
+function poorQualityIncident(
+  pid: string,
+  span: { start: number; end: number; samples: DetectorSample[] },
+  events: DetectorEvent[],
+  nameOf: (id: string | null | undefined) => string,
+): IncidentResult {
   const cpu = span.samples.some((s) => s.qualityLimitation === 'cpu');
-  const trigger = [...events].reverse().find((e) => LOAD_TRIGGERS.has(e.type) && e.participantId && e.participantId !== pid && e.at <= span.start && span.start - e.at <= LOAD_WINDOW_MS);
+  const trigger = [...events]
+    .reverse()
+    .find((e) => LOAD_TRIGGERS.has(e.type) && e.participantId && e.participantId !== pid && e.at <= span.start && span.start - e.at <= LOAD_WINDOW_MS);
   const cause: IncidentCause = cpu ? 'client_cpu' : trigger ? 'load_after_join' : 'client_network';
   const seconds = Math.round((span.end - span.start) / 1000);
   const action = trigger?.type === 'media.screen_share_started' ? 'started sharing' : trigger?.type === 'media.camera_on' ? 'turned on their camera' : 'joined';
@@ -418,7 +486,12 @@ function poorQualityIncident(pid: string, span: { start: number; end: number; sa
   };
 }
 
-function leaveReason(t: { lastLeave: DetectorEvent | null; released: boolean; denied: boolean; firstJoinedAt: number | null }, input: DetectorInput, events: DetectorEvent[], stillIn: boolean): LeaveReason | null {
+function leaveReason(
+  t: { lastLeave: DetectorEvent | null; released: boolean; denied: boolean; firstJoinedAt: number | null },
+  input: DetectorInput,
+  events: DetectorEvent[],
+  stillIn: boolean,
+): LeaveReason | null {
   if (t.denied && t.firstJoinedAt === null) return 'denied_entry';
   if (stillIn) {
     if (input.session.endedAt === null) return 'still_in_meeting';
@@ -434,7 +507,8 @@ function leaveReason(t: { lastLeave: DetectorEvent | null; released: boolean; de
   if (reason === 'removed') return 'removed_by_host';
   const code = typeof e.data?.closeCode === 'number' ? e.data.closeCode : null;
   const why = String(e.data?.closeReason ?? '');
-  if (code === 1011 || /media session lost|media server/i.test(why) || events.some((o) => o.type === 'media_server.disconnected' && Math.abs(o.at - e.at) < 15_000)) return 'media_server_failure';
+  if (code === 1011 || /media session lost|media server/i.test(why) || events.some((o) => o.type === 'media_server.disconnected' && Math.abs(o.at - e.at) < 15_000))
+    return 'media_server_failure';
   if (code === 1012 || /server shutting down|restarting/i.test(why)) return 'server_restart';
   if (code === 1001) return 'app_closed';
   if (code === 1000 && input.session.endReason === 'host_ended') return 'host_ended';

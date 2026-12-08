@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Check, LogIn, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useApi, useAuth, useErrorMessage, useNotifier } from '@dmeet/shared';
+import { useApi, useAuth, useErrorMessage, useInvitation, useNotifier } from '@dmeet/shared';
 import { Button, buttonStyles, Spinner } from '@/components/ui';
 import { AuthLayout, FormError } from './AuthLayout';
 
@@ -15,7 +14,7 @@ export function InvitePage({ token }: { token: string }) {
   const notifier = useNotifier();
   const errorMessage = useErrorMessage();
   const { status, me } = useAuth();
-  const preview = useQuery({ queryKey: ['invitation', token], queryFn: () => api.invitation(token), retry: false });
+  const preview = useInvitation(token, { retry: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 

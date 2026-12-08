@@ -14,10 +14,16 @@ if (!email) {
   process.exit(1);
 }
 const { db, close } = createDb();
-const [user] = await db.update(users).set({ platformRole: revoke ? 'none' : 'superadmin' }).where(eq(users.email, email)).returning();
+const [user] = await db
+  .update(users)
+  .set({ platformRole: revoke ? 'none' : 'superadmin' })
+  .where(eq(users.email, email))
+  .returning();
 if (!user) console.error(`No account with the email ${email}. Register it first.`);
 else {
-  await db.insert(auditLogs).values({ orgId: null, actorType: 'system', action: revoke ? 'platform_admin.revoked' : 'platform_admin.granted', targetType: 'user', targetId: user.id });
+  await db
+    .insert(auditLogs)
+    .values({ orgId: null, actorType: 'system', action: revoke ? 'platform_admin.revoked' : 'platform_admin.granted', targetType: 'user', targetId: user.id });
   console.log(`${email} is ${revoke ? 'no longer' : 'now'} a platform admin.`);
 }
 await close();

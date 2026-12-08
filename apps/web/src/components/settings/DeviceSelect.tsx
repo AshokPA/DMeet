@@ -23,9 +23,7 @@ export function DeviceSelect({ kind, value, onValueChange, hideLabel, className 
   const kindLabel = t(`devices.${kind}`);
   const options = [
     { value: '', label: t('devices.default') },
-    ...list
-      .filter((d) => d.deviceId && d.deviceId !== 'default')
-      .map((d, i) => ({ value: d.deviceId, label: d.label || t('devices.unnamed', { kind: kindLabel, index: i + 1 }) })),
+    ...list.filter((d) => d.deviceId && d.deviceId !== 'default').map((d, i) => ({ value: d.deviceId, label: d.label || t('devices.unnamed', { kind: kindLabel, index: i + 1 }) })),
   ];
   return (
     <Select

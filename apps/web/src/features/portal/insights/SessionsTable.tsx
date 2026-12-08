@@ -9,7 +9,15 @@ import { HealthBadge } from './HealthBadge';
 export function SessionsTable({ sessions, showCompany = false }: { sessions: SessionSummaryDto[]; showCompany?: boolean }) {
   const { t } = useTranslation();
   const { dateTime, duration } = useFormat();
-  const head = [t('insights.meeting'), ...(showCompany ? [t('portal.company')] : []), t('insights.started'), t('insights.duration'), t('insights.people'), t('insights.health'), t('insights.problems')];
+  const head = [
+    t('insights.meeting'),
+    ...(showCompany ? [t('portal.company')] : []),
+    t('insights.started'),
+    t('insights.duration'),
+    t('insights.people'),
+    t('insights.health'),
+    t('insights.problems'),
+  ];
   return (
     <Table head={head} testId="sessions-table">
       {sessions.map((s) => (

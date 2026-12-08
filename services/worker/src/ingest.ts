@@ -13,22 +13,32 @@ const str = (v: unknown) => (typeof v === 'string' && v ? v.slice(0, 400) : null
 /** Browser and OS from a user agent, enough for Insights (no extra library). */
 export function parseUserAgent(ua: string | null | undefined): { browser: string | null; os: string | null } {
   if (!ua) return { browser: null, os: null };
-  const browser =
-    /Edg\/(\d+)/.exec(ua)?.[1] ? `Edge ${/Edg\/(\d+)/.exec(ua)![1]}`
-    : /OPR\/(\d+)/.exec(ua) ? `Opera ${/OPR\/(\d+)/.exec(ua)![1]}`
-    : /Firefox\/(\d+)/.exec(ua) ? `Firefox ${/Firefox\/(\d+)/.exec(ua)![1]}`
-    : /Chrome\/(\d+)/.exec(ua) ? `Chrome ${/Chrome\/(\d+)/.exec(ua)![1]}`
-    : /Version\/(\d+).*Safari/.exec(ua) ? `Safari ${/Version\/(\d+)/.exec(ua)![1]}`
-    : /DMeet|okhttp|ReactNative/i.test(ua) ? 'DMeet app'
-    : null;
+  const browser = /Edg\/(\d+)/.exec(ua)?.[1]
+    ? `Edge ${/Edg\/(\d+)/.exec(ua)![1]}`
+    : /OPR\/(\d+)/.exec(ua)
+      ? `Opera ${/OPR\/(\d+)/.exec(ua)![1]}`
+      : /Firefox\/(\d+)/.exec(ua)
+        ? `Firefox ${/Firefox\/(\d+)/.exec(ua)![1]}`
+        : /Chrome\/(\d+)/.exec(ua)
+          ? `Chrome ${/Chrome\/(\d+)/.exec(ua)![1]}`
+          : /Version\/(\d+).*Safari/.exec(ua)
+            ? `Safari ${/Version\/(\d+)/.exec(ua)![1]}`
+            : /DMeet|okhttp|ReactNative/i.test(ua)
+              ? 'DMeet app'
+              : null;
   const os = /Windows NT 10/.test(ua)
     ? 'Windows'
-    : /Android (\d+)/.exec(ua) ? `Android ${/Android (\d+)/.exec(ua)![1]}`
-    : /iPhone|iPad/.test(ua) ? 'iOS'
-    : /Mac OS X/.test(ua) ? 'macOS'
-    : /CrOS/.test(ua) ? 'ChromeOS'
-    : /Linux/.test(ua) ? 'Linux'
-    : null;
+    : /Android (\d+)/.exec(ua)
+      ? `Android ${/Android (\d+)/.exec(ua)![1]}`
+      : /iPhone|iPad/.test(ua)
+        ? 'iOS'
+        : /Mac OS X/.test(ua)
+          ? 'macOS'
+          : /CrOS/.test(ua)
+            ? 'ChromeOS'
+            : /Linux/.test(ua)
+              ? 'Linux'
+              : null;
   return { browser, os };
 }
 
@@ -116,18 +126,36 @@ export async function ingestBatch(db: Db, log: Logger, batch: RtcEventRecord[]):
             })
             .onConflictDoUpdate({
               target: rtcSessions.id,
-              set: { orgId: str(data.orgId), meetingId: str(data.meetingId), title: str(data.title), mediaRoom: data.mediaRoom != null ? String(data.mediaRoom) : null, startedAt: d(e.at) },
+              set: {
+                orgId: str(data.orgId),
+                meetingId: str(data.meetingId),
+                title: str(data.title),
+                mediaRoom: data.mediaRoom != null ? String(data.mediaRoom) : null,
+                startedAt: d(e.at),
+              },
             });
           known.add(e.sessionId!);
-          if (typeof data.meetingId === 'string') await db.update(meetings).set({ status: 'live' }).where(and(eq(meetings.id, data.meetingId), sql`${meetings.status} <> 'cancelled'`));
+          if (typeof data.meetingId === 'string')
+            await db
+              .update(meetings)
+              .set({ status: 'live' })
+              .where(and(eq(meetings.id, data.meetingId), sql`${meetings.status} <> 'cancelled'`));
           break;
         }
         case 'session.ended': {
           await ensureSession(e);
-          const [row] = await db.update(rtcSessions).set({ endedAt: d(e.at), endReason: str(data.reason) }).where(eq(rtcSessions.id, e.sessionId!)).returning();
+          const [row] = await db
+            .update(rtcSessions)
+            .set({ endedAt: d(e.at), endReason: str(data.reason) })
+            .where(eq(rtcSessions.id, e.sessionId!))
+            .returning();
           if (row?.meetingId) {
             const m = await db.query.meetings.findFirst({ where: eq(meetings.id, row.meetingId), columns: { type: true, status: true } });
-            if (m && m.status !== 'cancelled') await db.update(meetings).set({ status: m.type === 'instant' ? 'ended' : 'scheduled' }).where(eq(meetings.id, row.meetingId));
+            if (m && m.status !== 'cancelled')
+              await db
+                .update(meetings)
+                .set({ status: m.type === 'instant' ? 'ended' : 'scheduled' })
+                .where(eq(meetings.id, row.meetingId));
           }
           ended.add(e.sessionId!);
           break;
@@ -148,7 +176,10 @@ export async function ingestBatch(db: Db, log: Logger, batch: RtcEventRecord[]):
             joinMethod: j.joinMethod ?? null,
           };
           if (e.type === 'participant.waiting') {
-            await db.insert(sessionParticipants).values({ ...base, waitingSince: d(e.at) }).onConflictDoUpdate({ target: sessionParticipants.id, set: { waitingSince: d(e.at) } });
+            await db
+              .insert(sessionParticipants)
+              .values({ ...base, waitingSince: d(e.at) })
+              .onConflictDoUpdate({ target: sessionParticipants.id, set: { waitingSince: d(e.at) } });
           } else {
             await db
               .insert(sessionParticipants)
@@ -166,16 +197,29 @@ export async function ingestBatch(db: Db, log: Logger, batch: RtcEventRecord[]):
           break;
         }
         case 'participant.admitted':
-          if (e.targetParticipantId) await db.update(sessionParticipants).set({ admittedAt: d(e.at) }).where(eq(sessionParticipants.id, e.targetParticipantId));
+          if (e.targetParticipantId)
+            await db
+              .update(sessionParticipants)
+              .set({ admittedAt: d(e.at) })
+              .where(eq(sessionParticipants.id, e.targetParticipantId));
           break;
         case 'participant.denied':
-          if (e.targetParticipantId) await db.update(sessionParticipants).set({ leaveReason: 'denied_entry', lastLeftAt: d(e.at) }).where(eq(sessionParticipants.id, e.targetParticipantId));
+          if (e.targetParticipantId)
+            await db
+              .update(sessionParticipants)
+              .set({ leaveReason: 'denied_entry', lastLeftAt: d(e.at) })
+              .where(eq(sessionParticipants.id, e.targetParticipantId));
           break;
         case 'participant.left':
-          if (e.participantId) await db.update(sessionParticipants).set({ lastLeftAt: d(e.at) }).where(eq(sessionParticipants.id, e.participantId));
+          if (e.participantId)
+            await db
+              .update(sessionParticipants)
+              .set({ lastLeftAt: d(e.at) })
+              .where(eq(sessionParticipants.id, e.participantId));
           break;
         case 'participant.role_changed':
-          if (e.participantId && typeof data.role === 'string') await db.update(sessionParticipants).set({ finalRole: data.role }).where(eq(sessionParticipants.id, e.participantId));
+          if (e.participantId && typeof data.role === 'string')
+            await db.update(sessionParticipants).set({ finalRole: data.role }).where(eq(sessionParticipants.id, e.participantId));
           break;
         case 'connection.opened': {
           if (!e.connectionId || !e.participantId) break;
@@ -184,9 +228,22 @@ export async function ingestBatch(db: Db, log: Logger, batch: RtcEventRecord[]):
           const { browser, os } = parseUserAgent(ua);
           await db
             .insert(participantConnections)
-            .values({ id: e.connectionId, participantId: e.participantId, rtcSessionId: e.sessionId!, realtimeNode: e.node, openedAt: d(e.at), userAgent: ua, browser, os, ipHash: str(data.ipHash) })
+            .values({
+              id: e.connectionId,
+              participantId: e.participantId,
+              rtcSessionId: e.sessionId!,
+              realtimeNode: e.node,
+              openedAt: d(e.at),
+              userAgent: ua,
+              browser,
+              os,
+              ipHash: str(data.ipHash),
+            })
             .onConflictDoNothing();
-          await db.update(sessionParticipants).set({ connectionCount: sql`${sessionParticipants.connectionCount} + 1` }).where(eq(sessionParticipants.id, e.participantId));
+          await db
+            .update(sessionParticipants)
+            .set({ connectionCount: sql`${sessionParticipants.connectionCount} + 1` })
+            .where(eq(sessionParticipants.id, e.participantId));
           break;
         }
         case 'connection.closed':
@@ -200,7 +257,12 @@ export async function ingestBatch(db: Db, log: Logger, batch: RtcEventRecord[]):
           if (e.connectionId)
             await db
               .update(participantConnections)
-              .set({ sdkVersion: str(data.sdkVersion), platform: str(data.platform), networkType: str(data.networkType), ...(str(data.userAgent) ? parseUserAgent(str(data.userAgent)) : {}) })
+              .set({
+                sdkVersion: str(data.sdkVersion),
+                platform: str(data.platform),
+                networkType: str(data.networkType),
+                ...(str(data.userAgent) ? parseUserAgent(str(data.userAgent)) : {}),
+              })
               .where(eq(participantConnections.id, e.connectionId));
           break;
         case 'client.selected_path':

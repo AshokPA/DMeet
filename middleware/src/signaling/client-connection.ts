@@ -6,8 +6,11 @@ import { RequestError } from '../errors.js';
 import type { Meeting } from '../meetings/meeting.js';
 import type { Participant } from '../meetings/participant.js';
 import type { MeetingRegistry } from '../meetings/registry.js';
+import { config } from '../config.js';
+import { metrics } from '../metrics.js';
 import { record } from '../valkey.js';
-import { handleRequest } from './handlers.js';
+import { handleRequest, isMethod } from './handlers.js';
+import { ABUSE_LIMIT, ABUSE_WINDOW_MS, BROADCAST_LIMIT, TokenBucket, UNLIMITED_METHODS } from './rate-limit.js';
 
 /** Set while this server shuts down: the session end explains the drops. */
 export const serverState = { stopping: false };
@@ -26,6 +29,10 @@ export class ClientConnection {
   waitingIn: { meeting: Meeting; participantId: string } | null = null;
   /** Answered the last ping (dead-connection detection). */
   alive = true;
+  /** Request limits for this connection (see rate-limit.ts). */
+  private readonly limit = new TokenBucket(config.rateLimit.perSec, config.rateLimit.burst);
+  private readonly broadcastLimit = new TokenBucket(BROADCAST_LIMIT.perSec, BROADCAST_LIMIT.burst);
+  private refusals: number[] = [];
   readonly log: Logger;
 
   constructor(
@@ -90,6 +97,8 @@ export class ClientConnection {
   }
 
   private async onMessage(text: string): Promise<void> {
+    // Messages that were already on the way when this socket started closing are ignored.
+    if (this.isClosed) return;
     let msg: { type?: unknown; id?: unknown; method?: unknown; params?: unknown };
     try {
       msg = JSON.parse(text);
@@ -102,20 +111,40 @@ export class ClientConnection {
       return;
     }
     const { id, method } = msg;
+    if (!this.allow(method)) {
+      this.respond({ type: 'response', id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down and try again.' } });
+      return;
+    }
     const started = Date.now();
     try {
       const result = await handleRequest(this, method, msg.params ?? {});
+      metrics.requests.inc({ method: metricMethod(method), outcome: 'ok' });
       this.respond({ type: 'response', id, ok: true, result } as ResponseMessage);
       if (method !== 'trickle') this.log.debug({ method, ms: Date.now() - started }, 'request ok');
     } catch (err) {
-      const error =
-        err instanceof RequestError
-          ? { code: err.code, message: err.message }
-          : { code: 'internal-error' as const, message: 'Something went wrong on the server.' };
+      const error = err instanceof RequestError ? { code: err.code, message: err.message } : { code: 'internal-error' as const, message: 'Something went wrong on the server.' };
+      metrics.requests.inc({ method: metricMethod(method), outcome: error.code });
       if (!(err instanceof RequestError)) this.log.error({ err, method }, 'request failed');
       else this.log.info({ method, code: err.code }, err.message);
       this.respond({ type: 'response', id, ok: false, error });
     }
+  }
+
+  /** Applies the rate limits. A client that keeps flooding after being refused is disconnected. */
+  private allow(method: string): boolean {
+    if (UNLIMITED_METHODS.has(method)) return true;
+    const ok = this.limit.take() && (!BROADCAST_LIMIT.methods.has(method) || this.broadcastLimit.take());
+    if (ok) return true;
+    metrics.rateLimited.inc({ method: metricMethod(method) });
+    const now = Date.now();
+    this.refusals = this.refusals.filter((t) => now - t < ABUSE_WINDOW_MS);
+    this.refusals.push(now);
+    if (this.refusals.length >= ABUSE_LIMIT) {
+      this.log.warn({ method, refusals: this.refusals.length }, 'closing a connection that kept flooding');
+      metrics.abusiveClosed.inc();
+      this.close(1008, 'too many requests');
+    }
+    return false;
   }
 
   private respond(message: ResponseMessage): void {
@@ -125,11 +154,23 @@ export class ClientConnection {
   private onClose(code: number, reason: string): void {
     this.log.debug({ code, reason }, 'client disconnected');
     if (this.joinedAs && !serverState.stopping) {
-      record({ type: 'connection.closed', sessionId: this.joinedAs.sessionId, code: this.joinedAs.code, participantId: this.joinedAs.participantId, connectionId: this.id, data: { code, reason } });
+      record({
+        type: 'connection.closed',
+        sessionId: this.joinedAs.sessionId,
+        code: this.joinedAs.code,
+        participantId: this.joinedAs.participantId,
+        connectionId: this.id,
+        data: { code, reason },
+      });
     }
     if (this.meeting && this.participant) this.meeting.onClientClosed(this.participant, code, reason, serverState.stopping);
     else if (this.waitingIn) this.waitingIn.meeting.onWaitingClientClosed(this.waitingIn.participantId);
     this.detach();
     this.waitingIn = null;
   }
+}
+
+/** Known method names only, so a client sending made-up names can't create endless metric series. */
+function metricMethod(method: string): string {
+  return isMethod(method) ? method : 'unknown';
 }

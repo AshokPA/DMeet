@@ -152,6 +152,17 @@ sudo bash /opt/dmeet/deploy/update.sh
 
 This restarts the DMeet server. Don't run it during a client's meeting.
 
+## Production setup
+
+`install.sh` sets these up. An existing server gets them on its next `update.sh`, which re-runs the install when the install version changes (it restarts every service, so not during a meeting).
+
+- **TURN:** each participant gets their own TURN credential, valid 12 hours (`TURN_SECRET` in `/etc/dmeet/secrets`, shared with coturn's `static-auth-secret`). There is no fixed TURN password any more.
+- **Backups:** `dmeet-backup.timer` dumps PostgreSQL every night at 02:30 into `/var/backups/dmeet` and keeps 7 days. To copy them off the VM, create a Cloud Storage bucket and put `BACKUP_BUCKET=gs://<bucket>` in `/etc/dmeet/backup.env`. Check with `sudo systemctl list-timers dmeet-backup` and `ls /var/backups/dmeet`.
+- **Restore:** `sudo -u postgres pg_restore --clean --if-exists -d dmeet /var/backups/dmeet/<file>.dump`, then `sudo systemctl restart dmeet-api dmeet-worker`.
+- **Metrics:** Prometheus text on the machine only: `curl -s 127.0.0.1:9400/metrics` (DMeet server: connections, meetings, participants, requests, rate limits), `:9401` (API: requests, errors, response times) and `:9402` (worker: queue length, events stored, failures).
+- **Security headers:** Caddy sends HSTS, a Content-Security-Policy and the usual hardening headers. If you add a script or connect to another site, update the CSP in `install.sh` and in `tests/e2e/prod.test.mjs`.
+- **Data retention:** the worker deletes old data every night; the periods are in [docs/plan.md](../docs/plan.md#data-retention).
+
 ## Troubleshooting
 
 | Problem | Check |

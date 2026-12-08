@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { AlertTriangle, ArrowLeft, Download, Info, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IncidentDto, SessionDetailDto } from '@dmeet/contracts';
-import { useApi, useFormat, useRunAction } from '@dmeet/shared';
+import { useApi, useFormat, useRunAction, useSession } from '@dmeet/shared';
 import { Badge, Button, buttonStyles, Card, Typography } from '@/components/ui';
 import { PageHeader } from '../PortalLayout';
 import { Field, QueryState, Table, td } from '../common';
@@ -13,13 +12,8 @@ import { QualityChart } from './QualityChart';
 
 export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation();
-  const { api } = useApi();
-  const detail = useQuery({
-    queryKey: ['session', sessionId],
-    queryFn: () => api.session(sessionId),
-    // Live sessions keep updating.
-    refetchInterval: (q) => (q.state.data?.session.live ? 10_000 : false),
-  });
+  // Live sessions keep updating.
+  const detail = useSession(sessionId);
   return (
     <div data-testid="session-detail">
       <Link to="/app/insights" className={buttonStyles({ variant: 'ghost', size: 'sm', className: '-ms-3 mb-2' })}>
@@ -101,7 +95,16 @@ function SessionDetail({ data }: { data: SessionDetailDto }) {
         <Typography variant="h3">{t('insights.participants')}</Typography>
         <Table
           testId="participants-table"
-          head={[t('members.name'), t('members.role'), t('insights.joined'), t('insights.time'), t('insights.leaveReasonLabel'), t('insights.rejoins'), t('insights.loss'), t('insights.rtt')]}
+          head={[
+            t('members.name'),
+            t('members.role'),
+            t('insights.joined'),
+            t('insights.time'),
+            t('insights.leaveReasonLabel'),
+            t('insights.rejoins'),
+            t('insights.loss'),
+            t('insights.rtt'),
+          ]}
         >
           {data.participants.map((p) => (
             <tr key={p.id} data-testid="participant-insight-row">
@@ -127,6 +130,11 @@ function SessionDetail({ data }: { data: SessionDetailDto }) {
         <Typography variant="h3">{t('insights.quality')}</Typography>
         <Card className="p-5 shadow-none">
           <QualityChart points={data.quality} names={names} />
+          {data.truncated.quality && (
+            <Typography variant="caption" className="mt-3 block" data-testid="quality-truncated">
+              {t('insights.qualityTruncated')}
+            </Typography>
+          )}
         </Card>
       </section>
 
@@ -209,7 +217,7 @@ function Timeline({ data, names }: { data: SessionDetailDto; names: Map<string, 
           <tr key={e.id}>
             <td className={`${td} whitespace-nowrap tabular-nums`}>{time(e.at)}</td>
             <td className={td}>
-              <code className={`text-xs ${e.severity === 'error' ? 'text-danger' : e.severity === 'warning' ? 'text-warning' : 'text-fg'}`} dir="ltr">
+              <code className={`text-xs ${e.severity === 'error' ? 'text-danger' : e.severity === 'warning' ? 'text-warning-soft-fg' : 'text-fg'}`} dir="ltr">
                 {e.type}
               </code>
             </td>
@@ -220,6 +228,11 @@ function Timeline({ data, names }: { data: SessionDetailDto; names: Map<string, 
           </tr>
         ))}
       </Table>
+      {data.truncated.events && shown >= data.events.length && (
+        <Typography variant="caption" className="block" data-testid="events-truncated">
+          {t('insights.eventsTruncated', { count: data.events.length })}
+        </Typography>
+      )}
       {data.events.length > shown && (
         <Button variant="ghost" size="sm" onClick={() => setShown(shown + TIMELINE_PAGE)}>
           +{data.events.length - shown}

@@ -87,9 +87,7 @@ export function Typography({ variant, tone, weight, align, truncate, as, classNa
 }
 
 /** Shorthands for the most common variants. */
-export const Heading = ({ level = 2, ...props }: Omit<TypographyProps, 'variant'> & { level?: 1 | 2 | 3 | 4 }) => (
-  <Typography variant={`h${level}`} {...props} />
-);
+export const Heading = ({ level = 2, ...props }: Omit<TypographyProps, 'variant'> & { level?: 1 | 2 | 3 | 4 }) => <Typography variant={`h${level}`} {...props} />;
 export const Text = (props: Omit<TypographyProps, 'variant'> & { size?: 'lg' | 'md' | 'sm' }) => {
   const { size = 'md', ...rest } = props;
   return <Typography variant={size === 'lg' ? 'body-lg' : size === 'sm' ? 'body-sm' : 'body'} {...rest} />;

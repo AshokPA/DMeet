@@ -14,11 +14,7 @@ const GAP = 12;
 export function VideoStage({ className }: { className?: string }) {
   const participants = useParticipants();
   const presenters = participants.filter((p) => p.screenStream);
-  return (
-    <div className={cn('relative min-h-0 min-w-0', className)}>
-      {presenters.length ? <PresentationLayout /> : <GalleryLayout />}
-    </div>
-  );
+  return <div className={cn('relative min-h-0 min-w-0', className)}>{presenters.length ? <PresentationLayout /> : <GalleryLayout />}</div>;
 }
 
 function GalleryLayout() {
@@ -35,10 +31,7 @@ function GalleryLayout() {
   return (
     <div ref={ref} className="absolute inset-0">
       {tileWidth > 0 && (
-        <div
-          className="grid size-full content-center justify-center"
-          style={{ gridTemplateColumns: `repeat(${columns}, ${tileWidth}px)`, gap: GAP }}
-        >
+        <div className="grid size-full content-center justify-center" style={{ gridTemplateColumns: `repeat(${columns}, ${tileWidth}px)`, gap: GAP }}>
           {participants.map((p) => (
             <ParticipantTile key={p.id} participant={p} style={tileStyle} />
           ))}
@@ -57,12 +50,7 @@ function PresentationLayout() {
   return (
     <div className={cn('absolute inset-0 flex gap-3', isDesktop ? 'flex-row' : 'flex-col')}>
       <ScreenShareTile participant={main} className="min-h-0 min-w-0 flex-1" />
-      <div
-        className={cn(
-          'scrollbar-thin flex shrink-0 gap-3',
-          isDesktop ? 'w-56 flex-col overflow-y-auto xl:w-64' : 'h-28 flex-row overflow-x-auto',
-        )}
-      >
+      <div className={cn('scrollbar-thin flex shrink-0 gap-3', isDesktop ? 'w-56 flex-col overflow-y-auto xl:w-64' : 'h-28 flex-row overflow-x-auto')}>
         {otherScreens.map((p) => (
           <ScreenShareTile key={`${p.id}:screen`} participant={p} compact className={cn('aspect-video shrink-0', !isDesktop && 'h-full')} />
         ))}

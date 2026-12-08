@@ -30,6 +30,8 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
   }, [open]);
 
   return (
+    // The backdrop click (below) has a keyboard twin: Escape, handled by onCancel.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
     <dialog
       ref={ref}
       onClose={onClose}
@@ -37,13 +39,10 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
         e.preventDefault();
         onClose();
       }}
-      // A click on the backdrop lands on the <dialog> element itself.
+      // A click on the backdrop lands on the <dialog> element itself. Keyboard users close with Escape (onCancel).
       onClick={(e) => e.target === e.currentTarget && onClose()}
       aria-labelledby={titleId}
-      className={cn(
-        'm-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-border bg-surface p-0 text-fg shadow-float open:animate-pop-in',
-        className,
-      )}
+      className={cn('m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-border bg-surface p-0 text-fg shadow-float open:animate-pop-in', className)}
     >
       {open && (
         <div className="flex flex-col gap-5 p-6">

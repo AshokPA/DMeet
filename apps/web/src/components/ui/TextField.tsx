@@ -31,9 +31,7 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
         </Typography>
       )}
       <div className="relative">
-        {StartIcon && (
-          <StartIcon aria-hidden className="pointer-events-none absolute start-3.5 top-1/2 size-[18px] -translate-y-1/2 text-fg-subtle" />
-        )}
+        {StartIcon && <StartIcon aria-hidden className="pointer-events-none absolute start-3.5 top-1/2 size-[18px] -translate-y-1/2 text-fg-subtle" />}
         <input
           ref={ref}
           id={inputId}

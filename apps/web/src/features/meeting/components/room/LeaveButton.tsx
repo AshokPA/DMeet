@@ -13,25 +13,13 @@ export function LeaveButton() {
   const isDesktop = useIsDesktop();
   const setEndConfirmOpen = useRoomUi((s) => s.setEndConfirmOpen);
   const button = (onClick: () => void, extra?: object) => (
-    <IconButton
-      icon={PhoneOff}
-      label={t('controls.leave')}
-      variant="danger"
-      size={isDesktop ? 'lg' : 'md'}
-      className={isDesktop ? 'w-16' : 'w-12'}
-      onClick={onClick}
-      {...extra}
-    />
+    <IconButton icon={PhoneOff} label={t('controls.leave')} variant="danger" size={isDesktop ? 'lg' : 'md'} className={isDesktop ? 'w-16' : 'w-12'} onClick={onClick} {...extra} />
   );
 
   if (!local?.isHost) return button(() => void meeting.leave());
 
   return (
-    <Popover
-      side="top"
-      align="end"
-      trigger={({ open, toggle }) => button(toggle, { tooltip: !open, 'aria-expanded': open })}
-    >
+    <Popover side="top" align="end" trigger={({ open, toggle }) => button(toggle, { tooltip: !open, 'aria-expanded': open })}>
       {({ close }) => (
         <Menu label={t('controls.leave')}>
           <MenuItem icon={LogOut} label={t('controls.leaveMeeting')} description={t('controls.leaveMeetingText')} onSelect={() => void meeting.leave()} />

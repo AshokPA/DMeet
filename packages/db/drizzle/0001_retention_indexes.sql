@@ -1,0 +1,2 @@
+CREATE INDEX "auth_sessions_expires_idx" ON "auth_sessions" USING btree ("expires_at");--> statement-breakpoint
+CREATE INDEX "quality_samples_time_idx" ON "quality_samples" USING btree ("window_start");

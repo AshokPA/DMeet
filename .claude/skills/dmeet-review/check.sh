@@ -72,9 +72,9 @@ echo "== Tests"
 check "SDK, shared packages and the DMeet server have unit tests (F8, F14)" no $J package-tests
 
 echo "== Repository and operations"
-check "Linter configured (F7)" no bash -c "ls eslint.config.* .eslintrc* >/dev/null 2>&1 || echo 'no ESLint config (review F7)'"
+check "Linter configured (F7)" no bash -c "compgen -G 'eslint.config.*' >/dev/null || compgen -G '.eslintrc*' >/dev/null || echo 'no ESLint config (review F7)'"
 check "CI configured (F8)" no bash -c "ls .github/workflows/*.yml >/dev/null 2>&1 || echo 'no CI workflow (review F8)'"
-check "Pre-commit checks and dependency updates (F27)" no bash -c "{ ls lefthook.yml .husky >/dev/null 2>&1 || echo 'no pre-commit hooks'; }; { ls .github/dependabot.yml renovate.json >/dev/null 2>&1 || echo 'no Dependabot or Renovate'; }"
+check "Pre-commit checks and dependency updates (F27)" no bash -c "{ [ -e lefthook.yml ] || [ -d .husky ] || [ -x .githooks/pre-commit ] || [ -f .githooks/pre-commit ] || echo 'no pre-commit hooks'; }; { [ -e .github/dependabot.yml ] || [ -e renovate.json ] || echo 'no Dependabot or Renovate'; }"
 check "One Node version pinned (F24)" no $J node-pin
 check "Services expose metrics (F26)" no $J metrics
 check "Main web bundle size (F25)" yes $J bundle

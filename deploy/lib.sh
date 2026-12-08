@@ -1,5 +1,10 @@
 # Shared by install.sh and update.sh (sourced, not run).
 
+# Bump this whenever install.sh changes how the server is configured (systemd units, TURN, Caddy,
+# dmeet.env, backups). update.sh then runs the full install.sh again instead of only restarting.
+# 2: short-lived TURN credentials, security headers, hardened services, daily backups.
+INSTALL_VERSION=2
+
 # Sets DOMAIN from apps/web/.env.production (VITE_DMEET_SERVER_URL=wss://<domain>/ws),
 # so the web app, HTTPS and TURN always use the same domain. A DOMAIN passed in must match.
 read_domain() {

@@ -76,7 +76,10 @@ export const updateMemberSchema = z.object({
 });
 export type UpdateMemberRequest = z.infer<typeof updateMemberSchema>;
 
-const passcode = z.string().trim().regex(/^[A-Za-z0-9]{4,10}$/, 'Use 4 to 10 letters or digits.');
+const passcode = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9]{4,10}$/, 'Use 4 to 10 letters or digits.');
 
 export const createMeetingSchema = z
   .object({
@@ -85,7 +88,12 @@ export const createMeetingSchema = z
     description: z.string().trim().max(2000).optional(),
     /** ISO time; required for scheduled meetings. */
     startAt: z.string().datetime({ offset: true }).optional(),
-    durationMin: z.number().int().min(5).max(24 * 60).default(30),
+    durationMin: z
+      .number()
+      .int()
+      .min(5)
+      .max(24 * 60)
+      .default(30),
     timezone: z.string().max(64).optional(),
     passcode: passcode.nullable().optional(),
     settings: meetingSettingsPatchSchema.optional(),
@@ -99,11 +107,18 @@ export const updateMeetingSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   description: z.string().trim().max(2000).nullable().optional(),
   startAt: z.string().datetime({ offset: true }).nullable().optional(),
-  durationMin: z.number().int().min(5).max(24 * 60).optional(),
+  durationMin: z
+    .number()
+    .int()
+    .min(5)
+    .max(24 * 60)
+    .optional(),
   timezone: z.string().max(64).optional(),
   passcode: passcode.nullable().optional(),
   settings: meetingSettingsPatchSchema.optional(),
   cohosts: z.array(email).max(20).optional(),
+  /** The meeting's updatedAt when it was loaded. If someone changed it since, the API answers "conflict" instead of overwriting their change. */
+  updatedAt: z.string().datetime({ offset: true }).optional(),
 });
 export type UpdateMeetingRequest = z.infer<typeof updateMeetingSchema>;
 
@@ -113,13 +128,30 @@ export const joinTicketSchema = z.object({
 });
 export type JoinTicketRequest = z.infer<typeof joinTicketSchema>;
 
-export const listMeetingsQuery = z.object({ scope: z.enum(['upcoming', 'past', 'all']).default('upcoming') });
+// ------------------------------------------------------------------ lists (cursor pagination)
 
-export const listSessionsQuery = z.object({
+/** One page of a list. Pass `nextCursor` back as `?cursor=` for the next page; null means it was the last page. */
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+/** `?cursor=&limit=` for every list endpoint. The cursor is opaque: only send back one the API gave you. */
+export const pageQuery = z.object({
+  cursor: z.string().max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type PageQuery = z.input<typeof pageQuery>;
+
+/** Header for retry-safe creates: the same key within 24 hours returns the first result instead of creating a second one. */
+export const IDEMPOTENCY_HEADER = 'idempotency-key';
+
+export const listMeetingsQuery = pageQuery.extend({ scope: z.enum(['upcoming', 'past', 'all']).default('upcoming') });
+
+export const listSessionsQuery = pageQuery.extend({
   meetingId: z.string().uuid().optional(),
   /** platform admins: every company, plus meetings without one */
   all: z.coerce.boolean().optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
 // ------------------------------------------------------------------ responses
@@ -230,6 +262,8 @@ export interface MeetingDto {
   cohosts: CohostDto[];
   canManage: boolean;
   createdAt: string;
+  /** Send back as `updatedAt` when editing, so a change someone else made meanwhile isn't overwritten. */
+  updatedAt: string;
   lastSessionId: string | null;
 }
 
@@ -385,6 +419,8 @@ export interface SessionDetailDto {
   incidents: IncidentDto[];
   events: SessionEventDto[];
   quality: QualityPointDto[];
+  /** True when a list was cut at its maximum (events: 3000, quality points: 10000) because the session is very long. */
+  truncated: { events: boolean; quality: boolean };
 }
 
 export interface PlatformOrgDto {

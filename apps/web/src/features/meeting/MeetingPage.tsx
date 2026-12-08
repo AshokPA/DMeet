@@ -1,12 +1,22 @@
-import { MeetingProvider, useMeetingSession, useMeetingStore, type MeetingSession } from '@dmeet/react';
+import { DMeetProvider, MeetingProvider, useMeetingSession, useMeetingStore, type MeetingSession } from '@dmeet/react';
 import { useMeetingAccess, type MeetingAccess } from '@dmeet/shared';
+import { dmeet } from '@/lib/dmeet-client';
 import { PreJoinScreen } from './components/prejoin/PreJoinScreen';
 import { MeetingRoom } from './components/room/MeetingRoom';
 import { EndedScreen } from './components/status/EndedScreen';
 import { WaitingScreen } from './components/status/WaitingScreen';
 
 /** One meeting, from the pre-join screen to the end. */
-export function MeetingPage({ meetingId, debug }: { meetingId: string; debug: boolean }) {
+/** The SDK is provided here, not app-wide: only the meeting route (and the settings dialog) load it. */
+export function MeetingPage(props: { meetingId: string; debug: boolean }) {
+  return (
+    <DMeetProvider client={dmeet}>
+      <MeetingSession {...props} />
+    </DMeetProvider>
+  );
+}
+
+function MeetingSession({ meetingId, debug }: { meetingId: string; debug: boolean }) {
   const session = useMeetingSession(meetingId, { debug });
   const access = useMeetingAccess(meetingId);
   return (

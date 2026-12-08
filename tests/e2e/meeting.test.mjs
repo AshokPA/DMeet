@@ -24,11 +24,14 @@ async function user(name) {
     const good = await u.page.evaluate(async () => {
       const s = await navigator.mediaDevices.getUserMedia({ video: true });
       const v = document.createElement('video');
-      v.muted = true; v.autoplay = true; v.srcObject = s;
+      v.muted = true;
+      v.autoplay = true;
+      v.srcObject = s;
       document.documentElement.append(v);
       await new Promise((r) => setTimeout(r, 1500));
       const ok = v.videoWidth > 2;
-      s.getTracks().forEach((t) => t.stop()); v.remove();
+      s.getTracks().forEach((t) => t.stop());
+      v.remove();
       return ok;
     });
     if (good) {
@@ -58,7 +61,9 @@ async function launchUser(name) {
   await page.setViewport({ width: 1280, height: 720 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
   await page.goto(PAGE_URL);
   return { name, browser, page, errors };
 }
@@ -77,22 +82,20 @@ async function ensureCamera(u) {
     const ok = await waitFor(u, () => (document.querySelector('.tile.local video')?.videoWidth ?? 0) > 2, null, 3000);
     if (ok) return true;
     console.log('      (fake camera stalled for ' + u.name + ', restarting it via setCameraEnabled)');
-    await ev(u, async () => { await window.meeting.setCameraEnabled(false); await window.meeting.setCameraEnabled(true); }).catch((e) => console.log('      (restart failed: ' + String(e.message).slice(0, 80) + ')'));
+    await ev(u, async () => {
+      await window.meeting.setCameraEnabled(false);
+      await window.meeting.setCameraEnabled(true);
+    }).catch((e) => console.log('      (restart failed: ' + String(e.message).slice(0, 80) + ')'));
   }
   return false;
 }
-const snapshot = (u) =>
-  ev(u, () => ({
-    state: window.meeting.state,
-    role: window.meeting.local?.role,
-    people: window.meeting.participants.map((p) => ({
-      name: p.displayName, role: p.role, micMuted: p.micMuted, hand: p.handRaised,
-      video: !!p.videoTrack, audio: !!p.audioTrack, screen: !!p.screenTrack,
-    })),
-  }));
 const videoPlaying = (u, name) =>
-  waitFor(u, (n) => [...document.querySelectorAll('.tile:not(.local):not(.screen)')].some(
-    (t) => t.querySelector('.tile-name').textContent === n && t.querySelector('video').videoWidth > 0), name, 15000);
+  waitFor(
+    u,
+    (n) => [...document.querySelectorAll('.tile:not(.local):not(.screen)')].some((t) => t.querySelector('.tile-name').textContent === n && t.querySelector('video').videoWidth > 0),
+    name,
+    15000,
+  );
 
 // 1. Join
 const a = await user('Ashok');
@@ -100,8 +103,7 @@ check('Ashok joined', await waitFor(a, () => window.meeting?.state === 'joined')
 const b = await user('Priya');
 check('Priya joined', await waitFor(b, () => window.meeting?.state === 'joined'));
 check('Cameras capturing', (await ensureCamera(a)) && (await ensureCamera(b)));
-check('Ashok (first) is host, Priya is participant',
-  (await ev(a, () => window.meeting.local.role)) === 'host' && (await ev(b, () => window.meeting.local.role)) === 'participant');
+check('Ashok (first) is host, Priya is participant', (await ev(a, () => window.meeting.local.role)) === 'host' && (await ev(b, () => window.meeting.local.role)) === 'participant');
 check('Ashok sees Priya video playing', await videoPlaying(a, 'Priya'));
 check('Priya sees Ashok video playing', await videoPlaying(b, 'Ashok'));
 check('Priya receives Ashok audio track', await waitFor(b, () => !!window.meeting.participants[0]?.audioTrack));
@@ -118,15 +120,24 @@ await ev(a, () => window.meeting.sendMessage('Hello everyone'));
 check('Priya gets chat message', await waitFor(b, () => window.meeting.messages.some((m) => m.text === 'Hello everyone')));
 
 // 4. Hand + reactions
-await ev(b, () => { window.__reactions = []; window.meeting.on('reaction', (r) => window.__reactions.push(r.emoji)); });
-await ev(a, () => { window.__reactions = []; window.meeting.on('reaction', (r) => window.__reactions.push(r.emoji)); });
+await ev(b, () => {
+  window.__reactions = [];
+  window.meeting.on('reaction', (r) => window.__reactions.push(r.emoji));
+});
+await ev(a, () => {
+  window.__reactions = [];
+  window.meeting.on('reaction', (r) => window.__reactions.push(r.emoji));
+});
 await ev(b, () => window.meeting.raiseHand());
 check('Ashok sees Priya hand raised', await waitFor(a, () => window.meeting.participants[0]?.handRaised === true));
 await ev(b, () => window.meeting.sendReaction('🎉'));
 check('Ashok gets Priya reaction', await waitFor(a, () => window.__reactions.includes('🎉')));
 
 // 5. Mute all (host)
-await ev(b, () => { window.__muted = false; window.meeting.on('mutedByHost', () => (window.__muted = true)); });
+await ev(b, () => {
+  window.__muted = false;
+  window.meeting.on('mutedByHost', () => (window.__muted = true));
+});
 await ev(a, () => window.meeting.muteAll());
 check('Priya told she was muted by host', await waitFor(b, () => window.__muted && !window.meeting.isMicEnabled));
 check('Ashok sees Priya muted after mute-all', await waitFor(a, () => window.meeting.participants[0]?.micMuted === true));
@@ -150,10 +161,23 @@ check('Priya sees Ravi video', await videoPlaying(b, 'Ravi'));
 const priyaId = await ev(b, () => window.meeting.local.id);
 await ev(a, (id) => window.meeting.setRole(id, 'cohost'), priyaId);
 check('Priya is now co-host', await waitFor(b, () => window.meeting.local.role === 'cohost' && window.meeting.canModerate));
-check('Priya (participant) cannot end meeting', await ev(b, () => window.meeting.endForAll().then(() => false, (e) => e.code === 'forbidden')));
+check(
+  'Priya (participant) cannot end meeting',
+  await ev(b, () =>
+    window.meeting.endForAll().then(
+      () => false,
+      (e) => e.code === 'forbidden',
+    ),
+  ),
+);
 
 // 8. Screen share
-const shareResult = await ev(a, () => window.meeting.startScreenShare().then(() => 'ok', (e) => e.code + ': ' + e.message));
+const shareResult = await ev(a, () =>
+  window.meeting.startScreenShare().then(
+    () => 'ok',
+    (e) => e.code + ': ' + e.message,
+  ),
+);
 if (shareResult === 'ok') {
   check('Priya receives Ashok screen', await waitFor(b, () => window.meeting.participants.some((p) => p.displayName === 'Ashok' && p.screenTrack && p.screenSharing), null, 15000));
   check('Ravi receives Ashok screen', await waitFor(c, () => window.meeting.participants.some((p) => p.displayName === 'Ashok' && p.screenTrack), null, 15000));
@@ -174,27 +198,40 @@ await sleep(300);
 await a.page.screenshot({ path: `${OUT}/sdk-4-chat.png` });
 
 // 9. Remove participant
-await ev(c, () => { window.__ended = null; window.meeting.on('ended', (e) => (window.__ended = e.reason)); });
+await ev(c, () => {
+  window.__ended = null;
+  window.meeting.on('ended', (e) => (window.__ended = e.reason));
+});
 await ev(a, (id) => window.meeting.removeParticipant(id), await ev(c, () => window.meeting.local.id));
 check('Ravi removed', await waitFor(c, () => window.__ended === 'removed'));
 check('Priya sees Ravi leave', await waitFor(b, () => !window.meeting.participants.some((p) => p.displayName === 'Ravi')));
 
 // 10. Reconnect after the server restarts (touching a source file restarts tsx watch)
-await ev(a, () => { window.__states = []; window.meeting.on('stateChanged', (s) => window.__states.push(s.state)); });
+await ev(a, () => {
+  window.__states = [];
+  window.meeting.on('stateChanged', (s) => window.__states.push(s.state));
+});
 const configPath = fileURLToPath(new URL('../../middleware/src/config.ts', import.meta.url));
 fs.utimesSync(configPath, new Date(), new Date());
 check('Ashok went to reconnecting', await waitFor(a, () => window.__states.includes('reconnecting'), null, 15000));
 check('Ashok rejoined', await waitFor(a, () => window.meeting.state === 'joined' && window.__states.includes('reconnecting'), null, 30000));
 check('Priya rejoined', await waitFor(b, () => window.meeting.state === 'joined', null, 30000));
-await ensureCamera(a); await ensureCamera(b);
+await ensureCamera(a);
+await ensureCamera(b);
 check('After reconnect Ashok sees Priya video', await videoPlaying(a, 'Priya'));
 
 // 11. End for all
-await ev(b, () => { window.__ended = null; window.meeting.on('ended', (e) => (window.__ended = e.reason)); });
+await ev(b, () => {
+  window.__ended = null;
+  window.meeting.on('ended', (e) => (window.__ended = e.reason));
+});
 const aHost = await ev(a, () => window.meeting.local.role);
 const host = aHost === 'host' ? a : b;
 const other = host === a ? b : a;
-await ev(other, () => { window.__ended = null; window.meeting.on('ended', (e) => (window.__ended = e.reason)); });
+await ev(other, () => {
+  window.__ended = null;
+  window.meeting.on('ended', (e) => (window.__ended = e.reason));
+});
 await ev(host, () => window.meeting.endForAll());
 check('Other participant sees meeting ended by host', await waitFor(other, () => window.__ended === 'ended-by-host'));
 await other.page.screenshot({ path: `${OUT}/sdk-5-ended.png` });

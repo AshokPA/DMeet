@@ -1,5 +1,7 @@
 import {
   API_PREFIX,
+  IDEMPOTENCY_HEADER,
+  type Page,
   type ApiErrorBody,
   type AuditEntryDto,
   type AuthResponse,
@@ -25,6 +27,12 @@ import {
   type UpdateMemberRequest,
   type UpdateOrgRequest,
 } from '@dmeet/contracts';
+
+/** Paging for list methods: `cursor` is the previous page's `nextCursor`; `limit` is 1–100 (default 50). */
+export interface PageOptions {
+  cursor?: string;
+  limit?: number;
+}
 
 /** An error answer from the API (`code` is one of API_ERROR_CODES, or 'network-error'). */
 export class ApiError extends Error {
@@ -125,25 +133,34 @@ export class ApiClient {
   async acceptInvitation(token: string): Promise<AuthResponse> {
     return this.accept(await this.call<AuthResponse>('POST', `/invitations/${encodeURIComponent(token)}/accept`));
   }
-  auditLog = (orgId: string, limit = 100) => this.call<AuditEntryDto[]>('GET', `/orgs/${orgId}/audit-log`, { query: { limit } });
-  platformOrgs = () => this.call<PlatformOrgDto[]>('GET', '/platform/orgs');
+  /** One page, newest first. Pass the previous page's `nextCursor` for the next one. */
+  auditLog = (orgId: string, page: PageOptions = {}) => this.call<Page<AuditEntryDto>>('GET', `/orgs/${orgId}/audit-log`, { query: { ...page } });
+  platformOrgs = (page: PageOptions = {}) => this.call<Page<PlatformOrgDto>>('GET', '/platform/orgs', { query: { ...page } });
 
   // ---------------------------------------------------------------- meetings
 
-  meetings = (scope: 'upcoming' | 'past' | 'all' = 'upcoming', all = false) => this.call<MeetingDto[]>('GET', '/meetings', { query: { scope, all: all || undefined } });
+  meetings = (scope: 'upcoming' | 'past' | 'all' = 'upcoming', all = false, page: PageOptions = {}) =>
+    this.call<Page<MeetingDto>>('GET', '/meetings', { query: { scope, all: all || undefined, ...page } });
   meeting = (id: string) => this.call<MeetingDto>('GET', `/meetings/${id}`);
-  createMeeting = (body: CreateMeetingRequest) => this.call<MeetingDto>('POST', '/meetings', { body });
+  /**
+   * `idempotencyKey`: reuse the same key when retrying one create (a double click, a lost answer)
+   * and the API returns the first meeting instead of making a second one.
+   */
+  createMeeting = (body: CreateMeetingRequest, opts: { idempotencyKey?: string } = {}) =>
+    this.call<MeetingDto>('POST', '/meetings', { body, headers: opts.idempotencyKey ? { [IDEMPOTENCY_HEADER]: opts.idempotencyKey } : undefined });
+  /** Send the `updatedAt` you last saw: if someone changed it since, this fails with code `conflict`. */
   updateMeeting = (id: string, body: UpdateMeetingRequest) => this.call<MeetingDto>('PATCH', `/meetings/${id}`, { body });
   cancelMeeting = (id: string) => this.call<void>('DELETE', `/meetings/${id}`);
   /** Resolves null when no company meeting has this code (an open meeting; the API answers 204). */
   async meetingPreview(code: string): Promise<MeetingPreviewDto | null> {
     return (await this.call<MeetingPreviewDto | undefined>('GET', `/meetings/by-code/${encodeURIComponent(code)}`, { auth: 'optional' })) ?? null;
   }
-  joinTicket = (code: string, body: JoinTicketRequest = {}) => this.call<JoinTicketResponse>('POST', `/meetings/by-code/${encodeURIComponent(code)}/join-ticket`, { body, auth: 'optional' });
+  joinTicket = (code: string, body: JoinTicketRequest = {}) =>
+    this.call<JoinTicketResponse>('POST', `/meetings/by-code/${encodeURIComponent(code)}/join-ticket`, { body, auth: 'optional' });
 
   // ---------------------------------------------------------------- insights
 
-  sessions = (query: { meetingId?: string; all?: boolean; limit?: number } = {}) => this.call<SessionSummaryDto[]>('GET', '/insights/sessions', { query });
+  sessions = (query: { meetingId?: string; all?: boolean } & PageOptions = {}) => this.call<Page<SessionSummaryDto>>('GET', '/insights/sessions', { query: { ...query } });
   session = (id: string) => this.call<SessionDetailDto>('GET', `/insights/sessions/${id}`);
   /** The attendance report as CSV text. */
   attendanceCsv = (id: string) => this.call<string>('GET', `/insights/sessions/${id}/attendance.csv`, { text: true });
@@ -179,10 +196,10 @@ export class ApiClient {
   private async call<T>(
     method: string,
     path: string,
-    opts: { body?: unknown; query?: Query; auth?: boolean | 'optional'; text?: boolean; retried?: boolean } = {},
+    opts: { body?: unknown; query?: Query; headers?: Record<string, string>; auth?: boolean | 'optional'; text?: boolean; retried?: boolean } = {},
   ): Promise<T> {
     const auth = opts.auth ?? true;
-    const headers: Record<string, string> = { accept: opts.text ? 'text/csv' : 'application/json' };
+    const headers: Record<string, string> = { ...opts.headers, accept: opts.text ? 'text/csv' : 'application/json' };
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
     if (auth) {
       const token = await this.token();

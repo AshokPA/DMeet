@@ -10,8 +10,7 @@ export function isValidMeetingCode(code: string): boolean {
 /** A friendly random code like "kdr-wpxa-mte". */
 export function generateMeetingCode(): string {
   const letters = 'abcdefghijkmnopqrstuvwxyz';
-  const part = (n: number) =>
-    Array.from({ length: n }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
+  const part = (n: number) => Array.from({ length: n }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
   return `${part(3)}-${part(4)}-${part(3)}`;
 }
 

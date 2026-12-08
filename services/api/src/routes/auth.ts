@@ -18,9 +18,7 @@ export async function authRoutes(app: FastifyInstance, { db }: Deps) {
     const exists = await db.query.users.findFirst({ where: eq(users.email, body.email), columns: { id: true } });
     if (exists) throw new ApiError('conflict', 'An account with this email already exists. Sign in instead.');
 
-    const invitation = body.inviteToken
-      ? await db.query.orgInvitations.findFirst({ where: eq(orgInvitations.tokenHash, sha256(body.inviteToken)) })
-      : null;
+    const invitation = body.inviteToken ? await db.query.orgInvitations.findFirst({ where: eq(orgInvitations.tokenHash, sha256(body.inviteToken)) }) : null;
     if (body.inviteToken) {
       if (!invitation || invitation.status !== 'pending' || invitation.expiresAt < new Date()) throw new ApiError('not-found', 'This invitation is no longer valid.');
       if (invitation.email.toLowerCase() !== body.email) throw new ApiError('forbidden', `This invitation is for ${invitation.email}.`);
@@ -65,9 +63,7 @@ export async function authRoutes(app: FastifyInstance, { db }: Deps) {
   app.post('/auth/login', { config: authLimit }, async (req, reply) => {
     const body = parse(loginSchema, req.body);
     const user = await db.query.users.findFirst({ where: eq(users.email, body.email) });
-    const account = user
-      ? await db.query.authAccounts.findFirst({ where: and(eq(authAccounts.userId, user.id), eq(authAccounts.provider, 'password')) })
-      : null;
+    const account = user ? await db.query.authAccounts.findFirst({ where: and(eq(authAccounts.userId, user.id), eq(authAccounts.provider, 'password')) }) : null;
     const ok = account?.passwordHash ? await verifyPassword(account.passwordHash, body.password) : await fakeVerify();
     if (!user || !ok) throw new ApiError('unauthorized', 'The email or password is not right.');
     if (user.status !== 'active') throw new ApiError('forbidden', 'This account is deactivated.');

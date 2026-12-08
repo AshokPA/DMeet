@@ -1,5 +1,4 @@
 import en from './locales/en.json';
-import ar from './locales/ar.json';
 
 export type Direction = 'ltr' | 'rtl';
 
@@ -13,11 +12,19 @@ export type Language = keyof typeof languages;
 export const defaultLanguage: Language = 'en';
 export const defaultNamespace = 'translation';
 
-/** i18next resources: { en: { translation: {...} }, ar: { translation: {...} } } */
+/**
+ * The resources bundled up front: English only, which is also the fallback. Other languages are
+ * loaded when chosen (`loadLanguage`), so English users never download them.
+ */
 export const resources = {
   en: { translation: en },
-  ar: { translation: ar },
 } as const;
+
+/** How to load each language's translations. Add a line here with each new locale file. */
+export const translationLoaders: Record<Language, () => Promise<TranslationSchema>> = {
+  en: async () => en,
+  ar: async () => (await import('./locales/ar.json')).default as TranslationSchema,
+};
 
 /** The English file is the source of truth for keys (used for typed t()). */
 export type TranslationSchema = typeof en;

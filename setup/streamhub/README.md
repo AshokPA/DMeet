@@ -8,12 +8,15 @@ StreamHub carries the audio and video of every DMeet meeting. It runs as a media
 | Config | `/opt/dmeet-streamhub/etc/streamhub/*.jcfg` (`streamhub.jcfg`, `streamhub.plugin.videoroom.jcfg`, `streamhub.transport.websockets.jcfg`…) |
 | Plugins | `/opt/dmeet-streamhub/lib/streamhub/{plugins,transports,events}/libstreamhub_*.so` |
 | Ports | WebSocket `8188` (protocol `streamhub-protocol`, used by the DMeet server); REST `8088` at `/streamhub`; media over UDP |
-| Source (WSL) | `/home/ashok/src/dmeet-streamhub` (`\\wsl$\Ubuntu\home\ashok\src\dmeet-streamhub`) |
-| Source (cloud VM) | `/opt/src/dmeet-streamhub` |
+| Source | `streamhub/` in this repo: the only copy. Change StreamHub there, then rebuild. |
+| Build folder (WSL) | `/home/ashok/src/dmeet-streamhub`: a copy that keeps build output between builds |
+| Build folder (cloud VM) | `/opt/src/dmeet-streamhub` |
 
 ## Where it comes from
 
-StreamHub is built from an open-source WebRTC server licensed under the **GNU GPL v3**. Its repository and the exact commit are set in `build.sh` (`UPSTREAM_REPO` and `UPSTREAM_REF`), so every machine builds the same tested code. `brand.sh` then renames it before compiling. The upstream authors' copyright notices, credits and license stay in the source tree, in the file headers and `COPYING`.
+StreamHub is built from an open-source WebRTC server licensed under the **GNU GPL v3**. The renamed source lives in `streamhub/` at the root of this repo, and `build.sh` builds that copy on every machine (WSL and the cloud VM), so all of them run the same code.
+
+The upstream repository and the commit `streamhub/` was taken from are set in `build.sh` (`UPSTREAM_REPO` and `UPSTREAM_REF`). To take a newer upstream version, set `UPSTREAM_REF` and run `STREAMHUB_SOURCE=upstream SRC_DIR=/tmp/streamhub-new bash setup/streamhub/build.sh --source-only`. It downloads that version and applies `brand.sh`. Review the result, copy it over `streamhub/`, then re-apply any DMeet changes and commit. The upstream authors' copyright notices, credits and license stay in the source tree, in the file headers and `COPYING`.
 
 Only `build.sh` and `brand.sh` name the upstream project. `build.sh` needs the name to download the source, and `brand.sh` has to name what it renames.
 

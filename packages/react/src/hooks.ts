@@ -61,10 +61,7 @@ export function useLocalMedia() {
  * Listen to a meeting event for as long as the component is mounted.
  * The handler can change between renders without re-subscribing.
  */
-export function useMeetingEvent<E extends keyof MeetingEvents>(
-  event: E,
-  handler: (payload: MeetingEvents[E]) => void,
-): void {
+export function useMeetingEvent<E extends keyof MeetingEvents>(event: E, handler: (payload: MeetingEvents[E]) => void): void {
   const meeting = useMeeting();
   const ref = useRef(handler);
   ref.current = handler;

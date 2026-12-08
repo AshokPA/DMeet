@@ -5,7 +5,21 @@ import { cn } from '@/lib/cn';
 import { useErrorMessage } from '@dmeet/shared';
 
 /** Loading, error and empty states for a query-backed section. */
-export function QueryState({ isPending, error, onRetry, empty, emptyText, children }: { isPending: boolean; error: unknown; onRetry?: () => void; empty?: boolean; emptyText?: string; children: ReactNode }) {
+export function QueryState({
+  isPending,
+  error,
+  onRetry,
+  empty,
+  emptyText,
+  children,
+}: {
+  isPending: boolean;
+  error: unknown;
+  onRetry?: () => void;
+  empty?: boolean;
+  emptyText?: string;
+  children: ReactNode;
+}) {
   const { t } = useTranslation();
   const errorMessage = useErrorMessage();
   if (isPending) {
@@ -70,3 +84,16 @@ export function Table({ head, children, testId }: { head: ReactNode[]; children:
 }
 
 export const td = 'px-4 py-3 align-middle';
+
+/** "Load more" under a paged list (a shared `use…` hook built on useInfiniteQuery). Hidden on the last page. */
+export function LoadMore({ query }: { query: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown } }) {
+  const { t } = useTranslation();
+  if (!query.hasNextPage) return null;
+  return (
+    <div className="flex justify-center pt-4">
+      <Button variant="outline" size="sm" loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()} data-testid="load-more">
+        {t('common.loadMore')}
+      </Button>
+    </div>
+  );
+}

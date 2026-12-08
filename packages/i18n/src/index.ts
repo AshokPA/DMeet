@@ -3,7 +3,7 @@
  *
  * - Translations: locales/<code>.json (en.json is the source of truth for keys).
  * - Add a language: create locales/<code>.json with the same keys and add it to
- *   `languages` and `resources` in languages.ts. `npm run typecheck -w @dmeet/i18n`
+ *   `languages` and `translationLoaders` in languages.ts. `npm run typecheck -w @dmeet/i18n`
  *   fails if any key is missing.
  */
 import './i18next-types';
@@ -13,6 +13,7 @@ export {
   defaultLanguage,
   defaultNamespace,
   resources,
+  translationLoaders,
   isLanguage,
   directionOf,
   detectLanguage,
@@ -21,4 +22,4 @@ export {
   type TranslationSchema,
 } from './languages';
 export { errorMessageKey, type ErrorMessageKey } from './errors';
-export { initI18n, i18n } from './init';
+export { initI18n, loadLanguage, setLanguage, i18n } from './init';

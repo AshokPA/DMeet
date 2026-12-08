@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
 import { config } from '../config.js';
 
@@ -39,6 +39,12 @@ export function decrypt(blob: string): string {
 
 const LETTERS = 'abcdefghijkmnopqrstuvwxyz';
 /** Meeting code like Google Meet's: abc-defg-hij. */
+/** Compares two secrets in constant time, so the time taken does not reveal how much of a guess was right. */
+export function sameSecret(a: string, b: string): boolean {
+  // Hash first: timingSafeEqual needs equal lengths, and this hides the length too.
+  return timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
+}
+
 export function meetingCode(): string {
   const part = (n: number) => Array.from({ length: n }, () => LETTERS[randomInt(LETTERS.length)]).join('');
   return `${part(3)}-${part(4)}-${part(3)}`;

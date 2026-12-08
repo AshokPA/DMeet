@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MonitorSmartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useApi, useAuth, useErrorMessage, useFormat, useNotifier, usePreferences, useRunAction } from '@dmeet/shared';
+import { useAuth, useErrorMessage, useFormat, useNotifier, usePreferences, useRevokeDevice, useRunAction, useSignedInDevices, useUpdateMe } from '@dmeet/shared';
 import { Badge, Button, Card, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { PageHeader } from '../PortalLayout';
@@ -10,22 +9,20 @@ import { QueryState } from '../common';
 
 export function ProfilePage() {
   const { t } = useTranslation();
-  const { api, reloadMe } = useApi();
   const me = useAuth((s) => s.me)!;
   const notifier = useNotifier();
   const errorMessage = useErrorMessage();
   const run = useRunAction();
   const { dateTime } = useFormat();
-  const queryClient = useQueryClient();
   const setDisplayName = usePreferences((s) => s.setDisplayName);
   const [name, setName] = useState(me.user.displayName);
-  const devices = useQuery({ queryKey: ['devices'], queryFn: api.devices });
-  const save = useMutation({
-    mutationFn: () => api.updateMe({ displayName: name.trim() }),
-    onSuccess: async () => {
+  // Where this account is signed in (its own query key: ['devices'] is the camera and microphone list).
+  const devices = useSignedInDevices();
+  const revoke = useRevokeDevice();
+  const save = useUpdateMe({
+    onSuccess: () => {
       setDisplayName(name.trim());
       notifier.success(t('portal.saved'));
-      await reloadMe();
     },
   });
 
@@ -38,7 +35,7 @@ export function ProfilePage() {
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
-              if (name.trim()) save.mutate();
+              if (name.trim()) save.mutate({ displayName: name.trim() });
             }}
           >
             <TextField label={t('profile.name')} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
@@ -81,9 +78,8 @@ export function ProfilePage() {
                       size="sm"
                       onClick={() =>
                         void run(async () => {
-                          await api.revokeDevice(d.id);
+                          await revoke.mutateAsync(d.id);
                           notifier.success(t('profile.deviceSignedOut'));
-                          await queryClient.invalidateQueries({ queryKey: ['devices'] });
                         })
                       }
                     >

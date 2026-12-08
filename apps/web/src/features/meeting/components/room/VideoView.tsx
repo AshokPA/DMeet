@@ -29,12 +29,6 @@ export function VideoView({ stream, muted, mirror, fit = 'cover', className }: V
   }, [speakerId, muted]);
 
   return (
-    <video
-      ref={ref}
-      autoPlay
-      playsInline
-      muted={muted}
-      className={cn('size-full', fit === 'cover' ? 'object-cover' : 'object-contain', mirror && '-scale-x-100', className)}
-    />
+    <video ref={ref} autoPlay playsInline muted={muted} className={cn('size-full', fit === 'cover' ? 'object-cover' : 'object-contain', mirror && '-scale-x-100', className)} />
   );
 }

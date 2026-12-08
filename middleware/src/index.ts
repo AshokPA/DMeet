@@ -7,6 +7,7 @@ import { ROOM_PLUGIN } from './media/wire.js';
 import { MeetingRegistry } from './meetings/registry.js';
 import { ClientConnection, serverState } from './signaling/client-connection.js';
 import { closeValkey, record } from './valkey.js';
+import { live, startMetricsServer } from './metrics.js';
 
 /** Must match PROTOCOL in @dmeet/core/protocol. */
 const PROTOCOL = 'dmeet.v1';
@@ -71,8 +72,11 @@ wss.on('connection', (socket, req) => {
     socket.close(1002, `use subprotocol ${PROTOCOL}`);
     return;
   }
+  // Only a proxy on this machine (Caddy) may say who the client is; anyone else gets their socket address.
+  const peer = req.socket.remoteAddress;
+  const fromLocalProxy = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
   const forwarded = req.headers['x-forwarded-for'];
-  const ip = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim() || req.socket.remoteAddress;
+  const ip = (fromLocalProxy ? (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim() : undefined) || peer;
   const client = new ClientConnection(socket, registry, logger, ip, req.headers['user-agent']);
   clients.add(client);
   socket.on('close', () => clients.delete(client));
@@ -81,6 +85,12 @@ wss.on('connection', (socket, req) => {
 const pingTimer = setInterval(() => {
   for (const client of clients) client.ping();
 }, PING_INTERVAL_MS);
+
+live.connections = () => clients.size;
+live.meetings = () => registry.size;
+live.participants = () => registry.all.reduce((n, m) => n + m.participantCount, 0);
+live.mediaServerUp = () => mediaServer.isConnected && control !== null;
+const stopMetrics = startMetricsServer(config.metricsPort, logger);
 
 server.listen(config.port, () => {
   logger.info(`DMeet server listening on ws://localhost:${config.port} (protocol ${PROTOCOL})`);
@@ -96,6 +106,7 @@ async function stop(): Promise<void> {
   serverState.stopping = true;
   logger.info('shutting down');
   clearInterval(pingTimer);
+  stopMetrics();
   record({ type: 'realtime.node_stopping', sessionId: null, source: 'infra', severity: 'warning' });
   for (const meeting of registry.all) meeting.recordEnd('server_restart');
   for (const client of clients) client.close(1001, 'server shutting down');

@@ -70,7 +70,8 @@ const checks = {
         if (!existsSync(p)) continue;
         const s = read(p);
         if (s.includes('"references"') && !s.includes('"compilerOptions"')) continue; // a solution file
-        if (!s.includes('"extends"') && !/noUncheckedIndexedAccess"\s*:\s*true/.test(s)) console.log(`${p.replace(/\\/g, '/')}: neither extends the base nor sets noUncheckedIndexedAccess`);
+        if (!s.includes('"extends"') && !/noUncheckedIndexedAccess"\s*:\s*true/.test(s))
+          console.log(`${p.replace(/\\/g, '/')}: neither extends the base nor sets noUncheckedIndexedAccess`);
       }
     }
   },

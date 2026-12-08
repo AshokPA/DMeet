@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { MeetingDto, MeetingSettingsPatch } from '@dmeet/contracts';
-import { useApi, useErrorMessage, useNotifier } from '@dmeet/shared';
+import { useCreateMeeting, useErrorMessage, useNotifier, useUpdateMeeting } from '@dmeet/shared';
 import { Button, Dialog, Select, TextArea, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { MeetingOptionsForm } from './MeetingOptionsForm';
@@ -42,10 +41,8 @@ export function MeetingDialog({ open, onClose, meeting, onSaved }: MeetingDialog
 
 function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'open'>) {
   const { t } = useTranslation();
-  const { api } = useApi();
   const notifier = useNotifier();
   const errorMessage = useErrorMessage();
-  const queryClient = useQueryClient();
   const base = useOrgDefaults();
   const start = meeting?.startAt ? new Date(meeting.startAt) : nextSlot();
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -62,33 +59,34 @@ function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'op
   const [errors, setErrors] = useState<Record<string, string>>({});
   const scheduled = !meeting || meeting.type === 'scheduled';
 
-  const save = useMutation({
-    mutationFn: async () => {
-      const startAt = scheduled ? new Date(`${date}T${time}`).toISOString() : undefined;
-      const common = {
-        title: title.trim(),
-        description: description.trim() || undefined,
-        durationMin: Number(duration),
-        timezone,
-        passcode: passcode.trim() || null,
-        settings,
-        cohosts: cohosts
-          .split(/[,\s;]+/)
-          .map((e) => e.trim().toLowerCase())
-          .filter(Boolean),
-      };
-      return meeting
-        ? api.updateMeeting(meeting.id, { ...common, description: common.description ?? null, startAt: startAt ?? meeting.startAt })
-        : api.createMeeting({ ...common, type: 'scheduled', startAt });
-    },
-    onSuccess: (saved) => {
-      notifier.success(meeting ? t('portal.saved') : t('meetings.created'));
-      void queryClient.invalidateQueries({ queryKey: ['meetings'] });
-      queryClient.setQueryData(['meeting', saved.id], saved);
-      onSaved?.(saved);
-      onClose?.();
-    },
-  });
+  // One key for every try of this create: a retry after a lost answer can't make a second meeting.
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const done = (saved: MeetingDto) => {
+    notifier.success(meeting ? t('portal.saved') : t('meetings.created'));
+    onSaved?.(saved);
+    onClose?.();
+  };
+  const create = useCreateMeeting({ onSuccess: done });
+  const update = useUpdateMeeting(meeting?.id ?? '', { onSuccess: done });
+  const save = meeting ? update : create;
+
+  const send = () => {
+    const startAt = scheduled ? new Date(`${date}T${time}`).toISOString() : undefined;
+    const common = {
+      title: title.trim(),
+      description: description.trim() || undefined,
+      durationMin: Number(duration),
+      timezone,
+      passcode: passcode.trim() || null,
+      settings,
+      cohosts: cohosts
+        .split(/[,\s;]+/)
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean),
+    };
+    if (meeting) update.mutate({ ...common, description: common.description ?? null, startAt: startAt ?? meeting.startAt, updatedAt: meeting.updatedAt });
+    else create.mutate({ body: { ...common, type: 'scheduled', startAt }, idempotencyKey });
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -97,17 +95,31 @@ function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'op
     if (passcode.trim() && !PASSCODE.test(passcode.trim())) next.passcode = t('schedule.passcodeInvalid');
     if (scheduled && !meeting && new Date(`${date}T${time}`).getTime() < Date.now() - 60_000) next.time = t('schedule.inPast');
     setErrors(next);
-    if (!Object.keys(next).length) save.mutate();
+    if (!Object.keys(next).length) send();
   };
 
   return (
     <form onSubmit={submit} className="space-y-4" noValidate data-testid="meeting-form">
-      <TextField label={t('schedule.title')} placeholder={t('schedule.titlePlaceholder')} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} error={errors.title} autoFocus data-testid="meeting-title" />
+      <TextField
+        label={t('schedule.title')}
+        placeholder={t('schedule.titlePlaceholder')}
+        value={title}
+        maxLength={120}
+        onChange={(e) => setTitle(e.target.value)}
+        error={errors.title}
+        autoFocus
+        data-testid="meeting-title"
+      />
       {scheduled && (
         <div className="grid gap-4 sm:grid-cols-3">
           <TextField label={t('schedule.date')} type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="meeting-date" />
           <TextField label={t('schedule.time')} type="time" value={time} onChange={(e) => setTime(e.target.value)} error={errors.time} data-testid="meeting-time" />
-          <Select label={t('schedule.duration')} value={duration} onValueChange={setDuration} options={DURATIONS.map((m) => ({ value: String(m), label: t('meetings.minutes', { count: m }) }))} />
+          <Select
+            label={t('schedule.duration')}
+            value={duration}
+            onValueChange={setDuration}
+            options={DURATIONS.map((m) => ({ value: String(m), label: t('meetings.minutes', { count: m }) }))}
+          />
         </div>
       )}
       {scheduled && (
@@ -115,9 +127,31 @@ function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'op
           {t('schedule.timezone', { tz: timezone })}
         </Typography>
       )}
-      <TextArea label={t('schedule.description')} placeholder={t('schedule.descriptionPlaceholder')} value={description} maxLength={2000} onChange={(e) => setDescription(e.target.value)} />
-      <TextField label={t('schedule.passcode')} hint={t('schedule.passcodeHint')} value={passcode} maxLength={10} onChange={(e) => setPasscode(e.target.value)} error={errors.passcode} dir="ltr" data-testid="meeting-passcode" />
-      <TextField label={t('schedule.cohosts')} hint={t('schedule.cohostsHint')} value={cohosts} onChange={(e) => setCohosts(e.target.value)} dir="ltr" data-testid="meeting-cohosts" />
+      <TextArea
+        label={t('schedule.description')}
+        placeholder={t('schedule.descriptionPlaceholder')}
+        value={description}
+        maxLength={2000}
+        onChange={(e) => setDescription(e.target.value)}
+      />
+      <TextField
+        label={t('schedule.passcode')}
+        hint={t('schedule.passcodeHint')}
+        value={passcode}
+        maxLength={10}
+        onChange={(e) => setPasscode(e.target.value)}
+        error={errors.passcode}
+        dir="ltr"
+        data-testid="meeting-passcode"
+      />
+      <TextField
+        label={t('schedule.cohosts')}
+        hint={t('schedule.cohostsHint')}
+        value={cohosts}
+        onChange={(e) => setCohosts(e.target.value)}
+        dir="ltr"
+        data-testid="meeting-cohosts"
+      />
       <Button variant="ghost" size="sm" endIcon={showOptions ? ChevronUp : ChevronDown} onClick={() => setShowOptions(!showOptions)} data-testid="toggle-options">
         {showOptions ? t('schedule.hideOptions') : t('schedule.showOptions')}
       </Button>

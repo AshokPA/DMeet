@@ -6,15 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b7a66" />
     <title>DMeet</title>
-    <script>
-      // Apply the saved theme before first paint (avoids a light/dark flash).
-      try {
-        var p = JSON.parse(localStorage.getItem('dmeet.preferences') || '{}').state || {};
-        var dark = p.theme === 'dark' || (p.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.classList.toggle('dark', dark);
-        if (p.language === 'ar') { document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; }
-      } catch (e) {}
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

@@ -4,26 +4,14 @@
  * jsonb for settings. Phases 0–3 tables; messaging, calls and calendar tables come with their phases.
  */
 import { sql } from 'drizzle-orm';
-import {
-  bigint,
-  boolean,
-  customType,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  primaryKey,
-  real,
-  smallint,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-} from 'drizzle-orm/pg-core';
+import { bigint, boolean, customType, index, integer, jsonb, pgTable, primaryKey, real, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const citext = customType<{ data: string }>({ dataType: () => 'citext' });
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
-const id = () => uuid('id').primaryKey().default(sql`uuidv7()`);
+const id = () =>
+  uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`);
 const created = () => ts('created_at').notNull().defaultNow();
 const updated = () => ts('updated_at').notNull().defaultNow();
 
@@ -54,7 +42,9 @@ export const authAccounts = pgTable(
   'auth_accounts',
   {
     id: id(),
-    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     provider: text('provider').notNull(),
     providerAccountId: text('provider_account_id').notNull(),
     passwordHash: text('password_hash'),
@@ -68,7 +58,9 @@ export const authSessions = pgTable(
   'auth_sessions',
   {
     id: id(),
-    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     activeOrgId: uuid('active_org_id'),
     refreshTokenHash: text('refresh_token_hash').notNull().unique(),
     previousTokenHash: text('previous_token_hash'),
@@ -81,7 +73,7 @@ export const authSessions = pgTable(
     revokedAt: ts('revoked_at'),
     revokeReason: text('revoke_reason'),
   },
-  (t) => [index('auth_sessions_user_idx').on(t.userId), index('auth_sessions_prev_idx').on(t.previousTokenHash)],
+  (t) => [index('auth_sessions_user_idx').on(t.userId), index('auth_sessions_prev_idx').on(t.previousTokenHash), index('auth_sessions_expires_idx').on(t.expiresAt)],
 );
 
 export interface OrgSettings {
@@ -108,8 +100,12 @@ export const orgMembers = pgTable(
   'org_members',
   {
     id: id(),
-    orgId: uuid('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     /** owner | admin | member | guest */
     role: text('role').notNull(),
     /** active | deactivated */
@@ -131,7 +127,9 @@ export const orgInvitations = pgTable(
   'org_invitations',
   {
     id: id(),
-    orgId: uuid('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
     email: citext('email').notNull(),
     role: text('role').notNull(),
     invitedByMemberId: uuid('invited_by_member_id'),
@@ -144,7 +142,9 @@ export const orgInvitations = pgTable(
     createdAt: created(),
   },
   (t) => [
-    uniqueIndex('org_invitations_pending_uq').on(t.orgId, t.email).where(sql`status = 'pending'`),
+    uniqueIndex('org_invitations_pending_uq')
+      .on(t.orgId, t.email)
+      .where(sql`status = 'pending'`),
     index('org_invitations_email_idx').on(t.email),
   ],
 );
@@ -174,13 +174,17 @@ export const meetings = pgTable(
   'meetings',
   {
     id: id(),
-    orgId: uuid('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
     code: text('code').notNull().unique(),
     /** instant | scheduled (recurring, personal_room later) */
     type: text('type').notNull(),
     title: text('title').notNull(),
     description: text('description'),
-    ownerUserId: uuid('owner_user_id').notNull().references(() => users.id),
+    ownerUserId: uuid('owner_user_id')
+      .notNull()
+      .references(() => users.id),
     createdByUserId: uuid('created_by_user_id').notNull(),
     startAt: ts('start_at'),
     durationMin: integer('duration_min').notNull().default(30),
@@ -202,8 +206,12 @@ export const meetings = pgTable(
 export const meetingHosts = pgTable(
   'meeting_hosts',
   {
-    meetingId: uuid('meeting_id').notNull().references(() => meetings.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     role: text('role').notNull().default('cohost'),
     createdAt: created(),
   },
@@ -247,7 +255,9 @@ export const sessionParticipants = pgTable(
   'session_participants',
   {
     id: uuid('id').primaryKey(),
-    rtcSessionId: uuid('rtc_session_id').notNull().references(() => rtcSessions.id, { onDelete: 'cascade' }),
+    rtcSessionId: uuid('rtc_session_id')
+      .notNull()
+      .references(() => rtcSessions.id, { onDelete: 'cascade' }),
     orgId: uuid('org_id'),
     /** member | guest | anonymous */
     kind: text('kind').notNull(),
@@ -277,7 +287,9 @@ export const participantConnections = pgTable(
   {
     id: uuid('id').primaryKey(),
     participantId: uuid('participant_id').notNull(),
-    rtcSessionId: uuid('rtc_session_id').notNull().references(() => rtcSessions.id, { onDelete: 'cascade' }),
+    rtcSessionId: uuid('rtc_session_id')
+      .notNull()
+      .references(() => rtcSessions.id, { onDelete: 'cascade' }),
     realtimeNode: text('realtime_node'),
     openedAt: ts('opened_at').notNull(),
     closedAt: ts('closed_at'),
@@ -343,14 +355,21 @@ export const qualitySamples = pgTable(
     qualityLimitation: text('quality_limitation'),
     availableOutKbps: real('available_out_kbps'),
   },
-  (t) => [index('quality_samples_session_time_idx').on(t.rtcSessionId, t.windowStart), index('quality_samples_participant_idx').on(t.participantId, t.windowStart)],
+  (t) => [
+    index('quality_samples_session_time_idx').on(t.rtcSessionId, t.windowStart),
+    index('quality_samples_participant_idx').on(t.participantId, t.windowStart),
+    // Retention deletes by time (services/worker/src/retention.ts).
+    index('quality_samples_time_idx').on(t.windowStart),
+  ],
 );
 
 export const sessionIncidents = pgTable(
   'session_incidents',
   {
     id: id(),
-    rtcSessionId: uuid('rtc_session_id').notNull().references(() => rtcSessions.id, { onDelete: 'cascade' }),
+    rtcSessionId: uuid('rtc_session_id')
+      .notNull()
+      .references(() => rtcSessions.id, { onDelete: 'cascade' }),
     orgId: uuid('org_id'),
     type: text('type').notNull(),
     severity: text('severity').notNull(),
@@ -358,7 +377,10 @@ export const sessionIncidents = pgTable(
     confidence: text('confidence').notNull(),
     startedAt: ts('started_at').notNull(),
     endedAt: ts('ended_at'),
-    affectedParticipantIds: uuid('affected_participant_ids').array().notNull().default(sql`'{}'::uuid[]`),
+    affectedParticipantIds: uuid('affected_participant_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     relatedParticipantId: uuid('related_participant_id'),
     triggerEventId: uuid('trigger_event_id'),
     summary: text('summary').notNull(),
