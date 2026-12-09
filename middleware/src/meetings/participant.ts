@@ -74,6 +74,8 @@ export class Participant {
   simulcast = false;
   /** Camera quality this participant asked to receive from others (simulcast), by their participant id. */
   videoQuality = new Map<string, VideoQuality>();
+  /** Camera quality for everyone not in videoQuality (set-video-quality '*'); null = the media server's default (the top layer). */
+  defaultQuality: VideoQuality | null = null;
 
   /** The socket currently carrying this participant (connection_id in Insights). */
   connectionId: string | null = null;

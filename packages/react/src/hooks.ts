@@ -42,6 +42,18 @@ export function useActiveSpeaker(): ParticipantView | null {
   return useMeetingStore((s) => (s.activeSpeakerId ? (s.participants[s.activeSpeakerId] ?? null) : null));
 }
 
+const NOBODY: readonly string[] = [];
+
+/** The spotlighted people who are in the meeting right now, oldest first (someone reconnecting is left out). */
+export function selectSpotlight(s: MeetingStoreState): ParticipantView[] {
+  return (s.info?.spotlight ?? NOBODY).map((id) => s.participants[id]).filter((p): p is ParticipantView => p !== undefined);
+}
+
+/** Who a host or co-host spotlighted for everyone (see meeting.spotlight). Empty when nobody is. */
+export function useSpotlight(): ParticipantView[] {
+  return useMeetingStoreShallow(selectSpotlight);
+}
+
 export const useChatMessages = () => useMeetingStore((s) => s.messages);
 
 /** Hosts and co-hosts: people waiting to be admitted. */

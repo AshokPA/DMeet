@@ -7,6 +7,7 @@ import type { MediaConnection, MediaHandle } from '../src/media/client.js';
 import { Meeting } from '../src/meetings/meeting.js';
 import type { Identity } from '../src/meetings/participant.js';
 import type { ClientConnection } from '../src/signaling/client-connection.js';
+import { handleRequest } from '../src/signaling/handlers.js';
 
 /** A media server that says yes to everything: enough to test the meeting's own rules. */
 let nextFeed = 1;
@@ -137,5 +138,93 @@ describe('Meeting', () => {
     m.sendChat(a.client.participant!, 'psst', b.self.id);
     assert.ok(b.client.sent.some((s) => s.event === 'chat'));
     assert.ok(!c.client.sent.some((s) => s.event === 'chat'));
+  });
+});
+
+describe('spotlight', () => {
+  const spotlightOf = (client: { sent: Sent[] }) => client.sent.filter((s) => s.event === 'meeting-updated').map((s) => (s.data as { spotlight: string[] }).spotlight);
+  const member = (userId: string): Identity => ({ kind: 'member', userId, orgId: null, joinMethod: 'ticket', bypassLobby: true, ticketRole: null });
+
+  it('is for hosts and co-hosts only, checked on the server', async () => {
+    const m = newMeeting();
+    const a = await join(m, 'Ana');
+    const b = await join(m, 'Ben');
+    await rejectsWith(handleRequest(b.client, 'set-spotlight', { participantId: a.self.id, on: true }), 'forbidden');
+    await rejectsWith(handleRequest(b.client, 'clear-spotlight', {}), 'forbidden');
+    await handleRequest(a.client, 'set-spotlight', { participantId: b.self.id, on: true });
+    assert.deepEqual(m.info().spotlight, [b.self.id]);
+  });
+
+  it('refuses someone who is not in the meeting, including the waiting room', async () => {
+    const m = newMeeting();
+    const a = await join(m, 'Ana');
+    const ana = a.client.participant!;
+    await rejectsWith(() => m.setSpotlight(ana, 'nobody', true), 'not-found');
+    m.setWaitingRoom(true);
+    await m.join(fakeClient(), joinParams('Gus') as never);
+    const waiting = a.client.sent.filter((s) => s.event === 'waiting-room-updated').at(-1)?.data as { waiting: { id: string }[] };
+    await rejectsWith(() => m.setSpotlight(ana, waiting.waiting[0]!.id, true), 'not-found');
+    assert.deepEqual(m.info().spotlight, []);
+  });
+
+  it('holds one person: a new spotlight replaces the old one, and only changes are broadcast', async () => {
+    const m = newMeeting();
+    const a = await join(m, 'Ana');
+    const b = await join(m, 'Ben');
+    const c = await join(m, 'Cy');
+    const ana = a.client.participant!;
+    m.setSpotlight(ana, b.self.id, true);
+    m.setSpotlight(ana, b.self.id, true); // again: nothing new
+    m.setSpotlight(ana, c.self.id, true);
+    m.setSpotlight(ana, b.self.id, false); // not spotlighted any more: no-op
+    m.setSpotlight(ana, c.self.id, false);
+    m.clearSpotlight(ana); // already empty: no-op
+    assert.deepEqual(spotlightOf(b.client), [[b.self.id], [c.self.id], []]);
+  });
+
+  it('is in the join result, so late joiners see it', async () => {
+    const m = newMeeting();
+    const a = await join(m, 'Ana');
+    const b = await join(m, 'Ben');
+    m.setSpotlight(a.client.participant!, b.self.id, true);
+    const late = await m.join(fakeClient(), joinParams('Dee') as never);
+    assert.equal(late.status, 'joined');
+    assert.deepEqual((late as { meeting: { spotlight: string[] } }).meeting.spotlight, [b.self.id]);
+  });
+
+  it('clear removes everyone', async () => {
+    const m = newMeeting();
+    const a = await join(m, 'Ana');
+    const b = await join(m, 'Ben');
+    m.setSpotlight(a.client.participant!, b.self.id, true);
+    m.clearSpotlight(a.client.participant!);
+    assert.deepEqual(spotlightOf(a.client).at(-1), []);
+  });
+
+  it('goes when the person leaves or is removed, and everyone hears it', async () => {
+    const m = newMeeting();
+    const a = await join(m, 'Ana');
+    const b = await join(m, 'Ben');
+    const c = await join(m, 'Cy');
+    const ana = a.client.participant!;
+    m.setSpotlight(ana, b.self.id, true);
+    await m.leave(b.client.participant!);
+    assert.deepEqual(m.info().spotlight, []);
+    assert.deepEqual(spotlightOf(c.client).at(-1), []);
+    m.setSpotlight(ana, c.self.id, true);
+    await m.removeByHost(ana, c.self.id);
+    assert.deepEqual(m.info().spotlight, []);
+    assert.deepEqual(spotlightOf(a.client).at(-1), []);
+  });
+
+  it('a signed-in user who leaves and comes back later (same id) is not spotlighted again', async () => {
+    const m = newMeeting();
+    const a = await join(m, 'Ana');
+    const b = await join(m, 'Ben', member('user-ben'));
+    m.setSpotlight(a.client.participant!, b.self.id, true);
+    await m.leave(b.client.participant!);
+    const back = await join(m, 'Ben', member('user-ben'));
+    assert.equal(back.self.id, b.self.id, 'same participant id');
+    assert.deepEqual(m.info().spotlight, []);
   });
 });

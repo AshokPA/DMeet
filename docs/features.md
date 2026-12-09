@@ -38,6 +38,10 @@ As of 2026-12-08. Everything below is built and working in the code today. Items
 - [x] Camera and mic are released before joining, for cameras that can't be opened twice
 - [x] Video gallery that resizes to the number of people
 - [x] Presentation layout while someone shares their screen, with a filmstrip of cameras
+- [x] Gallery, speaker and auto layouts, switchable from the Layout menu and remembered on each device (gallery by default; auto turns into speaker view when tiles get small); speaker view holds the speaker so it doesn't flicker, and never shows you
+- [x] Pin someone's video, or a shared screen, for yourself, from the tile menu or the People panel
+- [x] Spotlight someone for everyone (hosts and co-hosts, checked on the server); late joiners see it, it survives a short reconnect, and the person spotlighted is told
+- [x] The big tile gets the large camera layer and the filmstrip small ones (with simulcast), and cameras without a tile default to the small layer
 - [x] Your own video mirrored, like a mirror
 - [x] Avatar with initials when someone's camera is off
 - [x] Speaking ring around the person who is talking

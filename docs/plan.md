@@ -1,6 +1,6 @@
 # DMeet: goals, plan and decisions
 
-Last updated: 2026-12-05
+Last updated: 2026-12-09
 
 ## Vision
 
@@ -107,6 +107,7 @@ The backend and database design for all of this (accounts, companies, participan
 - **React web app (`apps/web`):** every feature of the reference app, plus:
   - home page, pre-join with camera preview, mic level and device choice;
   - presentation layout while screen sharing, an "alone" invite card, floating reactions;
+  - gallery, speaker and auto layouts (gallery by default, remembered per device), pin for yourself, and spotlight for everyone by hosts and co-hosts (2026-12-09, [design](designs/pin-spotlight-speaker-view.md));
   - People panel with search, host menus and waiting room; chat with private messages;
   - settings (devices, theme, language); light and dark themes; English and Arabic with full RTL; phone layout.
 - **Design system** in `apps/web/src/components/ui`: Typography, Button and IconButton, form controls, Popover and Menu, Dialog, Tooltip, Avatar and more.
@@ -144,6 +145,10 @@ The backend and database design for all of this (accounts, companies, participan
 - [ ] Redundant audio (RED), so voice survives bursts of packet loss. Needs StreamHub's room plugin to accept it from senders and offer it to viewers (stripping it for apps that can't take it), a rebuild in WSL and a StreamHub restart; then the SDK prefers it. Postponed on 2026-12-08.
 - [x] Recover from network changes (Wi-Fi to mobile data) in place: media kept, ICE restarted, others see "reconnecting".
 - [ ] Test on Firefox and Safari.
+- [x] Pin, spotlight for everyone, and gallery / speaker / auto layouts (2026-12-09).
+- [ ] Last-N subscriptions: receive video only for the tiles on screen (a wanted set per subscriber in `syncSubscriptions`, one renegotiation per change). Needed before 500-person meetings with video; today everyone subscribes to every camera.
+- [ ] Gallery pages for large meetings (today the gallery shows 49 cells and a "+N" cell that opens the People panel; the filmstrip 25 on desktop, 9 on phones).
+- [ ] Decide whether simulcast is on by default in the web app before 50-person meetings are promoted: without it, speaker view saves no bandwidth.
 
 **Phase 2: the company suite** (detailed, with delivery phases 0–7, in [backend/plan.md §14](backend/plan.md#14-delivery-plan))
 - [x] Accounts, organizations and a people directory (still to do: email verification and sending, password reset, Google and Microsoft sign-in, two-factor, file uploads).
@@ -216,3 +221,6 @@ The worker deletes old data every night at 03:17 (server time), in batches. Chan
 | 2026-12-08 | Voice before video: the SDK sends audio at high WebRTC priority (`priority` and `networkPriority`), video at low | On a weak connection the browser slows video first, so speech keeps flowing. The first of the network items; simulcast and redundant audio (RED) are next to consider. |
 | 2026-12-08 | Simulcast is an SDK option, `new DMeet({ simulcast: true })`, off by default (web app: `VITE_DMEET_SIMULCAST=true`). Cameras then send three sizes (rids h/m/l, 650/250/100 kbps); each tile asks for the size it's shown at (`useVideoQualityHint` in `@dmeet/shared`), and the SDK steps down on receive loss above 8%. The DMeet server sees simulcast in the sender's offer and ignores size requests for one-size senders | The app that integrates DMeet decides, not the server. Small tiles and weak networks get small streams, and one viewer's bad connection no longer lowers everyone's video. Off by default because the sender uploads more. Redundant audio (RED) needs a change in StreamHub's room plugin, which doesn't accept it yet. |
 | 2026-12-08 | Network changes recover in place. When a socket drops, the DMeet server keeps the person and their media for the 30-second grace period (`reconnecting: true` for others); the SDK keeps its connections, rejoins with `keepMedia`, and restarts ICE on both (`publish` with an ICE-restart offer, `restart-ice` for receiving). An offer sent while they were away goes out again. A broken media path with a live socket gets an ICE restart too | Moving from Wi-Fi to mobile data no longer looks like leaving and joining, and media continues without new connections. Insights still records the drop (`participant.left`, then `participant.resumed` with `mediaKept`). When media can't be kept (server restart, grace over, media session lost) the SDK rebuilds its connections as before. |
+| 2026-12-09 | Spotlight is meeting state on the DMeet server: `MeetingInfo.spotlight` (participant ids, oldest first), changed by `set-spotlight { participantId, on }` and `clear-spotlight` (hosts and co-hosts, `moderator: true`, counted in the broadcast rate limit) and sent as `meeting-updated`. One at a time (`MAX_SPOTLIGHT = 1`): a new one replaces the current one. Kept while the person reconnects (30 s), dropped and broadcast when they leave for good | The join result, the reconnect snapshot and late joiners get it with no new event. Per-id on/off merges two hosts acting at once. Dropping on a final leave stops a signed-in user who comes back with the same id from being spotlighted again. The list shape lets the cap go up later. |
+| 2026-12-09 | Pin and the layout choice stay in the app (`useRoomUi` pins, `usePreferences.layout`, default `gallery`). One pure function, `stageLayout()` in `@dmeet/shared`, decides the big tile: your pin, then a shared screen (the spotlighted person's if they share), then the spotlight (never yourself on your own screen), then speaker view. Speaker view holds the speaker (`nextStageSpeaker()`: 500 ms of speech to switch, at least 2 s on screen, never you) | Zoom and Meet keep pins and layout per person; a local pin beats the host's spotlight on your screen only. One tested function keeps web, desktop and React Native the same. The owner chose gallery as the default (2026-12-09). |
+| 2026-12-09 | `set-video-quality` accepts `participantId: '*'`, a default layer for everyone without a wish, applied in one StreamHub `configure`; the web app sets `'*' low` on join, and each tile still asks for its own size | StreamHub starts every new simulcast subscription at the top layer, so cameras without a tile arrived large, and one request per camera would hit the rate limit at 500 people. With a default set, a network cap change sends one request instead of one per person. |

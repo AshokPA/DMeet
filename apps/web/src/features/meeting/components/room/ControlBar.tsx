@@ -1,11 +1,12 @@
 import { Ellipsis, Hand, MessageSquareText, Mic, MicOff, ScreenShare, ScreenShareOff, Settings, Users, Video, VideoOff } from 'lucide-react';
 import { useLocalMedia, useLocalParticipant, useMeeting, useMeetingStore } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
-import { Button, IconButton, Menu, MenuItem, Popover, Tooltip } from '@/components/ui';
+import { Button, IconButton, Menu, MenuItem, MenuSeparator, Popover, Tooltip, Typography } from '@/components/ui';
 import { useIsDesktop } from '@/hooks/use-media-query';
 import { useRunAction } from '@dmeet/shared';
 import { useRoomUi } from '@dmeet/shared';
 import { ControlButton } from './ControlButton';
+import { LayoutButton, LayoutChoices } from './LayoutMenu';
 import { LeaveButton } from './LeaveButton';
 import { MeetingInfo } from './MeetingInfo';
 import { ReactionPicker } from './ReactionPicker';
@@ -77,6 +78,7 @@ export function ControlBar() {
                 tooltip={false}
                 state={open ? 'active' : 'on'}
                 badge={waitingCount > 0 || unreadChat > 0}
+                data-testid="control-more"
                 onClick={toggle}
               />
             )}
@@ -115,6 +117,13 @@ export function ControlBar() {
                     setSettingsOpen(true);
                   }}
                 />
+                <MenuSeparator />
+                <div role="group" aria-label={t('controls.layout')}>
+                  <Typography variant="overline" aria-hidden className="block px-3 pb-1 pt-1.5">
+                    {t('controls.layout')}
+                  </Typography>
+                  <LayoutChoices close={close} />
+                </div>
               </Menu>
             )}
           </Popover>
@@ -148,6 +157,7 @@ export function ControlBar() {
             data-testid="control-chat"
             onClick={() => togglePanel('chat')}
           />
+          <LayoutButton />
           <IconButton icon={Settings} label={t('controls.settings')} size="lg" onClick={() => setSettingsOpen(true)} />
         </div>
       )}

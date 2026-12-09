@@ -25,6 +25,7 @@ import { ROOM_PLUGIN } from '../media/wire.js';
 import type { ClientConnection } from '../signaling/client-connection.js';
 import { record, type EventInput } from '../valkey.js';
 import { ANONYMOUS, Participant, type Identity } from './participant.js';
+import { SpotlightList } from './spotlight.js';
 
 const MAX_CHAT_HISTORY = 500;
 const SLOW_LINK_EVERY_MS = 10_000;
@@ -82,6 +83,8 @@ export class Meeting {
   private readonly feeds = new Map<number, Participant>();
   private readonly chat: ChatMessage[] = [];
   private readonly speaking = new Set<string>();
+  /** Spotlighted for everyone by a host. Kept while someone is reconnecting (same id), dropped when they leave for good. */
+  private readonly spotlight = new SpotlightList();
   private readonly log: Logger;
 
   constructor(
@@ -107,6 +110,7 @@ export class Meeting {
       locked: this.locked,
       waitingRoomEnabled: this.waitingRoomEnabled,
       startedAt: this.startedAt,
+      spotlight: this.spotlight.list(),
       ...(this.policy ? { features: { chat: this.policy.settings.chat, reactions: this.policy.settings.reactions, screenShare: this.policy.settings.screenShare } } : {}),
     };
   }
@@ -494,11 +498,14 @@ export class Meeting {
       const timer = setTimeout(() => {
         this.resumable.delete(p.resumeToken);
         if (close) this.emit('participant.seat_released', { participantId: p.id });
+        this.dropSpotlight(p.id);
         this.ensureHost();
         this.checkEmpty();
       }, config.resumeGraceMs);
       this.resumable.set(p.resumeToken, { participant: p, timer });
     } else {
+      // Gone for good. A signed-in user who comes back later gets the same id: they must not be spotlighted again.
+      this.dropSpotlight(p.id);
       this.ensureHost();
     }
     this.checkEmpty();
@@ -718,6 +725,11 @@ export class Meeting {
       const key = this.cameraKey(targetId);
       if (key && p.sub.mids.has(key) && before.get(key) !== p.sub.mids.get(key)) void this.applyVideoQuality(p, targetId, quality);
     }
+    // The rest start at their default ('*'): the media server would otherwise send its top layer.
+    if (p.defaultQuality) {
+      const fresh = this.camerasWithoutWish(p, (key) => before.get(key) !== p.sub.mids.get(key));
+      void this.configureLayers(p, fresh, p.defaultQuality);
+    }
   }
 
   // ================================================================ simulcast
@@ -725,8 +737,15 @@ export class Meeting {
   /**
    * Which camera layer p receives from one participant. The media server sends that layer, or a smaller
    * one while it stalls. Kept even while the target sends one size, in case they turn simulcast on later.
+   * `targetId '*'`: the default for everyone p hasn't asked about, sent to the media server in one request.
    */
   async setVideoQuality(p: Participant, targetId: string, quality: VideoQuality): Promise<void> {
+    if (targetId === '*') {
+      if (p.defaultQuality === quality) return;
+      p.defaultQuality = quality;
+      await this.configureLayers(p, this.camerasWithoutWish(p), quality);
+      return;
+    }
     if (targetId === p.id) return;
     this.target(targetId);
     if (p.videoQuality.get(targetId) === quality) return;
@@ -738,12 +757,29 @@ export class Meeting {
     if (!this.participants.get(targetId)?.simulcast) return; // one size: nothing to pick
     const key = this.cameraKey(targetId);
     const mid = key ? p.sub.mids.get(key) : undefined;
+    if (mid) await this.configureLayers(p, [mid], quality); // otherwise applied when the subscription appears (applySubscribedStreams)
+  }
+
+  /** Subscriber mids of the simulcast cameras p receives and has no wish for (optionally only some of them). */
+  private camerasWithoutWish(p: Participant, only?: (key: string) => boolean): string[] {
+    const mids: string[] = [];
+    for (const other of this.participants.values()) {
+      if (other === p || !other.simulcast || p.videoQuality.has(other.id)) continue;
+      const key = this.cameraKey(other.id);
+      const mid = key ? p.sub.mids.get(key) : undefined;
+      if (key && mid && (!only || only(key))) mids.push(mid);
+    }
+    return mids;
+  }
+
+  /** One subscriber configure that sets the layer of several streams. */
+  private async configureLayers(p: Participant, mids: string[], quality: VideoQuality): Promise<void> {
     const subscriber = p.media?.subscriber;
-    if (!mid || !subscriber) return; // applied when the subscription appears (applySubscribedStreams)
+    if (!mids.length || !subscriber) return;
     try {
-      await subscriber.message({ request: 'configure', streams: [{ mid, substream: SUBSTREAM[quality] }] });
+      await subscriber.message({ request: 'configure', streams: mids.map((mid) => ({ mid, substream: SUBSTREAM[quality] })) });
     } catch (err) {
-      this.log.debug({ participant: p.id, target: targetId, err: (err as Error).message }, 'video quality not applied');
+      this.log.debug({ participant: p.id, streams: mids.length, err: (err as Error).message }, 'video quality not applied');
     }
   }
 
@@ -903,6 +939,31 @@ export class Meeting {
   setLocked(locked: boolean): void {
     if (locked !== this.locked) this.emit(locked ? 'meeting.locked' : 'meeting.unlocked');
     this.locked = locked;
+    this.broadcast('meeting-updated', this.info());
+  }
+
+  /** Spotlight someone for everyone, or remove theirs. Repeating a request changes nothing. */
+  setSpotlight(by: Participant, targetId: string, on: boolean): void {
+    if (on) {
+      this.target(targetId); // only people in the meeting (not the waiting room)
+      if (!this.spotlight.add(targetId)) return;
+    } else if (!this.spotlight.remove(targetId)) {
+      return;
+    }
+    this.spotlightChanged(by, on ? 'on' : 'off', targetId);
+  }
+
+  clearSpotlight(by: Participant): void {
+    if (this.spotlight.clear()) this.spotlightChanged(by, 'clear');
+  }
+
+  /** Someone left for good: their spotlight goes, and everyone hears about it. */
+  private dropSpotlight(participantId: string): void {
+    if (this.spotlight.remove(participantId)) this.spotlightChanged(null, 'off', participantId);
+  }
+
+  private spotlightChanged(by: Participant | null, action: 'on' | 'off' | 'clear', targetId?: string): void {
+    this.emit('meeting.spotlight_changed', { participantId: by?.id, targetParticipantId: targetId, data: { participantIds: this.spotlight.list(), action } });
     this.broadcast('meeting-updated', this.info());
   }
 

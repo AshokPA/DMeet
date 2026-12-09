@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { Check, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Typography } from './Typography';
 
@@ -17,14 +17,20 @@ export interface MenuItemProps {
   label: string;
   description?: string;
   tone?: 'default' | 'danger';
+  /** One choice of several (a radio item): shows a check when chosen. */
+  checked?: boolean;
   onSelect: () => void;
+  'data-testid'?: string;
 }
 
-export function MenuItem({ icon: Icon, label, description, tone = 'default', onSelect }: MenuItemProps) {
+export function MenuItem({ icon: Icon, label, description, tone = 'default', checked, onSelect, 'data-testid': testId }: MenuItemProps) {
+  const radio = checked !== undefined;
   return (
     <button
       type="button"
-      role="menuitem"
+      role={radio ? 'menuitemradio' : 'menuitem'}
+      aria-checked={radio ? checked : undefined}
+      data-testid={testId}
       onClick={onSelect}
       className={cn(
         'flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-start transition-colors',
@@ -32,7 +38,7 @@ export function MenuItem({ icon: Icon, label, description, tone = 'default', onS
       )}
     >
       {Icon && <Icon aria-hidden className="mt-0.5 size-[18px] shrink-0" />}
-      <span className="min-w-0 space-y-0.5">
+      <span className="min-w-0 flex-1 space-y-0.5">
         <Typography variant="label" tone="inherit" className="block leading-snug">
           {label}
         </Typography>
@@ -42,6 +48,7 @@ export function MenuItem({ icon: Icon, label, description, tone = 'default', onS
           </Typography>
         )}
       </span>
+      {radio && <Check aria-hidden className={cn('mt-0.5 size-[18px] shrink-0 text-primary', !checked && 'invisible')} />}
     </button>
   );
 }

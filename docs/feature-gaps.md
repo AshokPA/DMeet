@@ -14,9 +14,6 @@ Priorities:
 
 ### In the call
 
-- [ ] Pin someone's video for yourself (Zoom, general)
-- [ ] Spotlight someone for everyone, set by a host (Zoom, general)
-- [ ] Speaker view as well as gallery view, switchable (Zoom, general)
 - [ ] Hide people without video from the gallery (Zoom, general)
 - [ ] Gallery pages for large meetings, receiving only the visible tiles' video (Daily: pagination with track subscriptions)
 - [ ] Rename yourself during the call, and let hosts rename people (Zoom, general; Daily `setUserName`)

@@ -152,3 +152,47 @@ describe('network change (socket drops, then comes back)', () => {
     );
   });
 });
+
+describe('spotlight across a dropped connection', () => {
+  async function spotlightBen() {
+    const s = await setup();
+    const ben = [...s.internals.participants.values()].find((p) => p.displayName === 'Ben')!;
+    s.m.setSpotlight(s.a, ben.id, true);
+    return { ...s, ben, anaClient: s.a.client as unknown as { sent: Sent[] } };
+  }
+  const lastSpotlight = (client: { sent: Sent[] }) => (client.sent.filter((e) => e.event === 'meeting-updated').at(-1)?.data as { spotlight: string[] } | undefined)?.spotlight;
+
+  it('a resume in place gets the current spotlight', async () => {
+    const { m, a, anaToken, ben } = await spotlightBen();
+    m.onClientClosed(a, 1006);
+    const result = (await m.join(fakeClient(), params('Ana', { resumeToken: anaToken, keepMedia: true }))) as { meeting: { spotlight: string[] } };
+    assert.deepEqual(result.meeting.spotlight, [ben.id]);
+  });
+
+  it('stays while the spotlighted person is reconnecting, and goes when they do not come back', async () => {
+    const { m, ben, anaClient } = await spotlightBen();
+    m.onClientClosed(ben, 1006);
+    assert.deepEqual(m.info().spotlight, [ben.id], 'kept while reconnecting');
+    await new Promise((r) => setTimeout(r, 150));
+    assert.deepEqual(m.info().spotlight, []);
+    assert.deepEqual(lastSpotlight(anaClient), []);
+  });
+
+  it('stays while their seat is kept, back when they rejoin, and goes when the seat expires', async () => {
+    const { m, ben, anaClient } = await spotlightBen();
+    const token = ben.resumeToken;
+    ben.media = null; // no media to keep: they get a seat to come back to instead
+    m.onClientClosed(ben, 1006);
+    assert.deepEqual(m.info().spotlight, [ben.id], 'kept in the seat');
+    const back = (await m.join(fakeClient(), params('Ben', { resumeToken: token }))) as { self: { id: string }; meeting: { spotlight: string[] } };
+    assert.equal(back.self.id, ben.id);
+    assert.deepEqual(back.meeting.spotlight, [ben.id]);
+
+    const again = [...(m as unknown as Internals).participants.values()].find((p) => p.displayName === 'Ben')!;
+    again.media = null;
+    m.onClientClosed(again, 1006);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.deepEqual(m.info().spotlight, []);
+    assert.deepEqual(lastSpotlight(anaClient), []);
+  });
+});

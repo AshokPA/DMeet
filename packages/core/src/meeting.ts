@@ -71,6 +71,12 @@ export interface MeetingEvents {
   activeSpeakerChanged: Participant | null;
 
   meetingUpdated: MeetingInfo;
+  /**
+   * Who is spotlighted for everyone changed (a host or co-host set or removed it, or the person left for
+   * good). `participants` are the ones in the meeting right now; `participantIds` can also name someone
+   * who is reconnecting. Also fires after a reconnect when it changed meanwhile.
+   */
+  spotlightChanged: { participantIds: string[]; participants: Participant[] };
   chatMessage: ChatMessage;
   reaction: { participantId: string; participant: Participant | null; emoji: string };
 
@@ -117,7 +123,7 @@ export class Meeting extends Emitter<MeetingEvents> {
   messages: ChatMessage[] = [];
   /** Hosts and co-hosts: people waiting to be admitted. */
   waitingRoom: WaitingParticipant[] = [];
-  /** The most recent person to speak (Meet-style "spotlight"). */
+  /** The most recent person to speak. Stays on them while everyone is silent; null when they leave. */
   activeSpeaker: Participant | null = null;
 
   private readonly remotes = new Map<string, Participant>();
@@ -140,6 +146,8 @@ export class Meeting extends Emitter<MeetingEvents> {
   private videoWishes = new Map<string, VideoQuality>();
   /** What was last sent to the server, per participant. */
   private videoSent = new Map<string, VideoQuality>();
+  /** Camera quality for everyone without a wish (setVideoQuality('*')); null until the app sets one. */
+  private defaultWish: VideoQuality | null = null;
   private networkCap = new NetworkQualityCap();
   private qualityTimer: ReturnType<typeof setInterval> | null = null;
   /** ICE restarts: a timer per connection while its path looks broken, and attempts since it last worked. */
@@ -199,6 +207,19 @@ export class Meeting extends Emitter<MeetingEvents> {
 
   get isScreenSharing(): boolean {
     return this.screenTracks !== null;
+  }
+
+  /**
+   * Who a host or co-host spotlighted for everyone, oldest first: the raw ids, which can include someone
+   * who is reconnecting. Empty when nobody is (and on servers without spotlight).
+   */
+  get spotlightIds(): readonly string[] {
+    return this.info?.spotlight ?? [];
+  }
+
+  /** The spotlighted people who are in the meeting right now (you or others), in order. */
+  get spotlight(): readonly Participant[] {
+    return this.spotlightIds.map((id) => this.getParticipant(id)).filter((p): p is Participant => p !== null);
   }
 
   // ================================================================ join / leave
@@ -370,20 +391,34 @@ export class Meeting extends Emitter<MeetingEvents> {
     await this.setHand(false);
   }
 
-  /**
-   * The camera quality you want to receive from one participant, e.g. 'low' for a small tile and
-   * 'high' for the spotlight. Has an effect for people whose app sends simulcast; for others it is
-   * kept and does nothing. The SDK also lowers quality by itself when your network loses packets,
-   * and raises it again when it recovers: you get the smaller of the two.
-   */
   /** You send your camera in three sizes (the `simulcast` option of `new DMeet()`). */
   get isSimulcast(): boolean {
     return this.ctx.simulcast;
   }
 
+  /**
+   * The camera quality you want to receive from one participant, e.g. 'low' for a small tile and
+   * 'high' for the big one. Has an effect for people whose app sends simulcast; for others it is
+   * kept and does nothing. The SDK also lowers quality by itself when your network loses packets,
+   * and raises it again when it recovers: you get the smaller of the two.
+   *
+   * `participantId '*'` sets the default for everyone you haven't asked about by id, in one request:
+   * for example 'low', so cameras you show no tile for arrive small. Kept across reconnects.
+   */
   async setVideoQuality(participantId: string, quality: VideoQuality): Promise<void> {
     this.assertJoined();
     if (quality !== 'low' && quality !== 'medium' && quality !== 'high') throw new DMeetError('invalid-request', `Unknown video quality "${String(quality)}".`);
+    if (participantId === '*') {
+      const previous = this.defaultWish;
+      this.defaultWish = quality;
+      try {
+        await this.sendVideoQuality('*');
+      } catch (err) {
+        this.defaultWish = previous; // e.g. a server without '*': keep asking per person
+        throw err;
+      }
+      return;
+    }
     if (!this.remotes.has(participantId)) throw new DMeetError('not-found', 'That person is not in the meeting.');
     this.videoWishes.set(participantId, quality);
     await this.sendVideoQuality(participantId);
@@ -443,6 +478,24 @@ export class Meeting extends Emitter<MeetingEvents> {
 
   async unlock(): Promise<void> {
     await this.moderate('set-locked', { locked: false });
+  }
+
+  /**
+   * Spotlight someone for everyone: every app shows them on the main tile (yourself included). One at a
+   * time today: a new spotlight replaces the current one. See `spotlight` and the 'spotlightChanged' event.
+   */
+  async spotlightParticipant(participantId: string): Promise<void> {
+    await this.moderate('set-spotlight', { participantId, on: true });
+  }
+
+  /** Remove someone's spotlight. Nothing happens if they aren't spotlighted. */
+  async removeSpotlight(participantId: string): Promise<void> {
+    await this.moderate('set-spotlight', { participantId, on: false });
+  }
+
+  /** Remove every spotlight. */
+  async clearSpotlight(): Promise<void> {
+    await this.moderate('clear-spotlight', {});
   }
 
   /** Waiting room on: new people wait until a host admits them. */
@@ -518,6 +571,7 @@ export class Meeting extends Emitter<MeetingEvents> {
     const log = this.ctx.log;
     this.resumeToken = result.resumeToken;
     this.iceServers = this.ctx.iceServers ?? result.iceServers;
+    const spotlightBefore = this.spotlightIds;
     this.info = result.meeting;
     this.messages = result.messages;
     this.waitingRoom = result.waiting;
@@ -551,6 +605,8 @@ export class Meeting extends Emitter<MeetingEvents> {
       }
     }
     for (const info of result.participants) this.upsertRemote(info, makeStream);
+    // A change missed while reconnecting comes from this snapshot.
+    this.emitSpotlightIfChanged(spotlightBefore);
 
     this.setState('joined');
     this.telemetry?.start(this.iceServers);
@@ -672,10 +728,13 @@ export class Meeting extends Emitter<MeetingEvents> {
         this.emit('participantLeft', { participant, reason });
         break;
       }
-      case 'meeting-updated':
+      case 'meeting-updated': {
+        const spotlightBefore = this.spotlightIds;
         this.info = msg.data as MeetingInfo;
         this.emit('meetingUpdated', this.info);
+        this.emitSpotlightIfChanged(spotlightBefore);
         break;
+      }
       case 'subscriber-offer': {
         const { sdp, streams } = msg.data as { sdp: string; streams: [] };
         void this.subscriber?.handleOffer(sdp, streams).catch((err) => this.ctx.log.error(err));
@@ -784,6 +843,12 @@ export class Meeting extends Emitter<MeetingEvents> {
     await this.request(method, params);
   }
 
+  private emitSpotlightIfChanged(before: readonly string[]): void {
+    const now = this.spotlightIds;
+    if (now.length === before.length && now.every((id, i) => id === before[i])) return;
+    this.emit('spotlightChanged', { participantIds: [...now], participants: [...this.spotlight] });
+  }
+
   /** Device problems go to Meeting Insights too. */
   private reportMediaError(err: DMeetError): void {
     const name = (err.cause as { name?: string } | undefined)?.name ?? null;
@@ -809,7 +874,7 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.videoSent.clear();
     this.lastVideoPackets = { received: 0, lost: 0 };
     // Runs whatever our own setting: others may send simulcast.
-    for (const id of this.videoWishes.keys()) void this.sendVideoQuality(id).catch(() => undefined);
+    for (const id of this.qualityTargets(false)) void this.sendVideoQuality(id).catch(() => undefined);
     this.qualityTimer = setInterval(() => void this.checkNetworkQuality(), 4000);
   }
 
@@ -836,13 +901,24 @@ export class Meeting extends Emitter<MeetingEvents> {
     const cap = this.networkCap.update(received - last.received, lost - last.lost);
     if (cap === before) return;
     this.ctx.log.debug(`network video cap ${before} → ${cap}`);
-    for (const id of this.remotes.keys()) void this.sendVideoQuality(id).catch(() => undefined);
+    for (const id of this.qualityTargets(true)) void this.sendVideoQuality(id).catch(() => undefined);
   }
 
-  /** Sends min(the app's wish, the network cap) for one participant, if it changed. */
+  /**
+   * Who to (re)send qualities for. With a default ('*') set, one request covers everyone without a wish,
+   * instead of one per person (499 at 500 people, over the rate limit). Without one, a network cap
+   * change still has to reach every remote.
+   */
+  private qualityTargets(capChanged: boolean): string[] {
+    if (this.defaultWish) return ['*', ...this.videoWishes.keys()];
+    return capChanged ? [...this.remotes.keys()] : [...this.videoWishes.keys()];
+  }
+
+  /** Sends min(the app's wish, the network cap) for one participant (or '*', the default), if it changed. */
   private async sendVideoQuality(participantId: string): Promise<void> {
     if (this.state !== 'joined') return;
-    const quality = lowerQuality(this.videoWishes.get(participantId) ?? 'high', this.networkCap.quality);
+    const wish = participantId === '*' ? this.defaultWish : (this.videoWishes.get(participantId) ?? this.defaultWish);
+    const quality = lowerQuality(wish ?? 'high', this.networkCap.quality);
     if (this.videoSent.get(participantId) === quality) return;
     this.videoSent.set(participantId, quality);
     try {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { TokenBucket } from '../src/signaling/rate-limit.js';
+import { BROADCAST_LIMIT, TokenBucket } from '../src/signaling/rate-limit.js';
 
 describe('TokenBucket', () => {
   it('allows a burst, then refuses until tokens refill', () => {
@@ -18,5 +18,11 @@ describe('TokenBucket', () => {
     const bucket = new TokenBucket(10, 2, () => now);
     now = 60_000;
     assert.deepEqual([bucket.take(), bucket.take(), bucket.take()], [true, true, false]);
+  });
+});
+
+describe('broadcast limit', () => {
+  it('covers spotlight changes, which reach everyone in the meeting', () => {
+    for (const method of ['set-spotlight', 'clear-spotlight', 'send-chat']) assert.ok(BROADCAST_LIMIT.methods.has(method), method);
   });
 });

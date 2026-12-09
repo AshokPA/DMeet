@@ -9,6 +9,8 @@ export {
   useParticipant,
   useLocalParticipant,
   useActiveSpeaker,
+  useSpotlight,
+  selectSpotlight,
   useChatMessages,
   useWaitingRoom,
   useLocalMedia,

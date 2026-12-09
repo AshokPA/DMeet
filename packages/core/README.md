@@ -129,13 +129,15 @@ The ticket sets your name, role (the organizer joins as host, co-hosts as co-hos
 | Property | Description |
 |---|---|
 | `state` | `idle` → `connecting` → (`waiting`) → `joined` ⇄ `reconnecting` → `ended` |
-| `info` | `{ id, title, locked, waitingRoomEnabled, startedAt, features }` once joined. `features` (`{ chat, reactions, screenShare }`) says what the meeting's options allow. |
+| `info` | `{ id, title, locked, waitingRoomEnabled, startedAt, features, spotlight }` once joined. `features` (`{ chat, reactions, screenShare }`) says what the meeting's options allow. `spotlight` is the ids spotlighted for everyone; it is absent on servers without spotlight. |
 | `waitingReason` | While `waiting`: `'lobby'` (a host must admit you) or `'host-not-here'` (the meeting starts when a host joins) |
 | `local` | Your `Participant` |
 | `participants` | Everyone else, in join order |
 | `allParticipants` | You first, then everyone else |
 | `getParticipant(id)` | One participant, or `null` |
-| `activeSpeaker` | The last person who spoke |
+| `activeSpeaker` | The last person who started speaking. It stays on them while everyone is silent, and is `null` when they leave. It can be you: skip `local` if you build a speaker view. |
+| `spotlight` | The people a host or co-host spotlighted for everyone who are in the meeting now (you or others), oldest first. One at a time today. |
+| `spotlightIds` | The raw ids, which can include someone who is reconnecting: show them again when they're back |
 | `messages` | Chat history, including messages sent before you joined |
 | `waitingRoom` | People waiting to be admitted (hosts and co-hosts only) |
 | `isJoined`, `canModerate`, `isMicEnabled`, `isCameraEnabled`, `isScreenSharing` | Shortcuts |
@@ -150,7 +152,7 @@ The ticket sets your name, role (the organizer joins as host, co-hosts as co-hos
 | `startScreenShare({ audio })` / `stopScreenShare()` | Shares alongside your camera. Stopping from the browser's own "Stop sharing" bar also works. |
 | `switchMicrophone(deviceId)` / `switchCamera(deviceId)` | Changes device mid-call without renegotiating. |
 | `flipCamera()` | Switches between front and back camera (mobile). |
-| `setVideoQuality(participantId, quality)` | `'low'`, `'medium'` or `'high'`: the size of someone's camera you want to receive, for example `'low'` for a thumbnail. Has an effect for people who send simulcast; for others it is kept and does nothing. The SDK also steps quality down by itself when your network loses packets, and back up when it recovers; you get the lower of the two. Rejects with `not-found` for someone not in the meeting. |
+| `setVideoQuality(participantId, quality)` | `'low'`, `'medium'` or `'high'`: the size of someone's camera you want to receive, for example `'low'` for a thumbnail. Has an effect for people who send simulcast; for others it is kept and does nothing. The SDK also steps quality down by itself when your network loses packets, and back up when it recovers; you get the lower of the two. Rejects with `not-found` for someone not in the meeting. `participantId` `'*'` sets the default for everyone you haven't asked about, in one request: `setVideoQuality('*', 'low')` makes cameras you show no tile for arrive small, while each tile asks for its own size. Kept across reconnects; servers before this release reject `'*'` with `not-found`. |
 
 ### Interaction
 
@@ -174,6 +176,10 @@ These need `meeting.canModerate` to be true. Otherwise they reject with `forbidd
 | `lock()` / `unlock()` | While locked, no new people can join. |
 | `setWaitingRoomEnabled(on)` | New people wait until a host admits them. |
 | `admit(id)` / `deny(id)` / `admitAll()` | Manages the waiting room. |
+| `spotlightParticipant(id)` | Spotlights someone for everyone (yourself included): apps show them on the main tile. One at a time: a new spotlight replaces the current one. Rejects with `not-found` for someone not in the meeting (or still in the waiting room), and with `invalid-request` on a server without spotlight. |
+| `removeSpotlight(id)` / `clearSpotlight()` | Removes one spotlight, or all. Nothing happens if there is none. |
+
+A spotlight is meeting state on the server: late joiners and people who reconnect get it, and it stays while the spotlighted person reconnects (30 seconds). It goes when they leave for good, or when a host removes it. Pinning someone on your own screen, and choosing gallery or speaker view, are up to your app.
 
 **Host only:**
 
@@ -196,7 +202,8 @@ The first person to join becomes the host. If the host leaves, someone else is p
 | `participantLeft` | `{ participant, reason }` | Someone left. `reason` is `left`, `removed` or `disconnected`. |
 | `participantUpdated` | `Participant` | Any change to anyone, including you: mic, camera, screen, hand, role, speaking, tracks |
 | `activeSpeakerChanged` | `Participant \| null` | A new person is speaking |
-| `meetingUpdated` | `MeetingInfo` | The meeting was locked or unlocked, or the waiting room was turned on or off. Role changes arrive as `participantUpdated`. |
+| `meetingUpdated` | `MeetingInfo` | The meeting was locked or unlocked, the waiting room was turned on or off, or the spotlight changed. Role changes arrive as `participantUpdated`. |
+| `spotlightChanged` | `{ participantIds, participants }` | Who is spotlighted changed: a host set or removed it, or the person left for good. Also fires after a reconnect if it changed meanwhile. `participants` are the ones here now. |
 | `chatMessage` | `ChatMessage` | `{ id, fromId, fromName, toId, text, sentAt }`. `toId` is `null` for everyone. |
 | `reaction` | `{ participant, emoji }` | Someone reacted |
 | `mutedByHost` | `{ by }` | A host muted you. Your mic is already off when this fires. |
@@ -268,7 +275,7 @@ export function useMeeting(meeting: Meeting) {
   const [, rerender] = useReducer((n) => n + 1, 0);
   useEffect(() => {
     const events = ['stateChanged', 'participantJoined', 'participantLeft', 'participantUpdated',
-      'meetingUpdated', 'chatMessage', 'waitingRoomUpdated', 'activeSpeakerChanged'] as const;
+      'meetingUpdated', 'chatMessage', 'waitingRoomUpdated', 'activeSpeakerChanged', 'spotlightChanged'] as const;
     const offs = events.map((e) => meeting.on(e, rerender));
     return () => offs.forEach((off) => off());
   }, [meeting]);

@@ -23,6 +23,18 @@ export { setPersistStorage } from './stores/storage';
 // Meeting helpers
 export { isValidMeetingCode, generateMeetingCode, parseMeetingCode, meetingLink, REACTIONS } from './lib/meeting-code';
 export { galleryLayout } from './lib/gallery-layout';
+export {
+  stageLayout,
+  GALLERY_MAX,
+  AUTO_MIN_TILE_WIDTH,
+  type LayoutChoice,
+  type StageItem,
+  type StageSource,
+  type StageReason,
+  type StageInput,
+  type StageLayout,
+} from './lib/stage-layout';
+export { nextStageSpeaker, INITIAL_SPEAKER, CONFIRM_MS, MIN_HOLD_MS, type SpeakerState, type SpeakerInput } from './lib/stage-speaker';
 export { videoQualityFor } from './lib/video-quality';
 export { portalPages, PORTAL_PAGES, type PortalPage } from './lib/portal-access';
 
@@ -30,6 +42,8 @@ export { portalPages, PORTAL_PAGES, type PortalPage } from './lib/portal-access'
 export { useMeetingNotifications, CHAT_NOTIFICATION_ID } from './hooks/use-meeting-notifications';
 export { useRunAction } from './hooks/use-run-action';
 export { useVideoQualityHint } from './hooks/use-video-quality-hint';
+export { useStageLayout } from './hooks/use-stage-layout';
+export { useStageSpeaker } from './hooks/use-stage-speaker';
 export { useErrorMessage } from './hooks/use-error-message';
 export { useFormat } from './hooks/use-format';
 export { useNow } from './hooks/use-now';

@@ -83,3 +83,51 @@ describe('simulcast', () => {
     );
   });
 });
+
+describe("default quality ('*')", () => {
+  /** Ana receives Ben (mid 3) and Cy (mid 4), both sending three sizes. */
+  async function three() {
+    const control = fakeHandle();
+    const m = new Meeting('sim-default', { media, control: () => control, log: pino({ level: 'silent' }), onActive() {}, onEmpty() {}, onEnded() {} });
+    const params = (displayName: string) => ({ meetingId: 'sim-default', displayName, micMuted: true, cameraOff: false }) as never;
+    const ids: string[] = [];
+    for (const name of ['Ana', 'Ben', 'Cy']) ids.push(((await m.join(fakeClient(), params(name))) as { self: { id: string } }).self.id);
+    const internals = m as unknown as { participants: Map<string, Participant>; applySubscribedStreams(p: Participant, s: unknown[]): void };
+    const [a, b, c] = ids.map((id) => internals.participants.get(id)!) as [Participant, Participant, Participant];
+    for (const p of [b, c]) {
+      p.streams = [{ mid: '1', kind: 'video', source: 'camera' }];
+      p.simulcast = true;
+    }
+    a.media!.subscriber = fakeHandle();
+    const ben = { type: 'video', feed_id: b.media!.feedId, feed_mid: '1', mid: 3 };
+    const cy = { type: 'video', feed_id: c.media!.feedId, feed_mid: '1', mid: 4 };
+    const subscribe = (...streams: unknown[]) => internals.applySubscribedStreams(a, streams);
+    return { m, a, b, c, ben, cy, subscribe };
+  }
+
+  it('sets every camera without a wish in one request; an explicit wish wins', async () => {
+    const { m, a, b, ben, cy, subscribe } = await three();
+    subscribe(ben, cy);
+    await m.setVideoQuality(a, b.id, 'high');
+    sentToMedia.length = 0;
+    await m.setVideoQuality(a, '*', 'low');
+    await m.setVideoQuality(a, '*', 'low'); // same again: nothing new sent
+    assert.deepEqual(
+      configures().map((c) => c.streams),
+      [[{ mid: '4', substream: 0 }]],
+    );
+  });
+
+  it('starts a camera subscribed later at the default', async () => {
+    const { m, a, ben, cy, subscribe } = await three();
+    subscribe(ben);
+    await m.setVideoQuality(a, '*', 'low');
+    sentToMedia.length = 0;
+    subscribe(ben, cy);
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(
+      configures().map((c) => c.streams),
+      [[{ mid: '4', substream: 0 }]],
+    );
+  });
+});

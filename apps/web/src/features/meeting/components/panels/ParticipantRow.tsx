@@ -3,9 +3,10 @@ import { useLocalParticipant, useMeeting, type ParticipantView } from '@dmeet/re
 import { useTranslation } from 'react-i18next';
 import { Avatar, IconButton, Menu, MenuItem, MenuSeparator, Popover, Typography } from '@/components/ui';
 import { AudioBars } from '../room/AudioBars';
+import { TileActionItems } from '../room/TileMenu';
 import { useRunAction } from '@dmeet/shared';
 
-/** One person in the People panel, with host actions when you're allowed to use them. */
+/** One person in the People panel: pin (and spotlight) for everyone, host actions when you're allowed to use them. */
 export function ParticipantRow({ participant: p }: { participant: ParticipantView }) {
   const { t } = useTranslation();
   const meeting = useMeeting();
@@ -17,7 +18,7 @@ export function ParticipantRow({ participant: p }: { participant: ParticipantVie
   const canRemove = isHost || p.role !== 'host';
 
   return (
-    <li className="group flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-surface-muted" data-testid="participant-row">
+    <li className="group flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-surface-muted" data-testid="participant-row" data-participant={p.id}>
       <Avatar name={p.displayName} size="md" />
       <div className="min-w-0 flex-1">
         <Typography variant="body-sm" weight="medium" truncate>
@@ -44,36 +45,49 @@ export function ParticipantRow({ participant: p }: { participant: ParticipantVie
           p.speaking && <AudioBars className="mx-2 text-primary" />
         )}
 
-        {canModerate && (
-          <Popover
-            align="end"
-            trigger={({ open, toggle }) => (
-              <IconButton icon={EllipsisVertical} label={t('people.moreActions', { name: p.displayName })} tooltip={!open} size="sm" aria-expanded={open} onClick={toggle} />
-            )}
-          >
-            {({ close }) => {
-              const act = (fn: () => Promise<unknown>) => () => {
-                close();
-                void run(fn);
-              };
-              return (
-                <Menu label={t('people.moreActions', { name: p.displayName })}>
-                  {!p.cameraOff && <MenuItem icon={VideoOff} label={t('people.stopVideo')} onSelect={act(() => meeting.stopParticipantVideo(p.id))} />}
-                  {p.handRaised && <MenuItem icon={Hand} label={t('people.lowerHand')} onSelect={act(() => meeting.lowerParticipantHand(p.id))} />}
-                  {isHost && p.role === 'participant' && <MenuItem icon={ShieldCheck} label={t('people.makeCohost')} onSelect={act(() => meeting.setRole(p.id, 'cohost'))} />}
-                  {isHost && p.role === 'cohost' && <MenuItem icon={ShieldOff} label={t('people.removeCohost')} onSelect={act(() => meeting.setRole(p.id, 'participant'))} />}
-                  {isHost && <MenuItem icon={Crown} label={t('people.makeHost')} onSelect={act(() => meeting.setRole(p.id, 'host'))} />}
-                  {canRemove && (
-                    <>
-                      <MenuSeparator />
-                      <MenuItem icon={UserRoundMinus} tone="danger" label={t('people.remove')} onSelect={act(() => meeting.removeParticipant(p.id))} />
-                    </>
-                  )}
-                </Menu>
-              );
-            }}
-          </Popover>
-        )}
+        <Popover
+          align="end"
+          trigger={({ open, toggle }) => (
+            <IconButton
+              icon={EllipsisVertical}
+              label={t('people.moreActions', { name: p.displayName })}
+              tooltip={!open}
+              size="sm"
+              aria-expanded={open}
+              aria-haspopup="menu"
+              data-testid="row-menu"
+              onClick={toggle}
+            />
+          )}
+        >
+          {({ close }) => {
+            const act = (fn: () => Promise<unknown>) => () => {
+              close();
+              void run(fn);
+            };
+            return (
+              <Menu label={t('people.moreActions', { name: p.displayName })}>
+                <TileActionItems participantId={p.id} source="camera" close={close} />
+                {canModerate && <MenuSeparator />}
+                {canModerate && !p.cameraOff && <MenuItem icon={VideoOff} label={t('people.stopVideo')} onSelect={act(() => meeting.stopParticipantVideo(p.id))} />}
+                {canModerate && p.handRaised && <MenuItem icon={Hand} label={t('people.lowerHand')} onSelect={act(() => meeting.lowerParticipantHand(p.id))} />}
+                {canModerate && isHost && p.role === 'participant' && (
+                  <MenuItem icon={ShieldCheck} label={t('people.makeCohost')} onSelect={act(() => meeting.setRole(p.id, 'cohost'))} />
+                )}
+                {canModerate && isHost && p.role === 'cohost' && (
+                  <MenuItem icon={ShieldOff} label={t('people.removeCohost')} onSelect={act(() => meeting.setRole(p.id, 'participant'))} />
+                )}
+                {canModerate && isHost && <MenuItem icon={Crown} label={t('people.makeHost')} onSelect={act(() => meeting.setRole(p.id, 'host'))} />}
+                {canModerate && canRemove && (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem icon={UserRoundMinus} tone="danger" label={t('people.remove')} onSelect={act(() => meeting.removeParticipant(p.id))} />
+                  </>
+                )}
+              </Menu>
+            );
+          }}
+        </Popover>
       </div>
     </li>
   );

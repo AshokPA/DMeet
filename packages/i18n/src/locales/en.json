@@ -119,7 +119,15 @@
     "speaking": "Speaking",
     "alone": "You're the only one here",
     "aloneText": "Share the meeting link to invite others.",
-    "meetingDetails": "Meeting details"
+    "meetingDetails": "Meeting details",
+    "tileActions": "More options for {{name}}",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "pinned": "Pinned",
+    "spotlight": "Spotlight for everyone",
+    "removeSpotlight": "Remove spotlight",
+    "spotlighted": "Spotlighted",
+    "more": "+{{count}} more"
   },
   "controls": {
     "micOn": "Turn off microphone",
@@ -141,7 +149,16 @@
     "people": "People",
     "chat": "Chat",
     "settings": "Settings",
-    "copyLink": "Copy meeting link"
+    "copyLink": "Copy meeting link",
+    "layout": "Layout"
+  },
+  "layout": {
+    "auto": "Auto",
+    "autoHint": "Speaker view when tiles get small",
+    "gallery": "Gallery",
+    "galleryHint": "Everyone the same size",
+    "speaker": "Speaker",
+    "speakerHint": "Whoever is talking, large"
   },
   "people": {
     "title": "People",
@@ -222,7 +239,8 @@
     "unmute": "Unmute",
     "wantsToJoin": "{{name}} wants to join",
     "admit": "Admit",
-    "linkCopied": "Meeting link copied"
+    "linkCopied": "Meeting link copied",
+    "youSpotlighted": "You're spotlighted for everyone"
   },
   "settings": {
     "title": "Settings",

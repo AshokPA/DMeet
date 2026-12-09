@@ -20,6 +20,7 @@ export function useMeetingNotifications(): void {
   const run = useRunAction();
   const errorMessage = useErrorMessage();
   const knownWaiting = useRef(new Set<string>());
+  const wasSpotlighted = useRef(false);
   const nameOf = (p: { displayName: string } | null) => p?.displayName ?? t('common.aHost');
 
   useMeetingEvent('participantJoined', (p) => {
@@ -27,7 +28,15 @@ export function useMeetingNotifications(): void {
   });
 
   useMeetingEvent('participantLeft', ({ participant, reason }) => {
+    useRoomUi.getState().participantLeft(participant.id, reason);
     if (reason !== 'disconnected') notifier.info(t('notify.left', { name: participant.displayName }));
+  });
+
+  // Only the person spotlighted is told; for everyone else the big tile changing is the signal.
+  useMeetingEvent('spotlightChanged', ({ participantIds }) => {
+    const now = !!meeting.local && participantIds.includes(meeting.local.id);
+    if (now && !wasSpotlighted.current) notifier.info(t('notify.youSpotlighted'));
+    wasSpotlighted.current = now;
   });
 
   useMeetingEvent('chatMessage', (message) => {

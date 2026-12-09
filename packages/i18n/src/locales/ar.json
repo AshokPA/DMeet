@@ -119,7 +119,15 @@
     "speaking": "يتحدث",
     "alone": "أنت الوحيد هنا",
     "aloneText": "شارك رابط الاجتماع لدعوة الآخرين.",
-    "meetingDetails": "تفاصيل الاجتماع"
+    "meetingDetails": "تفاصيل الاجتماع",
+    "tileActions": "خيارات أخرى لـ {{name}}",
+    "pin": "تثبيت",
+    "unpin": "إلغاء التثبيت",
+    "pinned": "مثبّت",
+    "spotlight": "إبراز للجميع",
+    "removeSpotlight": "إلغاء الإبراز",
+    "spotlighted": "مُبرَز",
+    "more": "+{{count}} آخرين"
   },
   "controls": {
     "micOn": "إيقاف الميكروفون",
@@ -141,7 +149,16 @@
     "people": "المشاركون",
     "chat": "الدردشة",
     "settings": "الإعدادات",
-    "copyLink": "نسخ رابط الاجتماع"
+    "copyLink": "نسخ رابط الاجتماع",
+    "layout": "التخطيط"
+  },
+  "layout": {
+    "auto": "تلقائي",
+    "autoHint": "عرض المتحدث عندما تصغر المربعات",
+    "gallery": "شبكة",
+    "galleryHint": "الجميع بالحجم نفسه",
+    "speaker": "المتحدث",
+    "speakerHint": "من يتحدث يظهر بحجم كبير"
   },
   "people": {
     "title": "المشاركون",
@@ -222,7 +239,8 @@
     "unmute": "إلغاء الكتم",
     "wantsToJoin": "يريد {{name}} الانضمام",
     "admit": "سماح",
-    "linkCopied": "تم نسخ رابط الاجتماع"
+    "linkCopied": "تم نسخ رابط الاجتماع",
+    "youSpotlighted": "أنت مُبرَز للجميع الآن"
   },
   "settings": {
     "title": "الإعدادات",

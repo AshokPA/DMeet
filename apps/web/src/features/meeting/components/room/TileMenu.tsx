@@ -1,0 +1,83 @@
+import { Ellipsis, FlashlightOff, Pin, PinOff, Spotlight } from 'lucide-react';
+import { useMeeting, useMeetingStore } from '@dmeet/react';
+import { useTranslation } from 'react-i18next';
+import { useRoomUi, useRunAction, type StageSource } from '@dmeet/shared';
+import { IconButton, Menu, MenuItem, Popover } from '@/components/ui';
+import { cn } from '@/lib/cn';
+
+interface TileActionsProps {
+  participantId: string;
+  source: StageSource;
+  close: () => void;
+}
+
+/**
+ * Pin or unpin for yourself, and (hosts and co-hosts, cameras only) spotlight for everyone. Used in the
+ * tile menu and the People panel. Spotlight shows only when the server supports it (info.spotlight is set).
+ */
+export function TileActionItems({ participantId, source, close }: TileActionsProps) {
+  const { t } = useTranslation();
+  const meeting = useMeeting();
+  const run = useRunAction();
+  const pinned = useRoomUi((s) => s.pins.some((p) => p.participantId === participantId && p.source === source));
+  const canSpotlight = useMeetingStore((s) => s.canModerate && s.info?.spotlight !== undefined) && source === 'camera';
+  const spotlighted = useMeetingStore((s) => !!s.info?.spotlight?.includes(participantId));
+  const act = (fn: () => void) => () => {
+    close();
+    fn();
+  };
+
+  return (
+    <>
+      {pinned ? (
+        <MenuItem icon={PinOff} label={t('room.unpin')} data-testid="tile-unpin" onSelect={act(() => useRoomUi.getState().unpin(participantId))} />
+      ) : (
+        <MenuItem icon={Pin} label={t('room.pin')} data-testid="tile-pin" onSelect={act(() => useRoomUi.getState().pin({ participantId, source }))} />
+      )}
+      {canSpotlight &&
+        (spotlighted ? (
+          <MenuItem
+            icon={FlashlightOff}
+            label={t('room.removeSpotlight')}
+            data-testid="tile-remove-spotlight"
+            onSelect={act(() => void run(() => meeting.removeSpotlight(participantId)))}
+          />
+        ) : (
+          <MenuItem icon={Spotlight} label={t('room.spotlight')} data-testid="tile-spotlight" onSelect={act(() => void run(() => meeting.spotlightParticipant(participantId)))} />
+        ))}
+    </>
+  );
+}
+
+/** The ⋯ button at the top end of a tile. Shows on hover and keyboard focus, always on touch screens. */
+export function TileMenu({ participantId, source, name }: { participantId: string; source: StageSource; name: string }) {
+  const { t } = useTranslation();
+  const label = t('room.tileActions', { name });
+  return (
+    <Popover
+      align="end"
+      trigger={({ open, toggle }) => (
+        <IconButton
+          icon={Ellipsis}
+          label={label}
+          tooltip={false}
+          size="sm"
+          aria-expanded={open}
+          aria-haspopup="menu"
+          data-testid="tile-menu"
+          onClick={toggle}
+          className={cn(
+            'bg-black/45 text-tile-fg backdrop-blur-sm hover:bg-black/65',
+            open ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100',
+          )}
+        />
+      )}
+    >
+      {({ close }) => (
+        <Menu label={label}>
+          <TileActionItems participantId={participantId} source={source} close={close} />
+        </Menu>
+      )}
+    </Popover>
+  );
+}

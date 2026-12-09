@@ -23,8 +23,10 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
   { icon: Icon, label, tooltip = true, tooltipSide = 'top', flipInRtl, badge, variant = 'ghost', size, shape, loading, disabled, className, type = 'button', ...props },
   ref,
 ) {
+  // A visible count is part of the name ("Chat 3"), so voice control users can say what they see.
+  const name = typeof badge === 'number' && badge > 0 ? `${label} ${badge > 99 ? '99+' : badge}` : label;
   const button = (
-    <button ref={ref} type={type} aria-label={label} disabled={disabled || loading} className={cn(buttonStyles({ variant, size, shape, iconOnly: true }), className)} {...props}>
+    <button ref={ref} type={type} aria-label={name} disabled={disabled || loading} className={cn(buttonStyles({ variant, size, shape, iconOnly: true }), className)} {...props}>
       {loading ? <LoaderCircle className="animate-spin" aria-hidden /> : <Icon aria-hidden className={cn(flipInRtl && 'rtl:-scale-x-100')} />}
       {badge !== undefined && badge !== false && badge !== 0 && (
         <span

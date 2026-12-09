@@ -3,6 +3,9 @@ import { describe, it } from 'node:test';
 import { galleryLayout } from '../src/lib/gallery-layout';
 import { videoQualityFor } from '../src/lib/video-quality';
 import { generateMeetingCode, isValidMeetingCode, meetingLink, parseMeetingCode } from '../src/lib/meeting-code';
+import { usePreferences } from '../src/stores/preferences';
+import { useRoomUi } from '../src/stores/room-ui';
+import { setPersistStorage } from '../src/stores/storage';
 
 describe('meeting codes', () => {
   it('generates valid, friendly codes', () => {
@@ -61,5 +64,42 @@ describe('video quality for a tile', () => {
     assert.equal(videoQualityFor(300, 2), 'medium'); // a sharp (2x) screen needs more pixels
     assert.equal(videoQualityFor(640), 'medium');
     assert.equal(videoQualityFor(1100), 'high');
+  });
+});
+
+describe('pins (room UI)', () => {
+  it('holds one pin: pinning another replaces it', () => {
+    const ui = useRoomUi.getState();
+    ui.reset();
+    ui.pin({ participantId: 'ana', source: 'camera' });
+    ui.pin({ participantId: 'ben', source: 'screen' });
+    assert.deepEqual(useRoomUi.getState().pins, [{ participantId: 'ben', source: 'screen' }]);
+    ui.unpin('ben');
+    assert.deepEqual(useRoomUi.getState().pins, []);
+  });
+
+  it('drops the pin of someone who left or was removed, not of someone reconnecting', () => {
+    const ui = useRoomUi.getState();
+    ui.reset();
+    ui.pin({ participantId: 'ana', source: 'camera' });
+    ui.participantLeft('ana', 'disconnected');
+    assert.equal(useRoomUi.getState().pins.length, 1);
+    ui.participantLeft('ana', 'left');
+    assert.equal(useRoomUi.getState().pins.length, 0);
+    ui.pin({ participantId: 'ben', source: 'camera' });
+    ui.participantLeft('ben', 'removed');
+    assert.equal(useRoomUi.getState().pins.length, 0);
+  });
+});
+
+describe('preferences', () => {
+  it('starts in gallery, also when saved data is from before the layout choice existed', async () => {
+    const saved = new Map([['dmeet.preferences', JSON.stringify({ state: { theme: 'dark', language: 'en', displayName: 'Ana' }, version: 1 })]]);
+    setPersistStorage({ getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => void saved.set(k, v), removeItem: (k) => void saved.delete(k) });
+    await usePreferences.persist.rehydrate();
+    assert.equal(usePreferences.getState().theme, 'dark', 'the saved data was read');
+    assert.equal(usePreferences.getState().layout, 'gallery');
+    usePreferences.getState().setLayout('speaker');
+    assert.match(saved.get('dmeet.preferences') ?? '', /"layout":"speaker"/);
   });
 });

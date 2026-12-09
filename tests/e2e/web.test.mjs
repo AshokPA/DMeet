@@ -34,16 +34,20 @@ async function browser(name, { theme = 'light', language = 'en' } = {}) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.evaluateOnNewDocument((prefs) => localStorage.setItem('dmeet.preferences', JSON.stringify({ state: prefs, version: 1 })), {
-    theme,
-    language,
-    displayName: '',
-    micEnabled: true,
-    cameraEnabled: true,
-    microphoneId: '',
-    cameraId: '',
-    speakerId: '',
-  });
+  // Only on a fresh browser: a reload keeps what the app saved (the layout choice, for example).
+  await page.evaluateOnNewDocument(
+    (prefs) => localStorage.getItem('dmeet.preferences') || localStorage.setItem('dmeet.preferences', JSON.stringify({ state: prefs, version: 1 })),
+    {
+      theme,
+      language,
+      displayName: '',
+      micEnabled: true,
+      cameraEnabled: true,
+      microphoneId: '',
+      cameraId: '',
+      speakerId: '',
+    },
+  );
   // Record peer connections and the SDP the media server sends, for the media-branding check.
   await page.evaluateOnNewDocument(() => {
     const Native = window.RTCPeerConnection;
@@ -83,7 +87,8 @@ const waitFor = async (u, fn, arg, timeout = 15000) => {
   }
 };
 const shot = (u, file) => u.page.screenshot({ path: `${OUT}/web-${file}.png` });
-const click = (u, selector) => u.page.click(selector);
+// A real click; if a toast happens to cover the spot, click the element directly.
+const click = (u, selector) => u.page.click(selector).catch((err) => (/covered/.test(err.message) ? u.page.$eval(selector, (el) => el.click()) : Promise.reject(err)));
 
 async function join(u, { expectWaiting = false } = {}) {
   await u.page.goto(`${BASE}/${CODE}?debug=true`);
@@ -316,6 +321,170 @@ await a.page.evaluate(() => [...document.querySelectorAll('aside button')].find(
 check('Ravi admitted', await waitFor(c, () => !!document.querySelector('[data-testid="meeting-room"]')));
 check('Ravi sees Ashok video', await remoteVideo(c, 'Ashok'));
 
+// ---------------------------------------------------------------- layouts, pin and spotlight
+const ids = await a.page.evaluate(() => Object.fromEntries(window.meeting.allParticipants.map((p) => [p.displayName, p.id])));
+const stageMain = (u) =>
+  u.page.evaluate(() => {
+    const m = document.querySelector('[data-testid="stage-main"]');
+    return m ? { id: m.dataset.participant, reason: m.dataset.reason } : null;
+  });
+const mainIs = (u, id, reason) =>
+  waitFor(
+    u,
+    ([id, reason]) => {
+      const m = document.querySelector('[data-testid="stage-main"]');
+      return !!m && m.dataset.participant === id && m.dataset.reason === reason;
+    },
+    [id, reason],
+  );
+const chooseLayout = async (u, value) => {
+  await click(u, '[data-testid="control-layout"]');
+  await u.page.waitForSelector(`[data-testid="layout-${value}"]`);
+  await click(u, `[data-testid="layout-${value}"]`);
+};
+const tileAction = async (u, tileSelector, action) => {
+  await u.page.waitForSelector(`${tileSelector} [data-testid="tile-menu"]`);
+  await click(u, `${tileSelector} [data-testid="tile-menu"]`);
+  await u.page.waitForSelector(`[data-testid="${action}"]`);
+  await click(u, `[data-testid="${action}"]`);
+};
+const tileOf = (id) => `[data-testid="tile-remote"][data-participant="${id}"]`;
+
+check(
+  'Everyone starts in gallery view',
+  await waitFor(b, () => !document.querySelector('[data-testid="stage-main"]') && document.querySelectorAll('[data-testid="tile-remote"]').length === 2),
+);
+await chooseLayout(b, 'speaker');
+check(
+  'Speaker view: someone else on the big tile, you in the filmstrip',
+  await waitFor(
+    b,
+    (me) => {
+      const m = document.querySelector('[data-testid="stage-main"]');
+      return !!m && m.dataset.reason === 'speaker' && m.dataset.participant !== me && !!document.querySelector('[data-testid="stage-strip"] [data-testid="tile-local"]');
+    },
+    ids.Priya,
+  ),
+  JSON.stringify(await stageMain(b)),
+);
+await tileAction(b, tileOf(ids.Ravi), 'tile-pin');
+check(
+  'Priya pins Ravi: he is on her big tile, with the Pinned badge',
+  (await mainIs(b, ids.Ravi, 'pin')) && !!(await b.page.$('[data-testid="stage-main"] [data-testid="badge-pinned"]')),
+);
+check('A pin is local: Ashok still has the gallery', !(await stageMain(a)));
+await tileAction(b, '[data-testid="stage-main"]', 'tile-unpin');
+check('Unpin goes back to speaker view', await waitFor(b, () => document.querySelector('[data-testid="stage-main"]')?.dataset.reason === 'speaker'));
+await chooseLayout(b, 'gallery');
+check('Priya back in gallery view', await waitFor(b, () => !document.querySelector('[data-testid="stage-main"]')));
+
+if (!(await a.page.$('[data-testid="participant-row"]'))) await click(a, '[data-testid="control-people"]');
+await a.page.waitForSelector(`[data-testid="participant-row"][data-participant="${ids.Ravi}"] [data-testid="row-menu"]`);
+await click(a, `[data-testid="participant-row"][data-participant="${ids.Ravi}"] [data-testid="row-menu"]`);
+await a.page.waitForSelector('[data-testid="tile-spotlight"]');
+await click(a, '[data-testid="tile-spotlight"]');
+check('Ravi is told he is spotlighted', await waitFor(c, () => document.body.innerText.includes("You're spotlighted for everyone")));
+check(
+  'Priya (gallery) gets Ravi spotlighted on her big tile, with the badge',
+  (await mainIs(b, ids.Ravi, 'spotlight')) && !!(await b.page.$('[data-testid="stage-main"] [data-testid="badge-spotlighted"]')),
+  JSON.stringify(await stageMain(b)),
+);
+check('Ravi does not see himself on the big tile', await waitFor(c, (id) => document.querySelector('[data-testid="stage-main"]')?.dataset.participant !== id, ids.Ravi));
+const denied = await b.page.evaluate(async (id) => {
+  const codes = [];
+  for (const attempt of [() => window.meeting.spotlightParticipant(id), () => window.meeting.request('set-spotlight', { participantId: id, on: true })]) {
+    codes.push(
+      await attempt().then(
+        () => 'ok',
+        (e) => e.code,
+      ),
+    );
+  }
+  return codes;
+}, ids.Ashok);
+check(
+  'A participant cannot spotlight (the SDK and the server say forbidden)',
+  denied.every((code) => code === 'forbidden'),
+  JSON.stringify(denied),
+);
+
+// Ravi's network changes: his spotlight stays.
+const raviSockets = await c.page.evaluate(() => window.__sockets.length);
+await c.page.evaluate(() => window.__sockets.at(-1).close());
+check('Ravi reconnects', await waitFor(c, (n) => window.meeting.state === 'joined' && window.__sockets.length > n, raviSockets, 20000));
+check('Priya still sees Ravi spotlighted after his network change', await mainIs(b, ids.Ravi, 'spotlight'));
+
+// Priya chooses speaker view and reloads: a late joiner sees the spotlight, and her choice is remembered.
+await chooseLayout(b, 'speaker');
+await a.page.evaluate(() => window.meeting.setWaitingRoomEnabled(false));
+await b.page.goto(`${BASE}/${CODE}?debug=true`);
+await b.page.waitForSelector('[data-testid="display-name"]');
+// The name she used is remembered.
+if ((await b.page.$eval('[data-testid="display-name"]', (el) => el.value)) !== b.name) await b.page.type('[data-testid="display-name"]', b.name);
+await click(b, '[data-testid="join-button"]');
+const rejoined = await waitFor(b, () => !!document.querySelector('[data-testid="meeting-room"]'));
+check('Priya rejoins after a reload', rejoined, rejoined ? '' : await b.page.evaluate(() => `${window.meeting?.state} | ${document.body.innerText.slice(0, 300)}`));
+check('Late joiner Priya sees Ravi spotlighted', await mainIs(b, ids.Ravi, 'spotlight'));
+check('Her layout choice was remembered (speaker)', await b.page.evaluate(() => JSON.parse(localStorage.getItem('dmeet.preferences') ?? '{}').state?.layout === 'speaker'));
+
+await tileAction(a, '[data-testid="stage-main"]', 'tile-remove-spotlight');
+check('Host removes the spotlight: Ashok is back in gallery view', await waitFor(a, () => !document.querySelector('[data-testid="stage-main"]')));
+check('Priya is back in her speaker view', await waitFor(b, () => document.querySelector('[data-testid="stage-main"]')?.dataset.reason === 'speaker'));
+
+if (layers.simulcast) {
+  // Only the big tile gets the large layer; filmstrip tiles get the small one.
+  const sizes = () =>
+    b.page.evaluate(() => ({
+      main: document.querySelector('[data-testid="stage-main"] video')?.videoWidth ?? 0,
+      strip: [...document.querySelectorAll('[data-testid="stage-strip"] [data-testid="tile-remote"] video')].map((v) => v.videoWidth).filter((w) => w > 2),
+    }));
+  let s = await sizes();
+  for (let i = 0; i < 30 && !(s.main > 640 && s.strip.length && s.strip.every((w) => w <= 320)); i++) {
+    await sleep(500);
+    s = await sizes();
+  }
+  check('Speaker view: big tile above 640 px, filmstrip at 320 px or less', s.main > 640 && s.strip.length > 0 && s.strip.every((w) => w <= 320), JSON.stringify(s));
+}
+
+// Screenshots: desktop (English, light) and a phone (Arabic, dark), speaker view with the tile menu open.
+await chooseLayout(a, 'speaker');
+await a.page.waitForSelector('[data-testid="stage-main"]');
+await sleep(800);
+await shot(a, '10b-speaker-view');
+// From the keyboard, as someone without a mouse would: focus the tile's menu button, Enter opens it.
+await a.page.focus('[data-testid="stage-main"] [data-testid="tile-menu"]');
+await a.page.keyboard.press('Enter');
+await a.page.waitForSelector('[data-testid="tile-pin"]');
+await shot(a, '10c-tile-menu');
+problems = await axeProblems(a.page);
+check('Speaker view with the tile menu: no serious accessibility problems', !problems, problems);
+await a.page.keyboard.press('Escape');
+const escaped = await waitFor(a, () => !document.querySelector('[data-testid="tile-pin"]') && document.activeElement?.dataset.testid === 'tile-menu');
+check(
+  'Escape closes the menu and focus goes back to its button',
+  escaped,
+  escaped ? '' : await a.page.evaluate(() => `open: ${!!document.querySelector('[data-testid="tile-pin"]')}, focus: ${document.activeElement?.outerHTML.slice(0, 160)}`),
+);
+
+const lina = await browser('Lina', { theme: 'dark', language: 'ar' });
+await lina.page.setViewport({ width: 390, height: 844 });
+check('Lina joins on a phone (Arabic, dark)', await join(lina));
+await click(lina, '[data-testid="control-more"]');
+await lina.page.waitForSelector('[data-testid="layout-speaker"]');
+await click(lina, '[data-testid="layout-speaker"]');
+check(
+  'Phone speaker view: big tile with the filmstrip below',
+  await waitFor(lina, () => !!document.querySelector('[data-testid="stage-main"]') && !!document.querySelector('[data-testid="stage-strip"]')),
+);
+await sleep(1200);
+await shot(lina, '10d-phone-speaker-ar-dark');
+await click(lina, '[data-testid="stage-main"] [data-testid="tile-menu"]');
+await lina.page.waitForSelector('[data-testid="tile-pin"]');
+await shot(lina, '10e-phone-tile-menu-ar-dark');
+problems = await axeProblems(lina.page);
+check('Phone speaker view (Arabic, dark): no serious accessibility problems', !problems, problems);
+await lina.page.keyboard.press('Escape');
+
 // screen share
 const share = await a.page.evaluate(() =>
   window.meeting.startScreenShare().then(
@@ -339,10 +508,10 @@ await a.page.evaluate(() => window.meeting.endForAll());
 check('Priya sees "meeting has ended"', await waitFor(b, () => !!document.querySelector('[data-testid="ended-title"]')));
 await shot(b, '12-ended-dark');
 
-for (const u of [a, b, c]) {
+for (const u of [a, b, c, lina]) {
   const errs = u.errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED|Download the React DevTools/.test(e));
   check(`${u.name}: no console errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
 }
 console.log(`\n${results.filter((r) => r.ok).length}/${results.length} checks passed`);
-for (const u of [a, b, c]) await u.browser.close();
+for (const u of [a, b, c, lina]) await u.browser.close();
 process.exitCode = results.every((r) => r.ok) ? 0 : 1;

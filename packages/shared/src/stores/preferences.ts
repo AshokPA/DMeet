@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { detectLanguage, type Language } from '@dmeet/i18n';
+import type { LayoutChoice } from '../lib/stage-layout';
 import { persistStorage, rehydrators } from './storage';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
@@ -17,12 +18,15 @@ export interface PreferencesState {
   microphoneId: string;
   cameraId: string;
   speakerId: string;
+  /** Call layout: gallery (default), speaker, or auto (speaker view once gallery tiles get small). */
+  layout: LayoutChoice;
   setTheme: (theme: ThemePreference) => void;
   setLanguage: (language: Language) => void;
   setDisplayName: (name: string) => void;
   setMicEnabled: (on: boolean) => void;
   setCameraEnabled: (on: boolean) => void;
   setDevice: (kind: DeviceKind, id: string) => void;
+  setLayout: (layout: LayoutChoice) => void;
 }
 
 /** User preferences, persisted as "dmeet.preferences" on every platform. */
@@ -37,13 +41,16 @@ export const usePreferences = create<PreferencesState>()(
       microphoneId: '',
       cameraId: '',
       speakerId: '',
+      layout: 'gallery',
       setTheme: (theme) => set({ theme }),
       setLanguage: (language) => set({ language }),
       setDisplayName: (displayName) => set({ displayName }),
       setMicEnabled: (micEnabled) => set({ micEnabled }),
       setCameraEnabled: (cameraEnabled) => set({ cameraEnabled }),
       setDevice: (kind, id) => set({ [kind]: id }),
+      setLayout: (layout) => set({ layout }),
     }),
+    // Version stays 1: persist fills in fields that older saved data doesn't have (layout) from the defaults.
     { name: 'dmeet.preferences', version: 1, storage: createJSONStorage(() => persistStorage) },
   ),
 );

@@ -66,6 +66,7 @@ styles/index.css design tokens (light + .dark), fonts, animations
 - **Icons:** lucide-react only. Pass the component (`icon={Mic}`), not an element. Icons that point a direction (arrows, send) get `flipInRtl`, or `rtl:-scale-x-100`.
 - **Colors:** use the semantic tokens only: `bg-canvas`, `bg-surface`, `bg-surface-muted`, `text-fg`, `text-fg-muted`, `text-fg-subtle`, `border-border`, `bg-primary`, `bg-primary-soft`, `bg-danger`, `bg-tile` and so on. Never hard-code hex values or `dark:` color pairs. Both themes come from the CSS variables in `styles/index.css`. Video tiles stay dark in both themes.
 - **RTL:** use logical classes only: `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-`, `text-start`, `rounded-s-`/`rounded-e-`. Never use `ml`/`mr`/`left`/`right`. When something is centred with a translate, add an `rtl:` counterpart (see Tooltip).
+- **Layout:** what goes on the big tile and in the filmstrip is decided by `useStageLayout` / `stageLayout()` in `@dmeet/shared` (pin, then screen share, then spotlight, then the layout choice). `VideoStage` only measures the area and draws `GalleryLayout` or `StageLayout`. Tiles take a `participantId` and read their own participant, so a speaking ring re-renders one tile.
 - **State:**
   - Meeting data comes from `@dmeet/react` hooks.
   - Meeting actions are called on `useMeeting()` and wrapped in `run()` from `useRunAction()`, so errors show as toasts.
@@ -77,7 +78,7 @@ styles/index.css design tokens (light + .dark), fonts, animations
 - **Auth and roles:** `useAuth()` (who is signed in), `useCan()` and `portalPages()` from `@dmeet/shared`. Wrap portal pages in `<RequirePage page=…>`; the API checks permissions again.
 - **Brand and motion:** Lagoon (`primary`) and Coral (`accent`, `accent-soft`) on warm neutrals; the logo is `LogoMark` in `components/layout/Logo.tsx` (keep `public/favicon.svg` and `frontend/favicon.svg` in step). Animations: `animate-enter` (stagger with `animationDelay`), `animate-live`, `animate-drift`, `animate-bob`, the `lift` card utility, `sheen` on primary buttons, `<Aurora />` behind hero pages. All of it is switched off under prefers-reduced-motion.
 - **Charts:** series colors come from `--series-1…8` in `styles/index.css` (validated palette, light and dark); follow the dataviz skill.
-- **Tests:** keep the `data-testid` hooks that `tests/e2e/web.test.mjs` uses (display-name, join-button, meeting-room, tile-local/remote/screen, control-*, participant-row, chat-input, ended-title, preview). `?debug=true` exposes `window.meeting`.
+- **Tests:** keep the `data-testid` hooks that `tests/e2e/web.test.mjs` uses (display-name, join-button, meeting-room, tile-local/remote/screen, control-* (including control-layout and the phone control-more), participant-row (with data-participant) and its row-menu, chat-input, ended-title, preview; for layouts: stage-main (with data-participant and data-reason: pin, screen, spotlight or speaker), stage-strip, strip-more, tile-menu, tile-pin, tile-unpin, tile-spotlight, tile-remove-spotlight, badge-pinned, badge-spotlighted, layout-auto, layout-gallery, layout-speaker). `?debug=true` exposes `window.meeting`.
 
 ## Checks
 

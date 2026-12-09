@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
 import { useClickOutside } from '@/hooks/use-click-outside';
@@ -67,6 +67,17 @@ export function Popover({ trigger, children, side = 'bottom', align = 'center', 
       removeEventListener('scroll', update, true);
     };
   }, [open, side, align]);
+
+  // Closed with Escape or by choosing an item: focus would be lost with the content, so it goes back to the trigger.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) wasOpen.current = true;
+    else if (wasOpen.current) {
+      wasOpen.current = false;
+      const active = document.activeElement;
+      if (!active || active === document.body) triggerRef.current?.querySelector<HTMLElement>('button, [tabindex]')?.focus();
+    }
+  }, [open]);
 
   const api = { open, toggle, close };
   return (

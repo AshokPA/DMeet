@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Meeting, Participant } from '@dmeet/core';
 import { bindMeetingStore, createMeetingStore } from '../src/store';
+import { selectSpotlight } from '../src/hooks';
 
 /** Just enough of a Meeting for the store: its fields and its events. */
 function person(id: string, extra: Partial<Participant> = {}): Participant {
@@ -85,5 +86,23 @@ describe('meeting store', () => {
     off();
     m.emit('waitingRoomUpdated', [{ id: 'x' }]);
     assert.equal(store.getState().waitingRoom.length, 0);
+  });
+});
+
+describe('useSpotlight', () => {
+  it('lists the spotlighted people who are here, in order, and nobody for older servers', () => {
+    const m = fakeMeeting();
+    const ben = person('ben');
+    m.allParticipants.push(ben);
+    const store = createMeetingStore(m as unknown as Meeting);
+    const off = bindMeetingStore(m as unknown as Meeting, store);
+    assert.deepEqual(selectSpotlight(store.getState()), [], 'no spotlight field');
+    m.emit('meetingUpdated', { title: 'Room', locked: false, spotlight: ['away', 'ben'] });
+    assert.deepEqual(
+      selectSpotlight(store.getState()).map((p) => p.id),
+      ['ben'],
+      'someone reconnecting elsewhere is left out',
+    );
+    off();
   });
 });

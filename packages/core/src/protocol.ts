@@ -54,6 +54,12 @@ export interface MeetingInfo {
   startedAt: number;
   /** What participants may use. Company meetings set these; open meetings allow everything. */
   features?: MeetingFeatures;
+  /**
+   * Participant ids a host or co-host spotlighted for everyone, oldest first (at most 1 today; more later).
+   * Can name someone whose connection dropped: show them again when they're back. Absent from older
+   * servers: treat as [] (and don't offer spotlight there).
+   */
+  spotlight?: string[];
 }
 
 export interface MeetingFeatures {
@@ -264,7 +270,8 @@ export interface Requests {
   /**
    * The camera quality you want to receive from one participant (their simulcast layer). The SDK sends
    * this itself, from the app's wish (setVideoQuality) and your network. Ignored for someone who sends
-   * one size (their app didn't turn on simulcast).
+   * one size (their app didn't turn on simulcast). `participantId: '*'` sets the default for everyone you
+   * haven't asked about by id, in one request (cameras you have no tile for, for example).
    */
   'set-video-quality': { params: { participantId: string; quality: VideoQuality }; result: Record<string, never> };
 
@@ -283,6 +290,13 @@ export interface Requests {
   admit: { params: { participantId: string }; result: Record<string, never> };
   deny: { params: { participantId: string }; result: Record<string, never> };
   'admit-all': { params: Record<string, never>; result: Record<string, never> };
+  /**
+   * Spotlight someone for everyone (`on: true`), or remove their spotlight. Only people in the meeting.
+   * When the list is full (1 today), the oldest entry makes way. Changes go out as 'meeting-updated'.
+   */
+  'set-spotlight': { params: { participantId: string; on: boolean }; result: Record<string, never> };
+  /** Remove every spotlight. */
+  'clear-spotlight': { params: Record<string, never>; result: Record<string, never> };
 
   // Host only
   'set-role': { params: { participantId: string; role: Role }; result: Record<string, never> };

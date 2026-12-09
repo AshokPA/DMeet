@@ -103,6 +103,8 @@ const schemas = {
   admit: z.object({ participantId: id }),
   deny: z.object({ participantId: id }),
   'admit-all': empty,
+  'set-spotlight': z.object({ participantId: id, on: z.boolean() }),
+  'clear-spotlight': empty,
   'set-role': z.object({ participantId: id, role: z.enum(['host', 'cohost', 'participant']) }),
   'end-meeting': empty,
 } satisfies Record<Method, z.ZodType>;
@@ -182,6 +184,8 @@ const handlers: { [M in Exclude<Method, 'join'>]: { moderator?: boolean; run: Ha
   admit: { moderator: true, run: async ({ meeting, me }, p) => (await meeting.admit(me, p.participantId), ok) },
   deny: { moderator: true, run: ({ meeting, me }, p) => (meeting.deny(me, p.participantId), ok) },
   'admit-all': { moderator: true, run: async ({ meeting, me }) => (await meeting.admitAll(me), ok) },
+  'set-spotlight': { moderator: true, run: ({ meeting, me }, p) => (meeting.setSpotlight(me, p.participantId, p.on), ok) },
+  'clear-spotlight': { moderator: true, run: ({ meeting, me }) => (meeting.clearSpotlight(me), ok) },
 
   'set-role': { run: ({ meeting, me }, p) => (meeting.setRole(me, p.participantId, p.role), ok) },
   'end-meeting': {

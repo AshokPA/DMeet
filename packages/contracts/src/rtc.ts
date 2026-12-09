@@ -34,6 +34,7 @@ export const RTC_EVENT_TYPES = [
   'session.ended', // data: { reason: SessionEndReason }
   'meeting.locked',
   'meeting.unlocked',
+  'meeting.spotlight_changed', // data: { participantIds, action: 'on' | 'off' | 'clear' }; participantId = by, targetParticipantId = about (on/off)
   'waiting_room.toggled', // data: { enabled }
   // participant
   'participant.join_failed', // data: { code, message, name }
