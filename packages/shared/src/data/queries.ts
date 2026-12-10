@@ -1,6 +1,23 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateMeetingRequest, InviteRequest, MeetingDto, OrgDto, Page, UpdateMeRequest, UpdateMeetingRequest, UpdateMemberRequest, UpdateOrgRequest } from '@dmeet/contracts';
-import { useApi, useAuth } from '../auth/auth';
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import {
+  resolveMeetingSettings,
+  type CreateMeetingRequest,
+  type InviteRequest,
+  type MeetingDto,
+  type MeetingSettings,
+  type MeetingSettingsPatch,
+  type MeetingView,
+  type OrgDto,
+  type UpdateMeRequest,
+  type UpdateMeetingRequest,
+  type UpdateMemberRequest,
+  type UpdateOrgRequest,
+  type UpdatePersonalRoomRequest,
+} from '@dmeet/contracts';
+import { useApi, useAuth, useCan } from '../auth/auth';
+import { usePaged, type Callbacks } from './paged';
 
 /**
  * Server data for every DMeet app (web, desktop, React Native): TanStack Query hooks over the DMeet
@@ -11,9 +28,14 @@ export type MeetingScope = 'upcoming' | 'past' | 'all';
 export type SessionFilter = { meetingId?: string; all?: boolean; orgId?: string | null };
 
 export const queryKeys = {
+  /** Whether accounts need an invitation (changes only with a deploy). */
+  registrationOptions: () => ['registration-options'] as const,
   invitation: (token: string) => ['invitation', token] as const,
   org: (orgId: string) => ['org', orgId] as const,
-  members: (orgId: string) => ['members', orgId] as const,
+  /** Every page of the directory; add `q` for one search. */
+  members: (orgId: string, q?: string) => (q === undefined ? (['members', orgId] as const) : (['members', orgId, q] as const)),
+  /** The company's roles (Admin, Employee and custom ones). */
+  roles: (orgId: string) => ['roles', orgId] as const,
   invitations: (orgId: string) => ['invitations', orgId] as const,
   auditLog: (orgId: string) => ['audit', orgId] as const,
   platformOrgs: () => ['platform-orgs'] as const,
@@ -22,26 +44,20 @@ export const queryKeys = {
   session: (id: string) => ['session', id] as const,
   /** Where this account is signed in (not camera and microphone devices). */
   signedInDevices: () => ['signed-in-devices'] as const,
-  /** Every meetings list; add the company, scope and flag for one of them. */
-  meetings: (orgId?: string | null, scope?: MeetingScope, all?: boolean) => (orgId === undefined ? (['meetings'] as const) : (['meetings', orgId, scope, all] as const)),
+  /** Every meetings list; add the company, scope and view for one of them. */
+  meetings: (orgId?: string | null, scope?: MeetingScope, view?: MeetingView) => (orgId === undefined ? (['meetings'] as const) : (['meetings', orgId, scope, view] as const)),
   meeting: (id: string) => ['meeting', id] as const,
+  /** The signed-in person's one personal room: the same whichever company is active. */
+  personalRoom: (userId: string) => ['personal-room', userId] as const,
 };
 
-/** One list loaded a page at a time ("Load more"); `items` is every page so far. */
-function usePaged<T>(key: readonly unknown[], fetchPage: (cursor?: string) => Promise<Page<T>>, opts: { enabled?: boolean; refetchInterval?: number } = {}) {
-  const query = useInfiniteQuery({
-    queryKey: key,
-    queryFn: ({ pageParam }) => fetchPage(pageParam),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
-    ...opts,
-  });
-  return { ...query, items: query.data?.pages.flatMap((p) => p.items) ?? [] };
-}
-
-type Callbacks<T> = { onSuccess?: (data: T) => void };
-
 // ---------------------------------------------------------------- invitations and companies
+
+/** `invite` (accounts only from an invitation link) or `open`. Fetched once per app start. */
+export function useRegistrationOptions() {
+  const { api } = useApi();
+  return useQuery({ queryKey: queryKeys.registrationOptions(), queryFn: () => api.registrationOptions(), staleTime: Infinity, retry: 1 });
+}
 
 export function useInvitation(token: string | undefined, opts: { retry?: boolean } = {}) {
   const { api } = useApi();
@@ -68,19 +84,6 @@ export function useUpdateOrg(orgId: string, cb: Callbacks<OrgDto> = {}) {
   });
 }
 
-/** Creates a company and switches to it: everything cached belonged to the old one. */
-export function useCreateOrg(cb: Callbacks<unknown> = {}) {
-  const { api } = useApi();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) => api.createOrg(name),
-    onSuccess: (me) => {
-      void queryClient.invalidateQueries();
-      cb.onSuccess?.(me);
-    },
-  });
-}
-
 /** Switches the active company and refreshes everything. */
 export function useSwitchOrg() {
   const { api } = useApi();
@@ -91,17 +94,24 @@ export function useSwitchOrg() {
   });
 }
 
-export function useMembers(orgId: string) {
+/** The directory a page at a time, by name; `q` (debounce it) matches the start of a name or an email. */
+export function useMembers(orgId: string, q = '', opts: { enabled?: boolean } = {}) {
   const { api } = useApi();
-  return useQuery({ queryKey: queryKeys.members(orgId), queryFn: () => api.members(orgId) });
+  const search = q.trim();
+  return usePaged(queryKeys.members(orgId, search), (cursor) => api.members(orgId, { q: search || undefined, cursor }), opts);
 }
 
+/** Send the member's `updatedAt`: a `conflict` error means someone else changed them first. */
 export function useUpdateMember(orgId: string) {
   const { api } = useApi();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ memberId, body }: { memberId: string; body: UpdateMemberRequest }) => api.updateMember(orgId, memberId, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.members(orgId) }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.members(orgId) });
+      // Role member counts change with a role.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.roles(orgId) });
+    },
   });
 }
 
@@ -115,6 +125,16 @@ export function useInvite(orgId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: InviteRequest) => api.invite(orgId, body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.invitations(orgId) }),
+  });
+}
+
+/** A new link for an invitation (a fresh 48 hours); the old link stops working. The result carries `link`. */
+export function useResendInvitation(orgId: string) {
+  const { api } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.resendInvitation(orgId, id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.invitations(orgId) }),
   });
 }
@@ -167,10 +187,14 @@ export function useUpdateMe(cb: Callbacks<unknown> = {}) {
 
 // ---------------------------------------------------------------- meetings
 
-export function useMeetings(scope: MeetingScope, all: boolean) {
+/**
+ * `view` 'mine': meetings you organize, co-host or are invited to, in every company. 'company': every
+ * meeting of the active company (needs meetings.manage_all).
+ */
+export function useMeetings(scope: MeetingScope, view: MeetingView = 'mine') {
   const { api } = useApi();
   const orgId = useAuth((s) => s.me?.activeOrgId ?? null);
-  return usePaged(queryKeys.meetings(orgId, scope, all), (cursor) => api.meetings(scope, all, { cursor }));
+  return usePaged(queryKeys.meetings(orgId, scope, view), (cursor) => api.meetings(scope, view, { cursor }));
 }
 
 export function useMeeting(id: string) {
@@ -230,6 +254,125 @@ export function useCancelMeeting(id: string, cb: Callbacks<void> = {}) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.meeting(id) });
       cb.onSuccess?.();
     },
+  });
+}
+
+// ---------------------------------------------------------------- creating meetings and the personal room
+
+/**
+ * Where a new meeting from the home page goes: the active company if the person may create meetings
+ * there, otherwise their own personal workspace (everyone has one).
+ */
+export function useCreatesInPersonalWorkspace(): boolean {
+  const can = useCan();
+  return !can('meetings.create');
+}
+
+/**
+ * The options a new meeting starts from: platform defaults, then the saved defaults of where it is
+ * created (the active company, or the personal workspace). A personal workspace that isn't the active
+ * one can't be read from here, so it shows the platform defaults.
+ */
+export function useMeetingDefaults({ personalWorkspace = false }: { personalWorkspace?: boolean } = {}): MeetingSettings {
+  const me = useAuth((s) => s.me);
+  const activeIsPersonal = me?.memberships.find((m) => m.orgId === me.activeOrgId)?.orgType === 'personal';
+  const readable = !personalWorkspace || activeIsPersonal;
+  const org = useOrg(readable ? me?.activeOrgId : null);
+  return resolveMeetingSettings(org.data?.meetingDefaults, {});
+}
+
+export interface InstantMeetingOptions {
+  /** Only the options the person changed; the rest come from the saved defaults. */
+  settings?: MeetingSettingsPatch;
+  passcode?: string | null;
+  title?: string;
+}
+
+/**
+ * Starts an instant meeting with a localized title, in the active company or (when the person can't
+ * create there) their personal workspace. One idempotency key per hook: a double click or a retry
+ * after a lost answer gets the same meeting.
+ */
+export function useStartInstantMeeting(cb: Callbacks<MeetingDto> = {}) {
+  const { api } = useApi();
+  const { t } = useTranslation();
+  const name = useAuth((s) => s.me?.user.displayName ?? '');
+  const inPersonalWorkspace = useCreatesInPersonalWorkspace();
+  const saved = useMeetingSaved();
+  const [idempotencyKey, setKey] = useState(newKey);
+  return useMutation({
+    mutationFn: (o: InstantMeetingOptions = {}) =>
+      api.createMeeting(
+        {
+          type: 'instant',
+          title: o.title?.trim() || t('meetings.instantTitle', { name }),
+          settings: o.settings,
+          passcode: o.passcode || undefined,
+          inPersonalWorkspace: inPersonalWorkspace || undefined,
+        },
+        { idempotencyKey },
+      ),
+    onSuccess: (m) => {
+      saved(m);
+      setKey(newKey());
+      cb.onSuccess?.(m);
+    },
+  });
+}
+
+const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`);
+
+/** Your personal room, made the first time it is asked for. Only for signed-in people. */
+export function usePersonalRoom({ enabled = true }: { enabled?: boolean } = {}) {
+  const { api } = useApi();
+  const { t } = useTranslation();
+  const me = useAuth((s) => s.me);
+  return useQuery({
+    queryKey: queryKeys.personalRoom(me?.user.id ?? ''),
+    queryFn: () => api.personalRoom(t('meetings.personalRoom.ofName', { name: me!.user.displayName })),
+    enabled: !!me && enabled,
+    staleTime: 60_000,
+  });
+}
+
+function usePersonalRoomSaved() {
+  const queryClient = useQueryClient();
+  const userId = useAuth((s) => s.me?.user.id ?? '');
+  return (saved: MeetingDto) => {
+    queryClient.setQueryData(queryKeys.personalRoom(userId), saved);
+    queryClient.setQueryData(queryKeys.meeting(saved.id), saved);
+  };
+}
+
+/** Include the room's `updatedAt`: a `conflict` error means it changed elsewhere (it is reloaded). */
+export function useUpdatePersonalRoom(cb: Callbacks<MeetingDto> = {}) {
+  const { api } = useApi();
+  const saved = usePersonalRoomSaved();
+  const queryClient = useQueryClient();
+  const userId = useAuth((st) => st.me?.user.id ?? '');
+  return useMutation({
+    mutationFn: (body: UpdatePersonalRoomRequest) => api.updatePersonalRoom(body),
+    onSuccess: (m) => {
+      saved(m);
+      cb.onSuccess?.(m);
+    },
+    onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.personalRoom(userId) }),
+  });
+}
+
+/** A new link for your personal room; the old one stops working at once. */
+export function useRegeneratePersonalRoomCode(cb: Callbacks<MeetingDto> = {}) {
+  const { api } = useApi();
+  const saved = usePersonalRoomSaved();
+  const queryClient = useQueryClient();
+  const userId = useAuth((st) => st.me?.user.id ?? '');
+  return useMutation({
+    mutationFn: (updatedAt: string) => api.regeneratePersonalRoomCode(updatedAt),
+    onSuccess: (m) => {
+      saved(m);
+      cb.onSuccess?.(m);
+    },
+    onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.personalRoom(userId) }),
   });
 }
 

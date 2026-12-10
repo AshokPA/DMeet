@@ -1,14 +1,16 @@
 // End-to-end test of the DMeet SDK + server + media server through the reference web app.
-// Needs the whole stack running (media server, DMeet server on :4000, web app on :3000).
+// Needs the whole stack running (media server, DMeet server on :4000, reference app on :3000, and the
+// DMeet API with PostgreSQL and Valkey: the meeting is made there, and Ashok is its host by join ticket).
 // Usage: npm run test:e2e   (screenshots go to tests/e2e/shots)
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createMeeting, hostTicket } from './lib/api.mjs';
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('./shots', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
 const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const MEETING = 'e2e-' + Date.now().toString(36);
+const MEETING = (await createMeeting({ title: 'SDK e2e' })).code;
 const PAGE_URL = `http://localhost:3000/?m=${MEETING}&debug=true`;
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -17,9 +19,9 @@ const check = (name, ok, detail = '') => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function user(name) {
+async function user(name, url = PAGE_URL) {
   for (let attempt = 1; attempt <= 4; attempt++) {
-    const u = await launchUser(name);
+    const u = await launchUser(name, url);
     // Headless Chrome's fake camera sometimes stalls at 2x2 px: probe it first, relaunch if so.
     const good = await u.page.evaluate(async () => {
       const s = await navigator.mediaDevices.getUserMedia({ video: true });
@@ -45,7 +47,7 @@ async function user(name) {
   throw new Error('fake camera keeps stalling');
 }
 
-async function launchUser(name) {
+async function launchUser(name, url = PAGE_URL) {
   const browser = await puppeteer.launch({
     executablePath: CHROME,
     headless: 'new',
@@ -64,7 +66,7 @@ async function launchUser(name) {
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto(PAGE_URL);
+  await page.goto(url);
   return { name, browser, page, errors };
 }
 
@@ -97,13 +99,25 @@ const videoPlaying = (u, name) =>
     15000,
   );
 
-// 1. Join
-const a = await user('Ashok');
+// 0. A code DMeet never made is refused, and nothing is created
+{
+  const x = await launchUser('Eve', 'http://localhost:3000/?m=zzz-zzzz-zzz&debug=true');
+  await x.page.type('#display-name', 'Eve');
+  await x.page.click('#join-btn');
+  check('A made-up code is refused (meeting-not-found)', await waitFor(x, () => /no meeting with this code/.test(document.getElementById('join-error')?.textContent ?? '')));
+  await x.browser.close();
+}
+
+// 1. Join (Ashok is the organizer: his link carries a host ticket)
+const a = await user('Ashok', `${PAGE_URL}&t=${await hostTicket(MEETING)}`);
 check('Ashok joined', await waitFor(a, () => window.meeting?.state === 'joined'));
 const b = await user('Priya');
 check('Priya joined', await waitFor(b, () => window.meeting?.state === 'joined'));
 check('Cameras capturing', (await ensureCamera(a)) && (await ensureCamera(b)));
-check('Ashok (first) is host, Priya is participant', (await ev(a, () => window.meeting.local.role)) === 'host' && (await ev(b, () => window.meeting.local.role)) === 'participant');
+check(
+  'Ashok (host ticket) is host, Priya is participant',
+  (await ev(a, () => window.meeting.local.role)) === 'host' && (await ev(b, () => window.meeting.local.role)) === 'participant',
+);
 check('Ashok sees Priya video playing', await videoPlaying(a, 'Priya'));
 check('Priya sees Ashok video playing', await videoPlaying(b, 'Ashok'));
 check('Priya receives Ashok audio track', await waitFor(b, () => !!window.meeting.participants[0]?.audioTrack));

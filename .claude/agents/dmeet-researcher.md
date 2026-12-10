@@ -51,6 +51,7 @@ Use this structure in `docs/designs/<slug>.md` (create the file with a `# <Featu
 
 ## Rules
 
+- DMeet is its own video and audio conferencing product, with its own unique design. It is not a copy of any of these. Record their behaviour, rules, limits and API shape, but never propose copying their layouts, wording or look.
 - Use real sources and link every claim. If you couldn't find something, write "not found" and don't guess. Mark anything from memory as "(from general knowledge, not checked)".
 - Keep search queries generic, about the feature only. Never put the user's name, email, company or project details into a search or a URL.
 - Never name the open-source project that StreamHub is built from. Call it "StreamHub" or "the media server".

@@ -3,10 +3,21 @@ import {
   IDEMPOTENCY_HEADER,
   type Page,
   type ApiErrorBody,
+  type AcceptInvitationRequest,
   type AuditEntryDto,
   type AuthResponse,
+  type CreateCompanyRequest,
   type CreateMeetingRequest,
+  type CreateRoleRequest,
   type DeviceSessionDto,
+  type MeetingView,
+  type OwnerInvitationCreatedDto,
+  type OwnerInvitationRequest,
+  type PlatformCompanyCreatedDto,
+  type RegistrationOptionsDto,
+  type RoleDto,
+  type TransferOwnerRequest,
+  type UpdateRoleRequest,
   type InvitationDto,
   type InvitationPreviewDto,
   type InviteRequest,
@@ -19,6 +30,7 @@ import {
   type MemberDto,
   type OrgDto,
   type PlatformOrgDto,
+  type RegenerateCodeRequest,
   type RegisterRequest,
   type SessionDetailDto,
   type SessionSummaryDto,
@@ -26,6 +38,7 @@ import {
   type UpdateMeetingRequest,
   type UpdateMemberRequest,
   type UpdateOrgRequest,
+  type UpdatePersonalRoomRequest,
 } from '@dmeet/contracts';
 
 /** Paging for list methods: `cursor` is the previous page's `nextCursor`; `limit` is 1–100 (default 50). */
@@ -74,6 +87,9 @@ export class ApiClient {
 
   // ---------------------------------------------------------------- auth
 
+  /** Whether an account can be made without an invitation (`invite`: only from an invitation link). */
+  registrationOptions = () => this.call<RegistrationOptionsDto>('GET', '/auth/options', { auth: false });
+  /** Sign up. Needs `inviteToken` unless the server is in open mode (code `invitation-required`). */
   register(body: RegisterRequest) {
     return this.auth('/auth/register', body);
   }
@@ -119,28 +135,58 @@ export class ApiClient {
 
   // ---------------------------------------------------------------- companies
 
-  async createOrg(name: string): Promise<AuthResponse> {
-    return this.accept(await this.call<AuthResponse>('POST', '/orgs', { body: { name } }));
-  }
   org = (orgId: string) => this.call<OrgDto>('GET', `/orgs/${orgId}`);
   updateOrg = (orgId: string, body: UpdateOrgRequest) => this.call<OrgDto>('PATCH', `/orgs/${orgId}`, { body });
-  members = (orgId: string) => this.call<MemberDto[]>('GET', `/orgs/${orgId}/members`);
+  /** One page of the directory, by name. `q` matches the start of a name or an email. */
+  members = (orgId: string, query: { q?: string } & PageOptions = {}) =>
+    this.call<Page<MemberDto>>('GET', `/orgs/${orgId}/members`, { query: { ...query, q: query.q || undefined } });
   updateMember = (orgId: string, memberId: string, body: UpdateMemberRequest) => this.call<MemberDto>('PATCH', `/orgs/${orgId}/members/${memberId}`, { body });
   invite = (orgId: string, body: InviteRequest) => this.call<InvitationDto>('POST', `/orgs/${orgId}/invitations`, { body });
   invitations = (orgId: string) => this.call<InvitationDto[]>('GET', `/orgs/${orgId}/invitations`);
   revokeInvitation = (orgId: string, id: string) => this.call<void>('DELETE', `/orgs/${orgId}/invitations/${id}`);
+  /** A new link for a pending or lapsed invitation (a fresh 48 hours); the old link stops working. */
+  resendInvitation = (orgId: string, id: string) => this.call<InvitationDto>('POST', `/orgs/${orgId}/invitations/${id}/resend`, { body: {} });
+  /** Give your Super admin seat to an Admin (re-enter your password). You stay an Admin. */
+  async transferOwnership(orgId: string, body: TransferOwnerRequest): Promise<AuthResponse> {
+    return this.accept(await this.call<AuthResponse>('POST', `/orgs/${orgId}/owner/transfer`, { body }));
+  }
   invitation = (token: string) => this.call<InvitationPreviewDto>('GET', `/invitations/${encodeURIComponent(token)}`, { auth: false });
-  async acceptInvitation(token: string): Promise<AuthResponse> {
-    return this.accept(await this.call<AuthResponse>('POST', `/invitations/${encodeURIComponent(token)}/accept`));
+  /** `companyName` only with a Super admin invitation (the company name, confirmed or edited). */
+  async acceptInvitation(token: string, body: AcceptInvitationRequest = {}): Promise<AuthResponse> {
+    return this.accept(await this.call<AuthResponse>('POST', `/invitations/${encodeURIComponent(token)}/accept`, { body }));
   }
   /** One page, newest first. Pass the previous page's `nextCursor` for the next one. */
   auditLog = (orgId: string, page: PageOptions = {}) => this.call<Page<AuditEntryDto>>('GET', `/orgs/${orgId}/audit-log`, { query: { ...page } });
+
+  // ---------------------------------------------------------------- DMeet staff (platform)
+
   platformOrgs = (page: PageOptions = {}) => this.call<Page<PlatformOrgDto>>('GET', '/platform/orgs', { query: { ...page } });
+  /** A new company with nobody in it, and its Super admin invitation. Reuse `idempotencyKey` when retrying one create. */
+  createCompany = (body: CreateCompanyRequest, opts: { idempotencyKey?: string } = {}) =>
+    this.call<PlatformCompanyCreatedDto>('POST', '/platform/companies', { body, headers: opts.idempotencyKey ? { [IDEMPOTENCY_HEADER]: opts.idempotencyKey } : undefined });
+  /** A new Super admin link (the email may change) for a company nobody has joined yet. */
+  sendOwnerInvitation = (orgId: string, body: OwnerInvitationRequest) => this.call<OwnerInvitationCreatedDto>('POST', `/platform/companies/${orgId}/owner-invitation`, { body });
+  revokeOwnerInvitation = (orgId: string) => this.call<void>('DELETE', `/platform/companies/${orgId}/owner-invitation`);
+
+  // ---------------------------------------------------------------- roles (the active company)
+
+  roles = (orgId: string) => this.call<RoleDto[]>('GET', `/orgs/${orgId}/roles`);
+  /** Reuse `idempotencyKey` when retrying one create. */
+  createRole = (orgId: string, body: CreateRoleRequest, opts: { idempotencyKey?: string } = {}) =>
+    this.call<RoleDto>('POST', `/orgs/${orgId}/roles`, { body, headers: opts.idempotencyKey ? { [IDEMPOTENCY_HEADER]: opts.idempotencyKey } : undefined });
+  /** Send the role's `updatedAt`: if someone changed it since, this fails with code `conflict`. */
+  updateRole = (orgId: string, roleId: string, body: UpdateRoleRequest) => this.call<RoleDto>('PATCH', `/orgs/${orgId}/roles/${roleId}`, { body });
+  /** A role people hold needs `reassignTo` (otherwise code `role-in-use`). */
+  deleteRole = (orgId: string, roleId: string, reassignTo?: string) => this.call<void>('DELETE', `/orgs/${orgId}/roles/${roleId}`, { query: { reassignTo } });
 
   // ---------------------------------------------------------------- meetings
 
-  meetings = (scope: 'upcoming' | 'past' | 'all' = 'upcoming', all = false, page: PageOptions = {}) =>
-    this.call<Page<MeetingDto>>('GET', '/meetings', { query: { scope, all: all || undefined, ...page } });
+  /**
+   * `view` 'mine' (default): meetings you organize, co-host or are invited to, in every company.
+   * 'company': every meeting of the active company (needs meetings.manage_all).
+   */
+  meetings = (scope: 'upcoming' | 'past' | 'all' = 'upcoming', view: MeetingView = 'mine', page: PageOptions = {}) =>
+    this.call<Page<MeetingDto>>('GET', '/meetings', { query: { scope, view, ...page } });
   meeting = (id: string) => this.call<MeetingDto>('GET', `/meetings/${id}`);
   /**
    * `idempotencyKey`: reuse the same key when retrying one create (a double click, a lost answer)
@@ -151,12 +197,27 @@ export class ApiClient {
   /** Send the `updatedAt` you last saw: if someone changed it since, this fails with code `conflict`. */
   updateMeeting = (id: string, body: UpdateMeetingRequest) => this.call<MeetingDto>('PATCH', `/meetings/${id}`, { body });
   cancelMeeting = (id: string) => this.call<void>('DELETE', `/meetings/${id}`);
-  /** Resolves null when no company meeting has this code (an open meeting; the API answers 204). */
+  /** Resolves null when there is no such meeting (DMeet never made this code, or its link was replaced). Other failures reject. */
   async meetingPreview(code: string): Promise<MeetingPreviewDto | null> {
-    return (await this.call<MeetingPreviewDto | undefined>('GET', `/meetings/by-code/${encodeURIComponent(code)}`, { auth: 'optional' })) ?? null;
+    try {
+      return await this.call<MeetingPreviewDto>('GET', `/meetings/by-code/${encodeURIComponent(code)}`, { auth: 'optional' });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
   }
   joinTicket = (code: string, body: JoinTicketRequest = {}) =>
     this.call<JoinTicketResponse>('POST', `/meetings/by-code/${encodeURIComponent(code)}/join-ticket`, { body, auth: 'optional' });
+
+  // ---------------------------------------------------------------- your personal room (the same in every company)
+
+  /** Your one personal room, made on first use. `title` (localized) is used only when it is created. */
+  personalRoom = (title?: string) => this.call<MeetingDto>('GET', '/me/personal-room', { query: { title } });
+  /** Send the `updatedAt` you last saw: if it changed since, this fails with code `conflict`. */
+  updatePersonalRoom = (body: UpdatePersonalRoomRequest) => this.call<MeetingDto>('PATCH', '/me/personal-room', { body });
+  /** A new link for your personal room; the old one stops working at once. */
+  regeneratePersonalRoomCode = (updatedAt: RegenerateCodeRequest['updatedAt']) =>
+    this.call<MeetingDto>('POST', '/me/personal-room/regenerate-code', { body: { updatedAt } satisfies RegenerateCodeRequest });
 
   // ---------------------------------------------------------------- insights
 

@@ -3,7 +3,8 @@
  * - reads live-session events from the Valkey list the DMeet server writes (dmeet:rtc-events) and stores them;
  * - runs the Meeting Insights detector a few seconds behind, and again when a session ends (queue "insights");
  * - sends email (queue "email"). Without an email provider it logs the message instead;
- * - deletes data past its retention period once a day (queue "maintenance", see retention.ts).
+ * - deletes data past its retention period once a day (queue "maintenance", see retention.ts);
+ * - keeps the meeting policies in Valkey in step with the database every 5 minutes (see policy-sync.ts).
  */
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -14,6 +15,7 @@ import { config } from './config.js';
 import { ingestBatch } from './ingest.js';
 import { runDetector } from './insights/run.js';
 import { metrics, startMetricsServer } from './metrics.js';
+import { syncPolicies, writeTombstone } from './policy-sync.js';
 import { runRetention } from './retention.js';
 
 const valkeyUrl = config.valkeyUrl;
@@ -47,6 +49,9 @@ async function scheduleDetection(sessionId: string, final: boolean) {
 let running = true;
 const reader = new Redis(valkeyUrl, { maxRetriesPerRequest: null });
 reader.on('error', (err) => log.warn({ err: err.message }, 'valkey error'));
+// A second connection for writes: `reader` spends its time blocked waiting for events.
+const writer = new Redis(valkeyUrl, { maxRetriesPerRequest: 2 });
+writer.on('error', (err) => log.warn({ err: err.message }, 'valkey error'));
 const PROCESSING = `${RTC_EVENTS_QUEUE}:processing:${config.workerName}`;
 /** Batches that failed this many times in a row are set aside, so one bad batch can't block the rest. */
 const MAX_ATTEMPTS = 5;
@@ -81,7 +86,7 @@ async function readEvents() {
         }
       }
       const timer = metrics.ingestSeconds.startTimer();
-      const { sessions, ended } = await ingestBatch(db, log, batch);
+      const { sessions, ended, endedMeetings } = await ingestBatch(db, log, batch);
       timer();
       // Stored: now the batches can leave the processing list.
       await reader.del(PROCESSING);
@@ -89,6 +94,11 @@ async function readEvents() {
       metrics.eventsIngested.inc(batch.length);
       for (const id of sessions) if (!ended.has(id)) await scheduleDetection(id, false);
       for (const id of ended) await scheduleDetection(id, true);
+      // The link of an instant meeting that just ended stops working (a lost write is repaired by the resync).
+      for (const m of endedMeetings)
+        await writeTombstone(writer, m.code, 'ended', m.meetingId).catch((err: Error) =>
+          log.warn({ err: err.message, meeting: m.meetingId }, 'could not close an ended meeting link'),
+        );
       log.debug({ events: batch.length, sessions: sessions.size }, 'stored events');
     } catch (err) {
       if (!running) break;
@@ -143,7 +153,20 @@ const maintenanceQueue = new Queue('maintenance', {
 void maintenanceQueue
   .upsertJobScheduler('retention-daily', { pattern: '17 3 * * *' }, { name: 'retention' })
   .catch((err: Error) => log.error({ err: err.message }, 'could not schedule the retention job'));
-const maintenanceWorker = new Worker('maintenance', async () => runRetention(db, log, config.retention), { connection });
+// Meeting policies in Valkey, every 5 minutes (the job id keeps one schedule however many workers run).
+void maintenanceQueue
+  .upsertJobScheduler('policy-sync', { every: 5 * 60_000 }, { name: 'policy-sync' })
+  .catch((err: Error) => log.error({ err: err.message }, 'could not schedule the policy sync'));
+const maintenanceWorker = new Worker(
+  'maintenance',
+  async (job) => {
+    if (job.name !== 'policy-sync') return runRetention(db, log, config.retention);
+    const result = await syncPolicies(db, writer, log);
+    metrics.policySyncs.inc({ mode: result.mode });
+    return result;
+  },
+  { connection },
+);
 
 for (const w of [insightsWorker, emailWorker, maintenanceWorker]) {
   w.on('failed', (job, err) => {
@@ -162,6 +185,7 @@ async function stop() {
   await Promise.allSettled([insightsWorker.close(), emailWorker.close(), maintenanceWorker.close(), insightsQueue.close(), maintenanceQueue.close()]);
   stopMetrics();
   reader.disconnect();
+  writer.disconnect();
   await closeDb();
   process.exit(0);
 }

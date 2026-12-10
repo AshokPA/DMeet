@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { LogOut, Menu as MenuIcon, UserRound, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { portalPages, useApi, useAuth, useRunAction, useSwitchOrg, type PortalPage } from '@dmeet/shared';
+import { membershipLabel, portalPages, useApi, useAuth, useRunAction, useSwitchOrg, type PortalPage } from '@dmeet/shared';
 import { Avatar, Badge, IconButton, Menu, MenuItem, Popover, Select, Spinner, Typography } from '@/components/ui';
 import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
 import { Logo } from '@/components/layout/Logo';
@@ -116,12 +116,12 @@ function CompanySwitcher() {
         </Typography>
       )}
       <div className="flex flex-wrap gap-1">
-        {me.role && (
-          <Badge tone="primary" data-testid="my-role">
-            {t(`roles.${me.role}`)}
+        {active?.orgType === 'company' && (
+          <Badge tone={active.isOwner ? 'accent' : 'primary'} data-testid="my-role">
+            {membershipLabel(active, t)}
           </Badge>
         )}
-        {me.user.platformRole === 'superadmin' && <Badge tone="warning">{t('roles.superadmin')}</Badge>}
+        {me.user.platformRole === 'platform_admin' && <Badge tone="warning">{t('roles.platformAdmin')}</Badge>}
       </div>
     </div>
   );

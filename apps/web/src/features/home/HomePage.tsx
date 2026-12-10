@@ -1,17 +1,14 @@
-import { useNavigate } from '@tanstack/react-router';
-import { MonitorUp, ShieldCheck, Sparkles, Video, type LucideIcon } from 'lucide-react';
+import { MonitorUp, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Button, Card, Typography } from '@/components/ui';
+import { Card, Typography } from '@/components/ui';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { Aurora } from '@/components/layout/Aurora';
-import { generateMeetingCode } from '@dmeet/shared';
 import { HeroPreview } from './HeroPreview';
 import { JoinByCodeForm } from './JoinByCodeForm';
+import { NewMeetingMenu } from './NewMeetingMenu';
 
 export function HomePage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const startMeeting = () => void navigate({ to: '/$meetingId', params: { meetingId: generateMeetingCode() } });
 
   return (
     <div className="relative isolate flex min-h-full flex-col">
@@ -26,9 +23,7 @@ export function HomePage() {
             </Typography>
           </div>
           <div className="flex animate-enter flex-col gap-3 [animation-delay:90ms] sm:flex-row sm:items-start">
-            <Button size="lg" startIcon={Video} onClick={startMeeting}>
-              {t('home.newMeeting')}
-            </Button>
+            <NewMeetingMenu />
             <JoinByCodeForm />
           </div>
           <div className="grid gap-3 pt-4 sm:grid-cols-3">

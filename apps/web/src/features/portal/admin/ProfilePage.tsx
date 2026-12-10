@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MonitorSmartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useAuth, useErrorMessage, useFormat, useNotifier, usePreferences, useRevokeDevice, useRunAction, useSignedInDevices, useUpdateMe } from '@dmeet/shared';
+import { membershipLabel, useAuth, useErrorMessage, useFormat, useNotifier, usePreferences, useRevokeDevice, useRunAction, useSignedInDevices, useUpdateMe } from '@dmeet/shared';
 import { Badge, Button, Card, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { PageHeader } from '../PortalLayout';
@@ -52,7 +52,7 @@ export function ProfilePage() {
             {me.memberships.map((m) => (
               <li key={m.orgId} className="flex items-center justify-between gap-3 text-sm">
                 <span dir="auto">{m.orgType === 'personal' ? t('portal.personal') : m.orgName}</span>
-                <Badge>{t(`roles.${m.role}`)}</Badge>
+                {m.orgType === 'company' && <Badge tone={m.isOwner ? 'accent' : 'neutral'}>{membershipLabel(m, t)}</Badge>}
               </li>
             ))}
           </ul>

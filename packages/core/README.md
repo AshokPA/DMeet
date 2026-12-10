@@ -29,14 +29,15 @@ npm install @dmeet/core
 import { DMeet } from '@dmeet/core';
 
 const dmeet = new DMeet({ serverUrl: 'wss://meet.example.com' });
-const meeting = dmeet.meeting('team-standup');
+// The code of a meeting made in the DMeet portal or API (the server never makes one from a made-up code).
+const meeting = dmeet.meeting('abc-defg-hij');
 
 meeting.on('participantJoined', (p) => addTile(p));
 meeting.on('participantUpdated', (p) => updateTile(p));
 meeting.on('participantLeft', ({ participant }) => removeTile(participant));
 meeting.on('ended', ({ reason }) => showEndScreen(reason));
 
-await meeting.join({ displayName: 'Priya' });
+await meeting.join({ displayName: 'Priya', token: ticket }); // a join ticket from the API, see below
 addTile(meeting.local); // your own preview
 
 function updateTile(p) {
@@ -83,7 +84,7 @@ new DMeet({
 
 | Member | Description |
 |---|---|
-| `meeting(id)` | Returns a `Meeting`. The id can use letters, digits, `-` and `_`, up to 64 characters. The meeting is created on the server when the first person joins. |
+| `meeting(id)` | Returns a `Meeting`. The id can use letters, digits, `-` and `_`, up to 64 characters. The meeting must exist in the DMeet API: the DMeet server admits a code only with a join ticket or the policy the API published for it, and `join()` rejects with `meeting-not-found` otherwise. |
 | `devices.list()` | `{ microphones, cameras, speakers }`. Device names are empty until the user grants permission. |
 | `devices.requestPermissions({ audio, video })` | Asks for permission up front, for example on a device-check screen. |
 | `devices.onChange(fn)` | Called when a device is plugged in or removed. Returns an unsubscribe function. |
@@ -109,10 +110,11 @@ await meeting.leave();
 
 If you can't get a camera or microphone, the join still goes ahead without it, and the problem is reported through the `mediaError` event.
 
-**Company meetings.** Meetings created in the DMeet portal or API can require sign-in, company membership or a passcode. Get a join ticket from the DMeet API and pass it as `token`:
+**Join tickets.** Every meeting is created in the DMeet portal or API, and can require sign-in, company membership or a passcode. A meeting open to anyone can be joined without a ticket; otherwise get a join ticket from the DMeet API and pass it as `token` (the organizer needs one to join as host):
 
 ```ts
-// GET /api/v1/meetings/by-code/:code answers 204 for an open meeting (no ticket needed).
+// GET /api/v1/meetings/by-code/:code says whether the meeting exists and can be joined (404: no such meeting;
+// status 'ended' or 'cancelled': it's over).
 const res = await fetch(`/api/v1/meetings/by-code/${code}/join-ticket`, {
   method: 'POST',
   headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
@@ -141,6 +143,7 @@ The ticket sets your name, role (the organizer joins as host, co-hosts as co-hos
 | `messages` | Chat history, including messages sent before you joined |
 | `waitingRoom` | People waiting to be admitted (hosts and co-hosts only) |
 | `isJoined`, `canModerate`, `isMicEnabled`, `isCameraEnabled`, `isScreenSharing` | Shortcuts |
+| `canShareScreen` | False when the meeting lets only hosts and co-hosts share (`info.features.screenShare === "hosts"`) and you aren't one. Use it to turn off your Present button. |
 | `isSimulcast` | You send your camera in three sizes (the `simulcast` option of `new DMeet()`) |
 
 ### Your media
@@ -149,7 +152,7 @@ The ticket sets your name, role (the organizer joins as host, co-hosts as co-hos
 |---|---|
 | `setMicEnabled(on)` | Mute or unmute. |
 | `setCameraEnabled(on)` | Turning the camera off releases it, so the camera light goes off. |
-| `startScreenShare({ audio })` / `stopScreenShare()` | Shares alongside your camera. Stopping from the browser's own "Stop sharing" bar also works. |
+| `startScreenShare({ audio })` / `stopScreenShare()` | Shares alongside your camera. Stopping from the browser's own "Stop sharing" bar also works. Rejects with `forbidden`, before the screen picker opens, when `canShareScreen` is false; the DMeet server checks again. |
 | `switchMicrophone(deviceId)` / `switchCamera(deviceId)` | Changes device mid-call without renegotiating. |
 | `flipCamera()` | Switches between front and back camera (mobile). |
 | `setVideoQuality(participantId, quality)` | `'low'`, `'medium'` or `'high'`: the size of someone's camera you want to receive, for example `'low'` for a thumbnail. Has an effect for people who send simulcast; for others it is kept and does nothing. The SDK also steps quality down by itself when your network loses packets, and back up when it recovers; you get the lower of the two. Rejects with `not-found` for someone not in the meeting. `participantId` `'*'` sets the default for everyone you haven't asked about, in one request: `setVideoQuality('*', 'low')` makes cameras you show no tile for arrive small, while each tile asks for its own size. Kept across reconnects; servers before this release reject `'*'` with `not-found`. |
@@ -238,7 +241,9 @@ Every failure is a `DMeetError` with `code`, `message` and, when there is one, t
 | `invalid-state` | Called at the wrong time, for example `setMicEnabled` before `join` |
 | `forbidden` | Your role can't do that |
 | `rate-limited` | Too many requests too fast: on average more than 20 a second, or more than 3 chat messages, reactions or hand changes a second. Wait a moment and try again. A client that keeps flooding is disconnected. |
-| `meeting-locked`, `denied`, `meeting-ended`, `meeting-full` | Join refused |
+| `meeting-locked`, `denied`, `meeting-ended`, `meeting-full` | Join refused. `meeting-ended` is also the answer for a meeting that ended or was cancelled in the API. |
+| `meeting-not-found` | No such meeting: the code was never made in the DMeet API, or it was replaced by a new one. Show a "check the link" page, not a retry. |
+| `service-unavailable` | The DMeet server can't check the meeting right now (its policy store is down). Try again in a moment. |
 | `ticket-required`, `ticket-invalid` | The meeting needs a join ticket, or the one given is wrong or expired |
 | `not-found`, `invalid-request`, `not-joined`, `already-joined` | Bad request |
 | `media-server-error`, `internal-error` | A server-side problem |
@@ -254,7 +259,7 @@ try {
 
 ## Reconnecting
 
-If the network drops, the state goes to `reconnecting`, and the SDK rejoins in the background, retrying for about 25 seconds. The server holds your seat for 30 seconds. You keep your id, role and chat history. Show a banner while `state === 'reconnecting'`. If the SDK can't get back in, you get `ended` with reason `connection-lost`.
+If the network drops, the state goes to `reconnecting`, and the SDK rejoins in the background, retrying for about 25 seconds. The server holds your seat for 30 seconds. You keep your id, role and chat history. Show a banner while `state === 'reconnecting'`. If the SDK can't get back in, you get `ended` with reason `connection-lost`. It stops at once, without retrying, when the rejoin is refused with `meeting-ended`, `meeting-not-found`, `ticket-invalid`, `denied` or `meeting-locked`, and `ended.error` is that refusal; `service-unavailable` and connection errors are retried.
 
 **Network changes** (Wi-Fi to mobile data, a VPN going up, a new Wi-Fi network) don't drop the call:
 

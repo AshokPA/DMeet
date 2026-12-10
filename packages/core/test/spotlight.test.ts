@@ -196,6 +196,29 @@ describe('spotlight', () => {
   });
 });
 
+describe('screen share limited to hosts', () => {
+  const hostsOnly = { ...info([]), features: { chat: true, reactions: true, screenShare: 'hosts' as const } };
+
+  it('refuses a participant with forbidden before the screen picker opens', async () => {
+    const { meeting, socket } = await joined('participant');
+    assert.equal(meeting.canShareScreen, true);
+    socket().event('meeting-updated', hostsOnly);
+    assert.equal(meeting.canShareScreen, false);
+    const publishes = requests(socket(), 'publish').length;
+    // No getDisplayMedia in this fake: reaching the picker would fail with another code.
+    await rejectsWith(meeting.startScreenShare(), 'forbidden');
+    assert.equal(requests(socket(), 'publish').length, publishes);
+    await meeting.leave();
+  });
+
+  it('lets hosts and co-hosts share', async () => {
+    const { meeting, socket } = await joined('cohost');
+    socket().event('meeting-updated', hostsOnly);
+    assert.equal(meeting.canShareScreen, true);
+    await meeting.leave();
+  });
+});
+
 describe("default video quality ('*')", () => {
   const qualities = (s: FakeSocket) => requests(s, 'set-video-quality') as { participantId: string; quality: VideoQuality }[];
 

@@ -16,10 +16,10 @@ if (!email) {
 const { db, close } = createDb();
 const [user] = await db
   .update(users)
-  .set({ platformRole: revoke ? 'none' : 'superadmin' })
+  .set({ platformRole: revoke ? 'none' : 'platform_admin' })
   .where(eq(users.email, email))
   .returning();
-if (!user) console.error(`No account with the email ${email}. Register it first.`);
+if (!user) console.error(`No account with the email ${email}. Create it with create-account first.`);
 else {
   await db
     .insert(auditLogs)

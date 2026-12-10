@@ -4,7 +4,7 @@
  */
 import { and, eq, isNull, lt, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
-import type { ParticipantJoinedData, QualitySample, RtcEventRecord } from '@dmeet/contracts';
+import type { ParticipantJoinedData, QualitySample, RtcEventRecord, SessionEndReason } from '@dmeet/contracts';
 import { meetings, participantConnections, qualitySamples, rtcEvents, rtcSessions, sessionParticipants, type Db } from '@dmeet/db';
 
 const d = (ms: number) => new Date(ms);
@@ -42,9 +42,24 @@ export function parseUserAgent(ua: string | null | undefined): { browser: string
   return { browser, os };
 }
 
-export async function ingestBatch(db: Db, log: Logger, batch: RtcEventRecord[]): Promise<{ sessions: Set<string>; ended: Set<string> }> {
+/**
+ * An instant meeting's link ends with the meeting: when the host ends it or everyone has left. A server
+ * restart, a lost media server or an error doesn't end it, so people can come back.
+ */
+export function instantEndStatus(reason: SessionEndReason | string | null): 'ended' | 'scheduled' {
+  return reason === 'host_ended' || reason === 'all_left' ? 'ended' : 'scheduled';
+}
+
+/** An instant meeting whose link just ended: the caller leaves a tombstone, so the DMeet server refuses it. */
+export interface EndedMeeting {
+  meetingId: string;
+  code: string;
+}
+
+export async function ingestBatch(db: Db, log: Logger, batch: RtcEventRecord[]): Promise<{ sessions: Set<string>; ended: Set<string>; endedMeetings: EndedMeeting[] }> {
   const sessions = new Set<string>();
   const ended = new Set<string>();
+  const endedMeetings: EndedMeeting[] = [];
   const known = new Set<string>();
 
   /** Rows that reference a session need it to exist (session.started may have been lost). */
@@ -139,7 +154,8 @@ export async function ingestBatch(db: Db, log: Logger, batch: RtcEventRecord[]):
             await db
               .update(meetings)
               .set({ status: 'live' })
-              .where(and(eq(meetings.id, data.meetingId), sql`${meetings.status} <> 'cancelled'`));
+              // An instant meeting that ended stays ended (a join in the second before its tombstone can't revive it).
+              .where(and(eq(meetings.id, data.meetingId), sql`${meetings.status} <> 'cancelled'`, sql`not (${meetings.type} = 'instant' and ${meetings.status} = 'ended')`));
           break;
         }
         case 'session.ended': {
@@ -150,12 +166,16 @@ export async function ingestBatch(db: Db, log: Logger, batch: RtcEventRecord[]):
             .where(eq(rtcSessions.id, e.sessionId!))
             .returning();
           if (row?.meetingId) {
-            const m = await db.query.meetings.findFirst({ where: eq(meetings.id, row.meetingId), columns: { type: true, status: true } });
-            if (m && m.status !== 'cancelled')
+            const m = await db.query.meetings.findFirst({ where: eq(meetings.id, row.meetingId), columns: { type: true, status: true, code: true } });
+            if (m && m.status !== 'cancelled') {
+              const status = m.type === 'instant' ? instantEndStatus(row.endReason) : 'scheduled';
+              // updated_at moves only when the link ends, so the incremental policy resync can repair a lost tombstone.
               await db
                 .update(meetings)
-                .set({ status: m.type === 'instant' ? 'ended' : 'scheduled' })
+                .set(status === 'ended' ? { status, updatedAt: new Date() } : { status })
                 .where(eq(meetings.id, row.meetingId));
+              if (status === 'ended') endedMeetings.push({ meetingId: row.meetingId, code: m.code });
+            }
           }
           ended.add(e.sessionId!);
           break;
@@ -293,5 +313,5 @@ export async function ingestBatch(db: Db, log: Logger, batch: RtcEventRecord[]):
   if (raw.length) await db.insert(rtcEvents).values(raw).onConflictDoNothing();
   if (quality.length) await db.insert(qualitySamples).values(quality);
   for (const id of sessions) await db.update(rtcSessions).set({ lastEventAt: new Date() }).where(eq(rtcSessions.id, id));
-  return { sessions, ended };
+  return { sessions, ended, endedMeetings };
 }

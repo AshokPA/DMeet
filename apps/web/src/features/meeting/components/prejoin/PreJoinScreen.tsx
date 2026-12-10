@@ -17,7 +17,7 @@ import { useCameraPreview } from '../../hooks/use-camera-preview';
 import { PreviewTile } from './PreviewTile';
 
 export interface PreJoinScreenProps {
-  /** Company meeting preview and join ticket (useMeetingAccess). */
+  /** The meeting preview and join ticket (useMeetingAccess). */
   access: MeetingAccess;
   joining: boolean;
   error: unknown;
@@ -42,7 +42,6 @@ export function PreJoinScreen({ access, joining, error, onJoin }: PreJoinScreenP
   // Company meetings use the account name of signed-in people.
   const accountName = preview && me ? me.user.displayName : null;
   const needsSignIn = !!preview && preview.signInRequired && !access.signedIn;
-  const cancelled = preview?.status === 'cancelled';
   const showPasscode = !!preview?.passcodeRequired && !needsSignIn;
   const busy = joining || preparing;
   const [nameError, setNameError] = useState('');
@@ -84,7 +83,7 @@ export function PreJoinScreen({ access, joining, error, onJoin }: PreJoinScreenP
   useEffect(() => {
     if (queued && !access.loading) {
       setQueued(false);
-      if (!needsSignIn && !cancelled) void join();
+      if (!needsSignIn) void join();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queued, access.loading]);
@@ -192,11 +191,6 @@ export function PreJoinScreen({ access, joining, error, onJoin }: PreJoinScreenP
                 </Link>
               </div>
             )}
-            {cancelled && (
-              <div role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger-soft-fg">
-                {t('meetingAccess.cancelled')}
-              </div>
-            )}
             {!!accessError && (
               <div role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger-soft-fg" data-testid="access-error">
                 {errorMessage(accessError)}
@@ -212,7 +206,7 @@ export function PreJoinScreen({ access, joining, error, onJoin }: PreJoinScreenP
                 {t('prejoin.notSupported')}
               </div>
             )}
-            <Button type="submit" size="lg" fullWidth endIcon={ArrowRight} loading={busy || queued} disabled={!supported || needsSignIn || cancelled} data-testid="join-button">
+            <Button type="submit" size="lg" fullWidth endIcon={ArrowRight} loading={busy || queued} disabled={!supported || needsSignIn} data-testid="join-button">
               {busy ? t('prejoin.joining') : t('prejoin.join')}
             </Button>
           </form>

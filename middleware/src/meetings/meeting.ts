@@ -68,7 +68,7 @@ export class Meeting {
   locked = false;
   waitingRoomEnabled = false;
   ended = false;
-  /** Set for company meetings (from the join ticket or the API's published policy); null for open meetings. */
+  /** Set from the join ticket or the API's published policy: every meeting has one now (only the API makes meetings). Null only in unit tests. */
   policy: MeetingPolicy | null = null;
 
   private sessionRecorded = false;
@@ -201,7 +201,6 @@ export class Meeting {
 
   private async tryJoin(client: ClientConnection, params: JoinParams, identity: Identity): Promise<JoinResult> {
     if (this.ended) throw new RequestError('meeting-ended', 'This meeting has ended.');
-    if (this.policy?.cancelled) throw new RequestError('meeting-ended', 'This meeting was cancelled.');
 
     // Someone whose socket dropped a moment ago comes back in place, media and all when their client kept it.
     const away = this.findAway(params.resumeToken, identity.userId);
@@ -360,6 +359,11 @@ export class Meeting {
     this.broadcast('participant-updated', p.info());
   }
 
+  /** Someone holding a seat here (in the room, away for a moment, or just dropped) has this resume token. */
+  knowsResumeToken(token: string): boolean {
+    return this.resumable.has(token) || [...this.participants.values()].some((p) => p.resumeToken === token);
+  }
+
   private findAway(resumeToken: string | undefined, userId: string | null | undefined): Participant | null {
     const away = [...this.participants.values()].filter((p) => p.away);
     return (resumeToken && away.find((p) => p.resumeToken === resumeToken)) || (userId && away.find((p) => p.identity.userId === userId)) || null;
@@ -416,7 +420,7 @@ export class Meeting {
     this.emit('media.slow_link', { participantId: p.id, connectionId: p.connectionId ?? undefined, severity: 'warning', data: info });
   }
 
-  /** Grant the ticket's role. Open meetings: the first person in hosts, as before. */
+  /** Grant the ticket's role. Without a known policy (unit tests only), the first person in hosts. */
   private assignRole(p: Participant): void {
     const granted = p.identity.ticketRole;
     if (granted === 'host') {

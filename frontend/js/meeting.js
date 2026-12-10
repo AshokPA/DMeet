@@ -1,12 +1,18 @@
 /* DMeet web app: a reference UI built on @dmeet/core.
  *
  * Everything meeting-related goes through the SDK; this file only renders.
- * URL options: ?m=<meeting id> (default "demo"), ?debug=true (SDK logs + window.meeting).
+ * URL options: ?m=<meeting code> (default "demo", which only works if the API made it), ?t=<join ticket>, ?debug=true (SDK logs + window.meeting).
+ *
+ * Meetings exist only once the DMeet API made them (the portal, or POST /api/v1/meetings): a made-up
+ * code is refused with 'meeting-not-found'. Join a meeting that is open to anyone with just its code;
+ * otherwise pass a join ticket from POST /api/v1/meetings/by-code/<code>/join-ticket as ?t= (it says
+ * who you are, for example the host).
  */
 import { DMeet } from '/sdk/index.js';
 
 const params = new URLSearchParams(location.search);
 const MEETING_ID = params.get('m') || 'demo';
+const TICKET = params.get('t') || undefined;
 const DEBUG = params.get('debug') === 'true';
 
 const dmeet = new DMeet({
@@ -70,7 +76,7 @@ async function onJoinSubmit(event) {
 	if (DEBUG) window.meeting = meeting;
 	wireMeetingEvents(meeting);
 	try {
-		await meeting.join({ displayName: name });
+		await meeting.join({ displayName: name, token: TICKET });
 	} catch (err) {
 		if (meeting.state === 'ended' && err.code !== 'denied') {
 			// Back to the lobby so they can try again.
@@ -85,6 +91,9 @@ function joinErrorText(err) {
 	switch (err.code) {
 		case 'meeting-locked': return 'This meeting is locked.';
 		case 'meeting-ended': return 'This meeting has ended.';
+		case 'meeting-not-found': return 'There is no meeting with this code. Check the link.';
+		case 'service-unavailable': return 'The meeting can\x27t be checked right now. Try again in a moment.';
+		case 'ticket-required': return 'This meeting needs a join ticket (?t=).';
 		case 'connection-failed': return 'Could not reach the meeting server.';
 		case 'media-server-error': return 'The meeting server is having trouble. Try again in a moment.';
 		default: return err.message || 'Could not join the meeting.';

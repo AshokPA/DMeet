@@ -68,7 +68,6 @@ Priorities:
 
 ### Meetings and events
 
-- [ ] Personal meeting room with a fixed link (Zoom, general)
 - [ ] Calendar integration: Google and Microsoft 365, invitations (Zoom) (in plan)
 - [ ] Registration before joining, with custom questions (Zoom)
 - [ ] Webinars: view-only attendees, panelists, Q&A (Zoom)

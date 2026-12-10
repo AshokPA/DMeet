@@ -38,6 +38,11 @@ const schema = z.object({
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent']).default('info'),
   /** Port for /metrics, served on 127.0.0.1 only. 0 turns metrics off. */
   METRICS_PORT: z.coerce.number().int().min(0).max(65535).default(9401),
+  /**
+   * `invite` (default): accounts are made only from an invitation link. `open` (self-hosted installs):
+   * anyone can also make an account with just a personal workspace. Companies are made by DMeet staff either way.
+   */
+  REGISTRATION_MODE: z.enum(['invite', 'open']).default('invite'),
 });
 
 function load() {
@@ -65,7 +70,9 @@ export const config = {
   publicWebUrl,
   accessTokenTtlSec: 15 * 60,
   refreshTokenTtlDays: 30,
-  invitationTtlDays: 7,
+  /** Every invitation link works for exactly 48 hours after it is sent (a product rule, not a setting). */
+  invitationTtlHours: 48,
+  registrationMode: env.REGISTRATION_MODE,
   joinTicketTtlSec: 12 * 60 * 60,
   logLevel: env.LOG_LEVEL,
   metricsPort: env.METRICS_PORT,

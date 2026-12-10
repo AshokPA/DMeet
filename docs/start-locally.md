@@ -5,10 +5,10 @@ You run these, each in its own terminal:
 1. **PostgreSQL and Valkey**, inside WSL Ubuntu (`setup/start-data.sh`).
 2. **DMeet StreamHub**, the media server, inside WSL Ubuntu.
 3. **The DMeet server**, in `middleware/`.
-4. **The DMeet API and worker** (`npm run dev:api`, `npm run dev:worker`): accounts, the portal, scheduled meetings and Insights.
+4. **The DMeet API and worker** (`npm run dev:api`, `npm run dev:worker`): accounts, the portal, every meeting and Insights.
 5. **The DMeet web app**, in `apps/web/` (Vite dev server).
 
-Start them in that order, then open http://localhost:5173/. Meetings by link work without steps 1 and 4; the portal (http://localhost:5173/app) needs them.
+Start them in that order, then open http://localhost:5173/. Every meeting is made in the DMeet API, so meetings need steps 1 and 4 too: the DMeet server refuses a code the API doesn't know ("No such meeting"), and joins it can't check while Valkey is down.
 
 ## 0. One-time setup: install and build
 
@@ -37,7 +37,11 @@ npm run db:migrate
 
 After a reboot, start them again with `wsl -d Ubuntu -u root -- bash /mnt/c/Users/Ashok/Docs/DMeet/setup/start-data.sh`.
 
-To see the Platform page, make your account a platform admin: `npm run grant-admin -w @dmeet/api -- you@example.com` (sign out and in again).
+Accounts are made only from invitation links, so on a fresh database make the first DMeet staff account from the command line: `$env:DMEET_ACCOUNT_PASSWORD='<password>'; npm run create-account -w @dmeet/api -- you@example.com --name "Your Name" --staff` (without the variable it reads the password from the input). Sign in with it, open **Platform** and create a company with its Super admin's email; open the link it shows to accept. To make an existing account staff: `npm run grant-admin -w @dmeet/api -- you@example.com` (sign out and in again).
+
+`REGISTRATION_MODE` on the API: `invite` (default) or `open`, which also lets anyone make an account with just a personal workspace (companies are still made by staff).
+
+If a company has lost its Super admin (its Company page shows a "no Super admin" banner), put a member back in the seat: `npm run set-company-owner -w @dmeet/api -- <company-slug> person@example.com --reason "why"`. The person must already be in the company; they become an active Admin with the seat, and the audit log records it with the reason.
 
 ## Overview
 
@@ -118,14 +122,14 @@ npm run dev:web
 
 It prints `Local: http://localhost:5173/`. Leave this terminal open too.
 
-The reference app is optional: `node C:\Users\Ashok\Docs\DMeet\frontend\serve.js` serves it on http://localhost:3000/.
+The reference app is optional: `node C:\Users\Ashok\Docs\DMeet\frontend\serve.js` serves it on http://localhost:3000/. It joins `?m=<code>`, with an optional join ticket in `&t=<ticket>`; make the meeting in the web app first (or with `tests/e2e/lib/api.mjs`).
 
 ## 4. Test a call
 
-1. Open http://localhost:5173/ and click **New meeting**.
-2. Enter your name, allow camera and microphone access, and join.
-3. Open the same meeting link in a second tab and join with a different name.
-4. Each tab should show both people. The first person to join is the host.
+1. Open http://localhost:5173/, sign in (or create an account), and choose **New meeting**, then **Start an instant meeting**.
+2. Allow camera and microphone access, and join. You are the host.
+3. Open the same meeting link in a private window and join as a guest with a different name.
+4. Each window should show both people.
 5. Try the controls: mute, camera, screen share, raise hand, reactions and chat.
 6. As the host, open **People** to mute, remove or promote someone, lock the meeting, turn on the waiting room, or **End for all**.
 

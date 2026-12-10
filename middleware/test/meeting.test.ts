@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { describe, it } from 'node:test';
 import pino from 'pino';
+import { PLATFORM_MEETING_DEFAULTS, type MeetingPolicy } from '@dmeet/contracts';
 import { RequestError } from '../src/errors.js';
 import type { MediaConnection, MediaHandle } from '../src/media/client.js';
 import { Meeting } from '../src/meetings/meeting.js';
-import type { Identity } from '../src/meetings/participant.js';
+import { ANONYMOUS, type Identity } from '../src/meetings/participant.js';
 import type { ClientConnection } from '../src/signaling/client-connection.js';
 import { handleRequest } from '../src/signaling/handlers.js';
 
@@ -53,13 +54,22 @@ function fakeClient(): ClientConnection & { sent: Sent[] } {
   } as unknown as ClientConnection & { sent: Sent[] };
 }
 
+/** Every meeting comes from the DMeet API, so it has a policy: here open to anyone, no waiting room. */
+const POLICY: MeetingPolicy = { meetingId: 'm-1', orgId: 'o-1', title: 'Test', ticketRequired: false, settings: { ...PLATFORM_MEETING_DEFAULTS, waitingRoom: false } };
+/** The organizer joins with a host ticket. */
+const HOST: Identity = { ...ANONYMOUS, kind: 'member', userId: 'u-host', orgId: 'o-1', joinMethod: 'ticket', bypassLobby: true, ticketRole: 'host' };
+
 function newMeeting() {
   const control = fakeHandle();
-  return new Meeting('test-room', { media, control: () => control, log: pino({ level: 'silent' }), onActive() {}, onEmpty() {}, onEnded() {} });
+  const m = new Meeting('test-room', { media, control: () => control, log: pino({ level: 'silent' }), onActive() {}, onEmpty() {}, onEnded() {} });
+  m.applyPolicy(POLICY);
+  return m;
 }
 const joinParams = (displayName: string) => ({ meetingId: 'test-room', displayName, micMuted: true, cameraOff: true });
 
+/** The first person in is the organizer (host ticket); the rest join with the link. */
 async function join(m: Meeting, name: string, identity?: Identity) {
+  identity ??= m.participantCount === 0 ? HOST : undefined;
   const client = fakeClient();
   const result = await m.join(client, joinParams(name) as never, identity);
   assert.equal(result.status, 'joined');
@@ -73,7 +83,7 @@ const rejectsWith = (p: Promise<unknown> | (() => unknown), code: string) =>
   );
 
 describe('Meeting', () => {
-  it('makes the first person host and the next a participant', async () => {
+  it('makes the organizer (host ticket) host and the next a participant', async () => {
     const m = newMeeting();
     const a = await join(m, 'Ana');
     const b = await join(m, 'Ben');

@@ -1,16 +1,19 @@
 // End-to-end test of the React web app (apps/web) against the running DMeet server.
-// Needs: media server, DMeet server (:4000), web app dev server (:5173).
+// Needs: media server, DMeet server (:4000), DMeet API (:4100) with PostgreSQL and Valkey, worker,
+// web app dev server (:5173). Ashok signs in as the development account (tests/e2e/lib/api.mjs) and
+// starts the meeting from the home page; everyone else joins as a guest.
 // Usage: npm run test:web   (screenshots go to tests/e2e/shots/web-*.png)
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { axeProblems } from './a11y.mjs';
+import { DEV_ACCOUNT, devAccount } from './lib/api.mjs';
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('./shots', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
 const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const BASE = process.env.WEB_URL ?? 'http://localhost:5173';
-const CODE = 'web-' + Date.now().toString(36);
+let CODE = ''; // made by Ashok from the home page
 const results = [];
 const check = (name, ok, detail = '') => {
   results.push({ name, ok });
@@ -119,12 +122,52 @@ const remoteVideoRaw = (u, name) =>
   waitFor(u, (n) => [...document.querySelectorAll('[data-testid="tile-remote"]')].some((t) => t.textContent.includes(n) && t.querySelector('video').videoWidth > 2), name, 20000);
 
 // ---------------------------------------------------------------- home page, both themes and languages
+await devAccount(); // registers the account on a fresh database, with the waiting room off by default
 const a = await browser('Ashok', { theme: 'light' });
 await a.page.goto(BASE);
 check('Home renders', await waitFor(a, () => document.querySelector('h1')?.textContent.length > 0));
 await shot(a, '1-home-light');
 let problems = await axeProblems(a.page);
 check('Home: no serious accessibility problems', !problems, problems);
+check(
+  'Signed out, "New meeting" asks to sign in',
+  await waitFor(a, () => /\/login\?redirect=%2Fnew/.test(document.querySelector('[data-testid="new-meeting"]')?.getAttribute('href') ?? '')),
+);
+
+// ---------------------------------------------------------------- Ashok signs in and starts meetings from the home page
+await a.page.goto(`${BASE}/login?redirect=%2F`);
+await a.page.waitForSelector('[data-testid="login-email"]');
+await a.page.type('[data-testid="login-email"]', DEV_ACCOUNT.email);
+await a.page.type('[data-testid="login-password"]', DEV_ACCOUNT.password);
+await click(a, '[data-testid="login-submit"]');
+await a.page.waitForSelector('button[data-testid="new-meeting"]');
+const meetingPath = () => a.page.evaluate(() => (/^\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(location.pathname) ? location.pathname.slice(1) : ''));
+const started = Date.now();
+await click(a, '[data-testid="new-meeting"]');
+await a.page.waitForSelector('[data-testid="new-instant"]');
+await click(a, '[data-testid="new-instant"]');
+const oneClick = await waitFor(a, () => !!document.querySelector('[data-testid="join-button"]') && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(location.pathname));
+check('"Start an instant meeting" opens the pre-join of a server-made code', oneClick, `${Date.now() - started} ms`);
+check('The pre-join shows the meeting', await waitFor(a, () => document.querySelector('[data-testid="meeting-preview"]')?.textContent.includes('Ashok')));
+
+// The Options gear: the full form, open, from the saved defaults. Hosts-only screen sharing for this one.
+await a.page.goto(BASE);
+await a.page.waitForSelector('button[data-testid="new-meeting"]');
+await click(a, '[data-testid="new-meeting"]');
+await a.page.waitForSelector('[data-testid="new-instant-options"]');
+await click(a, '[data-testid="new-instant-options"]');
+check('Options show the full meeting form', await waitFor(a, () => !!document.querySelector('[data-testid="meeting-setup"] [data-testid="meeting-options"]')));
+await a.page.select('[data-testid="option-screenShare"]', 'hosts');
+await sleep(400);
+await shot(a, '4b-instant-options');
+problems = await axeProblems(a.page);
+check('Instant options: no serious accessibility problems', !problems, problems);
+await click(a, '[data-testid="setup-submit"]');
+check(
+  '"Start now" opens the pre-join',
+  await waitFor(a, () => !!document.querySelector('[data-testid="join-button"]') && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(location.pathname)),
+);
+CODE = await meetingPath();
 
 const d = await browser('Dark', { theme: 'dark', language: 'ar' });
 await d.page.goto(BASE);
@@ -134,6 +177,21 @@ await shot(d, '2-home-dark-ar');
 check('Arabic text loaded', await waitFor(d, () => /[؀-ۿ]/.test(document.querySelector('h1')?.textContent ?? '')));
 problems = await axeProblems(d.page);
 check('Home (dark, Arabic): no serious accessibility problems', !problems, problems);
+// A code DMeet never made: "No such meeting", in Arabic.
+await d.page.goto(`${BASE}/zzz-zzzz-zzz`);
+check(
+  'A made-up code shows "No such meeting"',
+  await waitFor(
+    d,
+    () =>
+      document.querySelector('[data-testid="unavailable-title"]')?.dataset.reason === 'not-found' &&
+      /[؀-ۿ]/.test(document.querySelector('[data-testid="unavailable-title"]').textContent),
+  ),
+);
+await sleep(600);
+await shot(d, '3b-not-found-dark-ar');
+problems = await axeProblems(d.page);
+check('No such meeting (dark, Arabic): no serious accessibility problems', !problems, problems);
 await d.page.goto(`${BASE}/${CODE}`);
 await d.page.waitForSelector('[data-testid="preview"]');
 await sleep(1500);
@@ -147,10 +205,10 @@ await a.page.goto(`${BASE}/${CODE}?debug=true`);
 await a.page.waitForSelector('[data-testid="preview"]');
 check('Pre-join camera preview plays', await waitFor(a, () => document.querySelector('[data-testid="preview"] video')?.videoWidth > 2, null, 10000));
 await shot(a, '4-prejoin-light');
-await a.page.type('[data-testid="display-name"]', a.name);
+check('Signed in, the name comes from the account', await waitFor(a, () => document.querySelector('[data-testid="display-name"]')?.readOnly === true));
 await click(a, '[data-testid="join-button"]');
 check('Ashok joined (room shown)', await waitFor(a, () => !!document.querySelector('[data-testid="meeting-room"]')));
-check('Ashok is host', await waitFor(a, () => window.meeting.local?.role === 'host'));
+check('Ashok is host (by his join ticket)', await waitFor(a, () => window.meeting.local?.role === 'host'));
 await sleep(1200);
 problems = await axeProblems(a.page);
 check('Meeting room: no serious accessibility problems', !problems, problems);
@@ -158,6 +216,8 @@ await shot(a, '5-room-alone');
 
 const b = await browser('Priya', { theme: 'dark' });
 check('Priya joined', await join(b));
+// The instant options reached the DMeet server: only hosts may share in this meeting.
+check('Priya sees hosts-only screen sharing', await waitFor(b, () => window.meeting.info?.features?.screenShare === 'hosts'));
 check('Ashok sees Priya video', await remoteVideo(a, 'Priya'));
 check('Priya sees Ashok video', await remoteVideo(b, 'Ashok'));
 // Voice before video: the browser slows video first when bandwidth runs short.
@@ -503,10 +563,70 @@ if (share === 'ok') {
   check('Screen share ends for Priya', await waitFor(b, () => !document.querySelector('[data-testid="tile-screen"]')));
 } else check('Screen share', false, share);
 
+// Only hosts may share in this meeting (set in the instant options).
+check(
+  'Priya’s Present button is turned off, saying only hosts can share',
+  await waitFor(b, () => {
+    const btn = document.querySelector('[data-testid="control-screen"]');
+    return !!btn && btn.disabled && /hosts/i.test(btn.getAttribute('aria-label') ?? '');
+  }),
+);
+check(
+  'The SDK refuses Priya before the screen picker opens',
+  (await b.page.evaluate(() =>
+    window.meeting.startScreenShare().then(
+      () => 'shared',
+      (e) => e.code,
+    ),
+  )) === 'forbidden',
+);
+// An app that skips that check: the DMeet server refuses too, and Priya's connection is left as it was.
+const serverRefusal = await b.page.evaluate(() => {
+  Object.defineProperty(window.meeting, 'canShareScreen', { get: () => true, configurable: true });
+  return window.meeting.startScreenShare().then(
+    () => 'shared',
+    (e) => e.code,
+  );
+});
+await b.page.evaluate(() => delete window.meeting.canShareScreen);
+check('The DMeet server refuses Priya sharing her screen', serverRefusal === 'forbidden', serverRefusal);
+check(
+  'Priya still has her call controls after the refusal',
+  await waitFor(b, () => !!document.querySelector('[data-testid="control-mic"]') && !!document.querySelector('[data-testid="control-screen"]')),
+);
+const priyaSockets = await b.page.evaluate(() => {
+  window.__sockets.at(-1).close();
+  return window.__sockets.length;
+});
+check(
+  'Priya reconnects after a network change following the refusal',
+  await waitFor(b, (n) => window.meeting.state === 'joined' && window.__sockets.length > n, priyaSockets, 20000),
+);
+check(
+  'Priya’s ICE restart is accepted (no refused screen offered again)',
+  await waitFor(
+    b,
+    () => {
+      const open = window.__pcs.filter((pc) => pc.connectionState !== 'closed');
+      return open.length >= 2 && open.every((pc) => pc.signalingState === 'stable' && pc.connectionState === 'connected');
+    },
+    null,
+    15000,
+  ),
+);
+check('Ashok still sees Priya video after the refusal and her network change', await remoteVideo(a, 'Priya'));
+
 // ---------------------------------------------------------------- end for all
 await a.page.evaluate(() => window.meeting.endForAll());
 check('Priya sees "meeting has ended"', await waitFor(b, () => !!document.querySelector('[data-testid="ended-title"]')));
 await shot(b, '12-ended-dark');
+// The instant link ended with the meeting (once the worker has stored the end).
+let endedPage = false;
+for (let i = 0; i < 8 && !endedPage; i++) {
+  await b.page.goto(`${BASE}/${CODE}`);
+  endedPage = await waitFor(b, () => document.querySelector('[data-testid="unavailable-title"]')?.dataset.reason === 'ended', null, 2500);
+}
+check('Reopening the link says "This meeting has ended"', endedPage);
 
 for (const u of [a, b, c, lina]) {
   const errs = u.errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED|Download the React DevTools/.test(e));

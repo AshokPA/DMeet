@@ -66,6 +66,8 @@ export function useLocalMedia() {
     isCameraEnabled: s.isCameraEnabled,
     isScreenSharing: s.isScreenSharing,
     canModerate: s.canModerate,
+    /** False when only hosts and co-hosts may share in this meeting and you aren't one (as meeting.canShareScreen). */
+    canShareScreen: s.info?.features?.screenShare !== 'hosts' || s.canModerate,
   }));
 }
 

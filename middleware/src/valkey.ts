@@ -1,5 +1,5 @@
 import { Redis } from 'ioredis';
-import { meetingPolicyKey, RTC_EVENTS_QUEUE, uuidv7, type MeetingPolicy, type RtcEventRecord, type RtcEventSource, type RtcEventType, type RtcSeverity } from '@dmeet/contracts';
+import { meetingPolicyKey, RTC_EVENTS_QUEUE, uuidv7, type PolicyRecord, type RtcEventRecord, type RtcEventSource, type RtcEventType, type RtcSeverity } from '@dmeet/contracts';
 import { config } from './config.js';
 import { logger } from './logger.js';
 
@@ -21,15 +21,22 @@ void redis.connect().catch(() => undefined);
 
 // ---------------------------------------------------------------- company meeting policies
 
-/** The policy the API published for a meeting code; null = not a company meeting; undefined = couldn't ask. */
-export async function lookupPolicy(code: string): Promise<(MeetingPolicy & { cancelled?: boolean }) | null | undefined> {
+/** What the API published for a meeting code: its rules or a tombstone; null = DMeet never made it; undefined = couldn't ask. */
+export async function lookupPolicy(code: string): Promise<PolicyRecord | null | undefined> {
   if (redis.status !== 'ready') return undefined;
   try {
     const raw = await redis.get(meetingPolicyKey(code));
-    return raw ? (JSON.parse(raw) as MeetingPolicy) : null;
+    return raw ? parsePolicyRecord(raw) : null;
   } catch {
     return undefined;
   }
+}
+
+/** Reads a stored value. Before tombstones, a cancelled meeting was a policy with `cancelled: true` (kept for one release). */
+export function parsePolicyRecord(raw: string): PolicyRecord {
+  const value = JSON.parse(raw) as PolicyRecord & { cancelled?: boolean };
+  if (!('gone' in value) && value.cancelled) return { gone: 'cancelled', meetingId: value.meetingId };
+  return value;
 }
 
 // ---------------------------------------------------------------- Meeting Insights events

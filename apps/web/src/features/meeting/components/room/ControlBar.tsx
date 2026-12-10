@@ -20,7 +20,7 @@ export function ControlBar() {
   const run = useRunAction();
   const isDesktop = useIsDesktop();
   const local = useLocalParticipant();
-  const { isMicEnabled, isCameraEnabled, isScreenSharing } = useLocalMedia();
+  const { isMicEnabled, isCameraEnabled, isScreenSharing, canShareScreen: mayShare } = useLocalMedia();
   const peopleCount = useMeetingStore((s) => s.order.length);
   const waitingCount = useMeetingStore((s) => (s.canModerate ? s.waitingRoom.length : 0));
   const { panel, unreadChat, togglePanel, setSettingsOpen } = useRoomUi();
@@ -54,7 +54,9 @@ export function ControlBar() {
           <ControlButton
             icon={isScreenSharing ? ScreenShareOff : ScreenShare}
             state={isScreenSharing ? 'active' : 'on'}
-            label={isScreenSharing ? t('controls.stopPresenting') : t('controls.present')}
+            label={isScreenSharing ? t('controls.stopPresenting') : mayShare ? t('controls.present') : t('controls.presentHostsOnly')}
+            disabled={!isScreenSharing && !mayShare}
+            data-testid="control-screen"
             onClick={() => void toggleScreen()}
           />
         )}

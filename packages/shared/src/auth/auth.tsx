@@ -61,3 +61,8 @@ export function useCan(): (permission: Permission) => boolean {
   const permissions = useAuth((s) => s.me?.permissions);
   return useCallback((permission: Permission) => !!permissions && can(permissions, permission), [permissions]);
 }
+
+/** Whether the signed-in user holds the active company's Super admin seat (or it is their personal workspace). */
+export function useIsOwner(): boolean {
+  return useAuth((s) => !!s.me?.isOwner);
+}

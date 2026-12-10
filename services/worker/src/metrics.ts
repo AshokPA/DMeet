@@ -13,6 +13,12 @@ export const metrics = {
   ingestSeconds: new Histogram({ name: 'dmeet_worker_ingest_seconds', help: 'Time to store one batch', buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5], registers: [registry] }),
   queueLength: new Gauge({ name: 'dmeet_worker_event_queue_length', help: 'Event batches waiting in Valkey', registers: [registry] }),
   jobsFailed: new Counter({ name: 'dmeet_worker_jobs_failed_total', help: 'Background jobs that failed', labelNames: ['queue'] as const, registers: [registry] }),
+  policySyncs: new Counter({
+    name: 'dmeet_worker_policy_sync_total',
+    help: 'Meeting policy resyncs to Valkey (full after a wipe, else incremental)',
+    labelNames: ['mode'] as const,
+    registers: [registry],
+  }),
   rowsDeleted: new Counter({ name: 'dmeet_worker_retention_rows_deleted_total', help: 'Rows removed by the retention job', labelNames: ['table'] as const, registers: [registry] }),
 };
 

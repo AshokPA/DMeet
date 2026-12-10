@@ -19,6 +19,8 @@ export const metrics = {
   }),
   /** Error answers by code (rate-limited, passcode-wrong, internal-error…). */
   errors: new Counter({ name: 'dmeet_api_errors_total', help: 'Error answers by code', labelNames: ['code'] as const, registers: [registry] }),
+  /** Meeting policies or tombstones that couldn't be written to Valkey (the worker's resync repairs them). */
+  policyPublishFailures: new Counter({ name: 'dmeet_api_policy_publish_failures_total', help: 'Meeting policies not written to Valkey', registers: [registry] }),
 };
 
 /** Serves /metrics on 127.0.0.1 only. Returns a close function. */

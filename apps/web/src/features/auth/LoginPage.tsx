@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useRouter } from '@tanstack/react-router';
 import { LogIn } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, useApi, useErrorMessage } from '@dmeet/shared';
+import { ApiError, useApi, useErrorMessage, useRegistrationOptions } from '@dmeet/shared';
 import { Button, TextField, Typography } from '@/components/ui';
 import { safeRedirect } from '@/lib/redirect';
 import { AuthLayout, FormError } from './AuthLayout';
@@ -12,6 +12,8 @@ export function LoginPage({ redirect, invite }: { redirect?: string; invite?: st
   const { api } = useApi();
   const router = useRouter();
   const errorMessage = useErrorMessage();
+  // Without an invitation there is no account to create (unless the server is in open mode).
+  const openSignUp = useRegistrationOptions().data?.registration === 'open' || !!invite;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -36,12 +38,18 @@ export function LoginPage({ redirect, invite }: { redirect?: string; invite?: st
       title={t('auth.loginTitle')}
       subtitle={t('auth.loginSubtitle')}
       footer={
-        <Typography variant="body-sm" tone="muted">
-          {t('auth.noAccount')}{' '}
-          <Link to="/register" search={{ redirect, invite }} className="font-semibold text-primary hover:underline">
-            {t('auth.signUp')}
-          </Link>
-        </Typography>
+        openSignUp ? (
+          <Typography variant="body-sm" tone="muted">
+            {t('auth.noAccount')}{' '}
+            <Link to="/register" search={{ redirect, invite }} className="font-semibold text-primary hover:underline">
+              {t('auth.signUp')}
+            </Link>
+          </Typography>
+        ) : (
+          <Typography variant="body-sm" tone="muted" data-testid="login-invite-hint">
+            {t('auth.inviteOnly.loginHint')}
+          </Typography>
+        )
       }
     >
       <form onSubmit={(e) => void submit(e)} className="space-y-4" noValidate>

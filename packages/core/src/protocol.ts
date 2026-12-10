@@ -148,7 +148,12 @@ export type ErrorCode =
   | 'forbidden'
   | 'not-found'
   | 'meeting-locked'
+  /** The meeting is over: the host ended it, its link ended with it, or it was cancelled. */
   | 'meeting-ended'
+  /** No meeting has this code: it was never created in DMeet, or its link was replaced. Like Daily's `no-room`. */
+  | 'meeting-not-found'
+  /** The server can't check this meeting right now (its meeting store is unreachable). Try again shortly. */
+  | 'service-unavailable'
   | 'denied'
   | 'media-server-error'
   /** This meeting needs a join ticket (sign-in, company only, or a passcode): get one from the DMeet API. */

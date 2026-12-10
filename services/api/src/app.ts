@@ -11,9 +11,14 @@ import { metrics } from './lib/metrics.js';
 import type { Valkey } from './lib/valkey.js';
 import { authRoutes } from './routes/auth.js';
 import { insightsRoutes } from './routes/insights.js';
+import { invitationRoutes } from './routes/invitations.js';
 import { meetingRoutes } from './routes/meetings.js';
+import { memberRoutes } from './routes/members.js';
 import { meRoutes } from './routes/me.js';
 import { orgRoutes } from './routes/orgs.js';
+import { personalRoomRoutes } from './routes/personal-room.js';
+import { platformRoutes } from './routes/platform.js';
+import { roleRoutes } from './routes/roles.js';
 
 export interface Deps {
   db: Db;
@@ -37,7 +42,13 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   await app.register(rateLimit, {
     max: 300,
     timeWindow: '1 minute',
-    errorResponseBuilder: () => ({ error: { code: 'rate-limited', message: 'Too many requests. Wait a minute and try again.' } }) satisfies ApiErrorBody,
+    // Counted in Valkey, so the limits hold across several API instances; if Valkey is down, requests
+    // go through rather than blocking sign-in.
+    redis: deps.valkey.redis,
+    skipOnError: true,
+    // The plugin throws what this returns: an error with its status, which the error handler below
+    // turns into the `rate-limited` body (a plain object here became a 500).
+    errorResponseBuilder: (_req, context) => Object.assign(new Error('Too many requests. Wait a minute and try again.'), { statusCode: context.statusCode }),
   });
 
   app.decorateRequest('auth', null);
@@ -93,7 +104,12 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
       await authRoutes(api, deps);
       await meRoutes(api, deps);
       await orgRoutes(api, deps);
+      await memberRoutes(api, deps);
+      await roleRoutes(api, deps);
+      await invitationRoutes(api, deps);
+      await platformRoutes(api, deps);
       await meetingRoutes(api, deps);
+      await personalRoomRoutes(api, deps);
       await insightsRoutes(api, deps);
     },
     { prefix: API_PREFIX },

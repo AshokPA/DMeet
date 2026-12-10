@@ -93,6 +93,7 @@ Append this to `docs/designs/<slug>.md`, and set `Status: design`:
 
 ## Rules
 
+- DMeet has its own unique design; it isn't a Google Meet-style app. Take behaviour and rules from the research, but describe every screen in DMeet's own design system and brand (`apps/web/CLAUDE.md`: Lagoon and Coral, the `components/ui` primitives, the motion). Never copy another product's layout or wording.
 - Ground every claim in code you read. Cite it as `path:line`.
 - Prefer the simplest design that holds at 500 people and on several server instances. Say plainly what you're deferring, and why.
 - Follow the CLAUDE.md rules, especially:

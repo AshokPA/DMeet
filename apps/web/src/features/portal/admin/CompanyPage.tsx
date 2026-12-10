@@ -1,17 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Building2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PLATFORM_MEETING_DEFAULTS, type MeetingSettingsPatch } from '@dmeet/contracts';
-import { useAuth, useCreateOrg, useErrorMessage, useNotifier, useOrg, useUpdateOrg } from '@dmeet/shared';
+import { useAuth, useErrorMessage, useIsOwner, useNotifier, useOrg, useUpdateOrg } from '@dmeet/shared';
 import { Button, Card, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { PageHeader } from '../PortalLayout';
 import { QueryState } from '../common';
-import { MeetingOptionsForm } from '../meetings/MeetingOptionsForm';
+import { MeetingOptionsForm } from '@/features/meeting-setup/MeetingOptionsForm';
+import { OwnerCard, OwnerlessBanner } from './CompanyAdminCards';
 
 export function CompanyPage() {
   const me = useAuth((s) => s.me)!;
   const active = me.memberships.find((m) => m.orgId === me.activeOrgId);
-  return active?.orgType === 'company' ? <CompanySettings orgId={active.orgId} /> : <CreateCompany />;
+  return active?.orgType === 'company' ? <CompanySettings orgId={active.orgId} /> : <InviteOnlyCompany />;
 }
 
 function CompanySettings({ orgId }: { orgId: string }) {
@@ -19,6 +21,7 @@ function CompanySettings({ orgId }: { orgId: string }) {
   const notifier = useNotifier();
   const errorMessage = useErrorMessage();
   const org = useOrg(orgId);
+  const isOwner = useIsOwner();
   const [name, setName] = useState('');
   const [defaults, setDefaults] = useState<MeetingSettingsPatch>({});
   useEffect(() => {
@@ -37,6 +40,7 @@ function CompanySettings({ orgId }: { orgId: string }) {
     <div data-testid="company-page">
       <PageHeader title={t('company.title')} subtitle={t('company.subtitle', { org: org.data?.name ?? '' })} />
       <QueryState isPending={org.isPending} error={org.error} onRetry={() => void org.refetch()}>
+        {org.data?.ownerless && <OwnerlessBanner />}
         <form onSubmit={submit} className="grid max-w-2xl gap-4">
           <Card className="p-5 shadow-none">
             <TextField label={t('company.name')} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} data-testid="company-name" />
@@ -57,34 +61,27 @@ function CompanySettings({ orgId }: { orgId: string }) {
             </Button>
           </div>
         </form>
+        {isOwner && (
+          <div className="mt-6 grid max-w-2xl gap-4">
+            <OwnerCard orgId={orgId} orgName={org.data?.name ?? ''} />
+          </div>
+        )}
       </QueryState>
     </div>
   );
 }
 
-function CreateCompany() {
+/** A personal workspace: companies are set up by DMeet staff, and people join them by invitation. */
+function InviteOnlyCompany() {
   const { t } = useTranslation();
-  const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
-  const [name, setName] = useState('');
-  const create = useCreateOrg({ onSuccess: () => notifier.success(t('company.created')) });
   return (
-    <div data-testid="create-company">
-      <PageHeader title={t('company.createTitle')} subtitle={t('company.createText')} />
-      <Card className="max-w-lg space-y-4 p-5 shadow-none">
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name.trim().length >= 2) create.mutate(name.trim());
-          }}
-        >
-          <TextField label={t('company.name')} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} data-testid="new-company-name" />
-          {create.isError && <FormError>{errorMessage(create.error)}</FormError>}
-          <Button type="submit" loading={create.isPending} disabled={name.trim().length < 2} data-testid="create-company-submit">
-            {t('company.create')}
-          </Button>
-        </form>
+    <div data-testid="company-invite-only">
+      <PageHeader title={t('company.inviteOnly.title')} />
+      <Card className="flex max-w-lg animate-enter items-start gap-4 p-5 shadow-none">
+        <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary-soft-fg">
+          <Building2 className="size-5" aria-hidden />
+        </span>
+        <Typography variant="description">{t('company.inviteOnly.text')}</Typography>
       </Card>
     </div>
   );

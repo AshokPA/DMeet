@@ -2,20 +2,39 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { galleryLayout } from '../src/lib/gallery-layout';
 import { videoQualityFor } from '../src/lib/video-quality';
-import { generateMeetingCode, isValidMeetingCode, meetingLink, parseMeetingCode } from '../src/lib/meeting-code';
+import { accessStatus } from '../src/hooks/use-meeting-access';
+import { isValidMeetingCode, meetingLink, parseMeetingCode } from '../src/lib/meeting-code';
 import { usePreferences } from '../src/stores/preferences';
 import { useRoomUi } from '../src/stores/room-ui';
 import { setPersistStorage } from '../src/stores/storage';
+import { portalPages } from '../src/lib/portal-access';
+import { membershipLabel, roleLabel } from '../src/lib/role-label';
+import { permissionsFor, type MeResponse, type Permission } from '@dmeet/contracts';
+
+describe('meeting access', () => {
+  it('maps the preview answer to the page to show', () => {
+    assert.equal(accessStatus(undefined), 'loading');
+    assert.equal(accessStatus({ preview: null }), 'not-found', '404: DMeet never made this code');
+    assert.equal(accessStatus({ error: new Error('network-error') }), 'unreachable');
+    const preview = {
+      code: 'abc-defg-hij',
+      type: 'instant',
+      title: 'T',
+      orgName: 'O',
+      ownerName: 'A',
+      status: 'ended',
+      startAt: null,
+      signInRequired: false,
+      companyOnly: false,
+      passcodeRequired: false,
+      isHost: false,
+    } as const;
+    // An ended meeting is still a real meeting: the page reads preview.status.
+    assert.equal(accessStatus({ preview }), 'ready');
+  });
+});
 
 describe('meeting codes', () => {
-  it('generates valid, friendly codes', () => {
-    for (let i = 0; i < 50; i++) {
-      const code = generateMeetingCode();
-      assert.match(code, /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/);
-      assert.ok(isValidMeetingCode(code));
-    }
-  });
-
   it('rejects codes the server would refuse', () => {
     assert.equal(isValidMeetingCode(''), false);
     assert.equal(isValidMeetingCode('a b'), false);
@@ -101,5 +120,61 @@ describe('preferences', () => {
     assert.equal(usePreferences.getState().layout, 'gallery');
     usePreferences.getState().setLayout('speaker');
     assert.match(saved.get('dmeet.preferences') ?? '', /"layout":"speaker"/);
+  });
+});
+
+describe('portal pages', () => {
+  const me = (permissions: Permission[], orgType: 'company' | 'personal' = 'company', isOwner = false): MeResponse => ({
+    user: { id: 'u', email: 'a@acme.test', displayName: 'A', locale: 'en', timezone: null, platformRole: 'none', createdAt: '' },
+    memberships: [{ orgId: 'o', orgName: 'Acme', orgSlug: 'acme', orgType, role: 'member', roleRef: null, isOwner, memberId: 'm' }],
+    activeOrgId: 'o',
+    role: 'member',
+    roleRef: null,
+    isOwner,
+    permissions,
+  });
+  const pages = (m: MeResponse) => [...portalPages(m)].sort();
+
+  it('a member with no permissions (an old guest) sees Meetings and Profile, and no People', () => {
+    assert.deepEqual(pages(me([])), ['meetings', 'profile']);
+  });
+
+  it('Employee sees Meetings, Insights, People and Profile', () => {
+    assert.deepEqual(pages(me(['meetings.create', 'insights.view_own', 'members.view'])), ['insights', 'meetings', 'people', 'profile']);
+  });
+
+  it('Admin also sees Roles, Company and Audit', () => {
+    const admin = permissionsFor({ isOwner: false, roleKey: 'admin', rolePermissions: [] });
+    assert.deepEqual(pages(me(admin)), ['audit', 'company', 'insights', 'meetings', 'people', 'profile', 'roles']);
+  });
+
+  it('a personal workspace has no People, Roles or Audit', () => {
+    const owner = permissionsFor({ isOwner: true, roleKey: null, rolePermissions: [] });
+    const shown = pages(me(owner, 'personal', true));
+    for (const p of ['people', 'roles', 'audit'] as const) assert.ok(!shown.includes(p), p);
+    assert.ok(shown.includes('meetings') && shown.includes('company'));
+  });
+
+  it('signed out: only Profile', () => {
+    assert.deepEqual([...portalPages(null)], ['profile']);
+  });
+});
+
+describe('roleLabel', () => {
+  const t = (key: string) => `t:${key}`;
+  it('built-in roles are translated; custom roles keep their name', () => {
+    assert.equal(roleLabel({ key: 'admin', name: 'Admin' }, t), 't:roles.admin');
+    assert.equal(roleLabel({ key: 'employee', name: 'Employee' }, t), 't:roles.employee');
+    assert.equal(roleLabel({ key: null, name: 'Team lead' }, t), 'Team lead');
+    assert.equal(roleLabel(null, t), '');
+  });
+});
+
+describe('membershipLabel', () => {
+  const t = (key: string) => `t:${key}`;
+  it('the seat holder is Super admin; a personal workspace shows nothing', () => {
+    assert.equal(membershipLabel({ orgType: 'company', isOwner: true, roleRef: { key: 'admin', name: 'Admin' } }, t), 't:roles.owner');
+    assert.equal(membershipLabel({ orgType: 'company', isOwner: false, roleRef: { key: null, name: 'Guest' } }, t), 'Guest');
+    assert.equal(membershipLabel({ orgType: 'personal', isOwner: true, roleRef: null }, t), '');
   });
 });

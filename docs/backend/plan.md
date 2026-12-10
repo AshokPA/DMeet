@@ -175,24 +175,27 @@ media (mic, camera, screen tracks, recorded as events)
 
 ## 7. Registration and company onboarding
 
-### 7.1 Self-registration (personal)
-1. Sign up with email and password, or continue with Google or Microsoft. Abuse protection: rate limits, plus a challenge such as Cloudflare Turnstile after repeated attempts.
-2. Verify the email with a 6-digit code or a link. Until then the account is `pending_verification` and can't host meetings or chat with others.
-3. The account gets a **personal workspace** (`organizations.type = personal`), so every record has an `org_id`.
-4. Any pending invitations for that email are shown. If the email domain belongs to a company with domain capture on, the person is offered "Join Acme" or is added automatically, depending on the company's setting.
-5. The profile step: display name, photo, time zone (detected), language (`en` or `ar`).
+### 7.1 Registration by invitation
+Decided 2026-12-09 ([design](../designs/invite-only-registration.md)): there is no self-registration.
+1. An account is made only from an invitation link. The link is bound to one email and works for **48 hours** after it is sent; resending makes a new link and the old one stops working. `POST /auth/register` without a valid token answers `invitation-required`.
+2. The email of an invitation counts as verified (the person opened a link sent to it).
+3. The account always gets a **personal workspace** (`organizations.type = personal`), where the personal room lives, and joins the invitation's company with its role.
+4. People who already have an account accept a new invitation signed in, without a second account.
+5. Meeting guests are not affected: they join with a display name and a join ticket, without an account ([§7.4](#74-guests)).
+6. `REGISTRATION_MODE=open` (self-hosted installs) also lets anyone make an account with just a personal workspace. Companies are still made only by DMeet staff.
+7. Later: Google or Microsoft sign-in for an invited email, and abuse protection beyond rate limits.
 
-### 7.2 Company sign-up
-A user creates a company: name, URL slug, size, country, logo. They become its `owner`, and the company starts on a free or trial plan. Optional: verify the company's email domain with a DNS TXT record, which enables domain capture and, later, SSO.
+### 7.2 Companies created by DMeet staff
+DMeet staff (`platform_admin`, permission `platform.manage`) create a company on the Platform page with its name and its Super admin's email. The company exists at once, with no owner and nobody in it, and the API makes one **Super admin invitation** (`org_invitations.grants_owner`). Whoever accepts takes `organizations.owner_user_id` and the Admin role, and confirms or edits the company name. Until someone joins, staff can send a new link (the email may change) or withdraw it; after that only the `set-company-owner` script changes the seat. The first staff account on a new server comes from the CLI: `npm run create-account -w @dmeet/api -- <email> --name "<name>" --staff` (the password from `DMEET_ACCOUNT_PASSWORD` or stdin). Later: plan tiers, domain verification for SSO.
 
 ### 7.3 How a company adds users
 
 | Method | Like | Flow |
 |---|---|---|
-| Invite by email | Slack, Teams | The admin enters emails, a role and groups. The invitee gets an email link valid for 7 days; on accepting, they log in or register and become a member. |
+| Invite by email | Slack, Teams | The admin enters emails, a role and groups. The invitee gets an email link valid for 48 hours (built: the link is copied until email sending exists); on accepting, they log in or register and become a member. Admins can resend for a fresh 48 hours. |
 | Admin creates the user | Zoom | The admin fills in name, email, title and department. The person gets an "activate your account" email to set a password. |
 | CSV import | Zoom, Slack | Upload a CSV with email, names, title, department, manager email, employee ID and role. It's validated row by row and processed as a background job with a result report. |
-| Domain capture | Slack, Zoom managed domains | Users who sign up with a verified domain join automatically, or must request access, depending on the setting |
+| Domain capture | Slack, Zoom managed domains | Not planned for sign-up: registration is invite-only. "Ask to join" by domain was built and then retired on 2026-12-09; verified domains may come back for SSO |
 | SSO just-in-time | Enterprise | The first SSO login creates the user and member (enterprise phase) |
 | SCIM 2.0 | Enterprise | The company's identity provider creates, updates and deactivates members automatically (enterprise phase) |
 
@@ -282,6 +285,7 @@ Deleting a user follows the privacy process in [§13](#13-security-privacy-and-c
 | `data_region` | text | `asia-south1` today; data residency later |
 | `settings` | jsonb | Company **policies**: sign-in methods, MFA required, SSO enforced, guest access, external chat, meeting defaults and locks, retention |
 | `created_by_user_id` | uuid → `users` | |
+| `owner_user_id` | uuid → `users` | The Super admin seat (built 2026-12-09): one per company, null only when it needs restoring. Personal workspaces have their owner here too |
 
 **`org_members`** (`member_id`)
 
@@ -289,7 +293,8 @@ Deleting a user follows the privacy process in [§13](#13-security-privacy-and-c
 |---|---|---|
 | `id` | uuid PK | `member_id` |
 | `org_id`, `user_id` | uuid | Unique on `(org_id, user_id)` |
-| `role` | text | `owner`, `admin`, `member`, `guest` |
+| `role_id` | uuid → `org_roles` (on delete restrict) | The member's one role (built 2026-12-09) |
+| `role` | text, nullable | Legacy (`owner`, `admin`, `member`, `guest`), still written for one release; migration 0005 drops it |
 | `status` | text | `invited`, `active`, `suspended`, `deactivated` |
 | `title`, `department`, `office_location`, `work_phone` | text | Directory fields |
 | `employee_id` | text | Unique per company when set |
@@ -299,13 +304,29 @@ Deleting a user follows the privacy process in [§13](#13-security-privacy-and-c
 | `invited_by_member_id` | uuid | |
 | `joined_at`, `deactivated_at`, `deactivated_by_member_id` | | |
 
+**`org_roles`** (built 2026-12-09, [design](../designs/employee-accounts-and-roles.md))
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `org_id` | uuid → `organizations` | |
+| `key` | text | `admin` or `employee` for the built-in roles, null for custom ones; unique per company |
+| `name`, `description` | text | Name unique per company, ignoring case; built-in names are shown translated |
+| `permissions` | text[] | Company permissions; Admin's are computed (every permission), so its stored list is ignored |
+| `created_by_user_id`, `updated_at` | | `updated_at` is the edit-conflict check |
+
+At most 50 custom roles a company. A role people hold can't be deleted until they're moved (`?reassignTo`).
+
 **Supporting tables:**
-- `org_domains`:
-  - Columns: `org_id`, `domain`, `verification_token`, `verified_at`, `capture_mode` (`off`, `suggest`, `auto_join`, `request_access`).
-  - A domain is unique among verified domains.
+- `org_domains` (built 2026-12-09, retired the same day with invite-only registration; nothing uses it, and migration 0005 drops it):
+  - Columns: `org_id`, `domain`, `join_mode` (`off`, `request`; `auto` waits for DNS verification), `verification_token`, `verified_at` (both unused in v1), `created_by_user_id`.
+  - Unique on `(org_id, domain)`; at most 10 a company. An admin may add only their own email's domain, never a public mail domain.
+- `org_join_requests` (built 2026-12-09, retired with `org_domains`; dropped in migration 0005): "Ask to join".
+  - Columns: `org_id`, `user_id`, `status` (`pending`, `approved`, `declined`, `cancelled`), `decided_by_user_id`, `decided_at`, `role_id` given on approval.
+  - One pending request per `(org_id, user_id)`; at most 5 pending per person; 7 days after a decline before asking again; deleted 90 days after the decision.
 - `org_invitations`:
-  - Columns: `org_id`, `email`, `role`, `group_ids`, `invited_by_member_id`, `token_hash`, `message`, `status` (`pending`, `accepted`, `revoked`, `expired`), `expires_at`, `accepted_by_user_id`, `accepted_at`.
-  - One pending invitation per `(org_id, email)`.
+  - Columns: `org_id`, `email`, `role_id` (the legacy `role` goes with migration 0005), `group_ids`, `invited_by_member_id`, `invited_by_user_id` (DMeet staff, for a Super admin invitation), `grants_owner`, `token_hash`, `message`, `status` (`pending`, `accepted`, `revoked`, `expired`), `expires_at`, `accepted_by_user_id`, `accepted_at`.
+  - One pending invitation per `(org_id, email)`, and one pending Super admin invitation per company. Every invitation lasts 48 hours.
 - `org_groups`: departments or teams for the directory and bulk actions.
   - Columns: `org_id`, `name`, `kind` (`department`, `team`), `parent_group_id`.
   - The membership table `org_group_members` holds `(group_id, member_id)`.
@@ -343,14 +364,15 @@ The three meeting levels mirror Zoom's "meeting ID vs meeting UUID":
 | `conversation_id` | uuid → `conversations` | The meeting chat |
 | `cancelled_at`, `deleted_at` | timestamptz | |
 
-Indexes: `(org_id, start_at)`, `(owner_user_id, start_at)`, and a unique `(owner_user_id) WHERE type = 'personal_room'`.
+Indexes: `(org_id, start_at)`, `(owner_user_id, start_at)`, `(updated_at)` (the worker's policy resync), and a unique `(owner_user_id) WHERE type = 'personal_room'`: one personal room per person, owned by them alone (no co-owners). The room's `org_id` is always the owner's personal workspace, never a company.
 
 **Supporting tables:**
 - `meeting_occurrences`: exceptions to a recurrence only. Occurrences are expanded from the RRULE in code.
   - Columns: `meeting_id`, `original_start_at`, `start_at`, `duration_min`, `status` (`moved`, `cancelled`), `title_override`, `settings_override`.
 - `meeting_hosts`: Columns: `meeting_id`, `user_id`, `role` (`co_organizer`, `alternative_host`, `presenter`), `added_by`. Alternative hosts can start the meeting, as in Zoom; co-organizers come from Teams.
-- `meeting_invitees`:
+- `meeting_invitees` (built 2026-12-09 with `meeting_id`, `email`, `user_id`, `added_by_user_id`; the rest come with the calendar):
   - Columns: `meeting_id`, `user_id` or `email`, `display_name`, `attendance` (`required`, `optional`), `response` (`needs_action`, `accepted`, `declined`, `tentative`), `responded_at`, `invite_sent_at`.
+  - Unique on `(meeting_id, email)`; at most 500 a meeting. `user_id` is set only for a colleague in the meeting's company when added. Rows with no `user_id` are deleted 365 days after the meeting.
 - **Later:** `meeting_registrants` (Zoom registration, with questions and approval), `meeting_templates`, `breakout_plans`, `polls`.
 
 ### 8.3 Live sessions and participants (shared by meetings and calls)
@@ -1087,7 +1109,7 @@ Phase 0  Foundations ──► 1  Accounts & companies ──► 2  Meetings wit
 |---|---|---|
 | D1 | **The "WebSocket only" rule.** Account, CRUD, file upload, OAuth callbacks, calendar webhooks and SDK customers' server-to-server calls all need HTTPS. | Keep **realtime over WebSocket only** (no long-polling), and add **HTTPS REST for everything else** |
 | D2 | One company per account (Zoom), or one person in several companies (Teams, Slack)? | Several companies, through `org_members` |
-| D3 | Personal (free) accounts without a company? | Yes: a personal workspace on sign-up |
+| D3 | Personal (free) accounts without a company? | Yes: every account has a personal workspace; accounts are created only from an invitation |
 | D4 | Auth: self-hosted library (Better Auth) or a hosted service (Clerk, Auth0, WorkOS)? | Better Auth now; add WorkOS only if an enterprise deal needs SSO or SCIM before phase 7 |
 | D5 | Guests in meetings without an account, by default? | Allowed, but they wait in the lobby; each company can turn this off |
 | D6 | Where data lives | One region (Mumbai, `asia-south1`) now; per-company data region later |

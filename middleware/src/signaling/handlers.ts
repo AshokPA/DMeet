@@ -2,10 +2,10 @@ import { z } from 'zod';
 import type { Method } from '@dmeet/core/protocol';
 import { RequestError } from '../errors.js';
 import type { Meeting } from '../meetings/meeting.js';
-import { ANONYMOUS, type Identity, type Participant } from '../meetings/participant.js';
+import type { Participant } from '../meetings/participant.js';
 import { lookupPolicy } from '../valkey.js';
+import { admit } from './admission.js';
 import type { ClientConnection } from './client-connection.js';
-import { verifyTicket } from './ticket.js';
 
 // ---------------------------------------------------------------- validation
 
@@ -209,7 +209,7 @@ export async function handleRequest(conn: ClientConnection, method: string, rawP
   if (method === 'join') {
     if (conn.meeting || conn.waitingIn) throw new RequestError('already-joined', 'This connection already joined a meeting.');
     const params = parsed.data as Params<'join'>;
-    const { identity, policy } = await admission(conn, params);
+    const { identity, policy } = await admit(conn.registry.get(params.meetingId), params, lookupPolicy);
     const meeting = conn.registry.getOrCreate(params.meetingId);
     if (policy) meeting.applyPolicy(policy);
     return meeting.join(conn, params, identity);
@@ -222,31 +222,4 @@ export async function handleRequest(conn: ClientConnection, method: string, rawP
     throw new RequestError('forbidden', 'Only hosts and co-hosts can do this.');
   }
   return handler.run({ conn, meeting, me }, parsed.data as never);
-}
-
-/**
- * Who is joining. A ticket from the DMeet API proves it (company meetings); without one, the person is
- * anonymous, which only open meetings and company meetings open to anyone (no passcode) allow.
- * Checked before the meeting is created, so a refused join leaves nothing behind.
- */
-async function admission(conn: ClientConnection, params: Params<'join'>) {
-  if (params.token) {
-    const claims = await verifyTicket(params.token, params.meetingId);
-    params.displayName = claims.name; // signed-in people appear with their account name
-    const identity: Identity = {
-      kind: claims.kind,
-      userId: claims.userId,
-      orgId: claims.orgId,
-      joinMethod: 'ticket',
-      bypassLobby: claims.bypassLobby,
-      ticketRole: claims.role === 'participant' ? null : claims.role,
-    };
-    const policy = { meetingId: claims.meetingId, orgId: claims.orgId, title: claims.title, ticketRequired: claims.settings.whoCanJoin !== 'anyone', settings: claims.settings };
-    return { identity, policy };
-  }
-  const policy = conn.registry.get(params.meetingId)?.policy ?? (await lookupPolicy(params.meetingId));
-  if (policy?.ticketRequired) throw new RequestError('ticket-required', 'Sign in or enter the passcode to join this meeting.');
-  if (policy && 'cancelled' in policy && policy.cancelled) throw new RequestError('meeting-ended', 'This meeting was cancelled.');
-  const identity: Identity = policy ? { ...ANONYMOUS, orgId: policy.orgId, bypassLobby: policy.settings.lobbyBypass === 'everyone' } : ANONYMOUS;
-  return { identity, policy: policy ?? null };
 }

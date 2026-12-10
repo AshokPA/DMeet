@@ -9,11 +9,12 @@
 export { NotifierProvider, useNotifier, type Notifier, type NotifyOptions } from './notify/notifier';
 
 // Account and API (the platform passes the base URL)
-export { createApi, ApiProvider, useApi, useAuth, useCan, type AppApi, type AuthState, type AuthStatus } from './auth/auth';
+export { createApi, ApiProvider, useApi, useAuth, useCan, useIsOwner, type AppApi, type AuthState, type AuthStatus } from './auth/auth';
 export { ApiError } from '@dmeet/api-client';
 
 // Server data (TanStack Query hooks over the DMeet API; the app provides the QueryClient)
 export * from './data/queries';
+export * from './data/company-queries';
 
 // State
 export { usePreferences, resolveTheme, type PreferencesState, type ThemePreference, type DeviceKind } from './stores/preferences';
@@ -21,7 +22,7 @@ export { useRoomUi, type RoomPanel, type FloatingReaction } from './stores/room-
 export { setPersistStorage } from './stores/storage';
 
 // Meeting helpers
-export { isValidMeetingCode, generateMeetingCode, parseMeetingCode, meetingLink, REACTIONS } from './lib/meeting-code';
+export { isValidMeetingCode, parseMeetingCode, meetingLink, REACTIONS } from './lib/meeting-code';
 export { galleryLayout } from './lib/gallery-layout';
 export {
   stageLayout,
@@ -37,6 +38,7 @@ export {
 export { nextStageSpeaker, INITIAL_SPEAKER, CONFIRM_MS, MIN_HOLD_MS, type SpeakerState, type SpeakerInput } from './lib/stage-speaker';
 export { videoQualityFor } from './lib/video-quality';
 export { portalPages, PORTAL_PAGES, type PortalPage } from './lib/portal-access';
+export { roleLabel, membershipLabel, BUILT_IN_ROLE_LABELS } from './lib/role-label';
 
 // Hooks
 export { useMeetingNotifications, CHAT_NOTIFICATION_ID } from './hooks/use-meeting-notifications';
@@ -47,4 +49,5 @@ export { useStageSpeaker } from './hooks/use-stage-speaker';
 export { useErrorMessage } from './hooks/use-error-message';
 export { useFormat } from './hooks/use-format';
 export { useNow } from './hooks/use-now';
-export { useMeetingAccess, type MeetingAccess, type JoinAccess } from './hooks/use-meeting-access';
+export { useDebouncedValue } from './hooks/use-debounced-value';
+export { useMeetingAccess, accessStatus, type MeetingAccess, type JoinAccess, type AccessStatus, type PreviewResult } from './hooks/use-meeting-access';

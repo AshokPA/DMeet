@@ -1,29 +1,35 @@
 import { useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { CalendarPlus, Clock, Link2, Video } from 'lucide-react';
+import { CalendarClock, CalendarPlus, Clock, Link2, Settings2, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { MeetingDto } from '@dmeet/contracts';
-import { useAuth, useCan, useCreateMeeting, useFormat, useMeetings, useNotifier, useRunAction, type MeetingScope } from '@dmeet/shared';
-import { Button, buttonStyles, Card, IconButton, SegmentedControl, Switch } from '@/components/ui';
+import { useAuth, useCan, useFormat, useMeetings, useNotifier, useRunAction, useStartInstantMeeting, type MeetingScope } from '@dmeet/shared';
+import { Badge, Button, buttonStyles, Card, IconButton, SegmentedControl, Switch, Typography } from '@/components/ui';
 import { useCopy } from '@/hooks/use-copy';
 import { shareLink } from '@/lib/links';
 import { PageHeader } from '../PortalLayout';
 import { LoadMore, QueryState } from '../common';
+import { LazyMeetingSetupDialog } from '@/features/meeting-setup/LazyMeetingSetupDialog';
+import type { MeetingSetupMode } from '@/features/meeting-setup/MeetingSetupDialog';
 import { MeetingDialog } from './MeetingDialog';
+import { PersonalRoomCard } from './PersonalRoomCard';
 import { MeetingStatusBadge } from './MeetingStatusBadge';
 
 export function MeetingsPage() {
   const { t } = useTranslation();
   const can = useCan();
-  const me = useAuth((s) => s.me)!;
   const navigate = useNavigate();
   const run = useRunAction();
   const [scope, setScope] = useState<MeetingScope>('upcoming');
   const [wholeCompany, setWholeCompany] = useState(false);
   const [scheduling, setScheduling] = useState(false);
-  const all = wholeCompany && can('meetings.manage_all');
-  const meetings = useMeetings(scope, all);
-  const instant = useCreateMeeting({ onSuccess: (m) => void navigate({ to: '/$meetingId', params: { meetingId: m.code } }) });
+  const [setup, setSetup] = useState<MeetingSetupMode | null>(null);
+  // The whole-company view is for a company; "My meetings" already spans every workspace.
+  const inCompany = useAuth((s) => s.me?.memberships.some((m) => m.orgId === s.me?.activeOrgId && m.orgType === 'company') ?? false);
+  const mayViewAll = inCompany && can('meetings.manage_all');
+  const all = wholeCompany && mayViewAll;
+  const meetings = useMeetings(scope, all ? 'company' : 'mine');
+  const instant = useStartInstantMeeting({ onSuccess: (m) => void navigate({ to: '/$meetingId', params: { meetingId: m.code } }) });
 
   return (
     <div data-testid="meetings-page">
@@ -33,13 +39,12 @@ export function MeetingsPage() {
         actions={
           can('meetings.create') && (
             <>
-              <Button
-                startIcon={Video}
-                loading={instant.isPending}
-                onClick={() => void run(() => instant.mutateAsync({ body: { type: 'instant', title: t('meetings.instantTitle', { name: me.user.displayName }) } }))}
-                data-testid="start-instant"
-              >
+              <Button startIcon={Video} loading={instant.isPending} onClick={() => void run(() => instant.mutateAsync({}))} data-testid="start-instant">
                 {t('meetings.startInstant')}
+              </Button>
+              <IconButton icon={Settings2} label={t('meetings.instantOptions')} variant="outline" onClick={() => setSetup('instant')} data-testid="start-instant-options" />
+              <Button variant="outline" startIcon={CalendarClock} onClick={() => setSetup('later')} data-testid="create-later">
+                {t('meetings.createLater')}
               </Button>
               <Button variant="outline" startIcon={CalendarPlus} onClick={() => setScheduling(true)} data-testid="schedule-meeting">
                 {t('meetings.schedule')}
@@ -48,6 +53,7 @@ export function MeetingsPage() {
           )
         }
       />
+      <PersonalRoomCard />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <SegmentedControl
           label={t('meetings.scopeLabel')}
@@ -55,7 +61,7 @@ export function MeetingsPage() {
           onValueChange={setScope}
           segments={(['upcoming', 'past', 'all'] as const).map((s) => ({ value: s, label: t(`meetings.scope.${s}`) }))}
         />
-        {can('meetings.manage_all') && <Switch label={t('meetings.wholeCompany')} checked={wholeCompany} onCheckedChange={setWholeCompany} />}
+        {mayViewAll && <Switch label={t('meetings.wholeCompany')} checked={wholeCompany} onCheckedChange={setWholeCompany} />}
       </div>
       <QueryState
         isPending={meetings.isPending}
@@ -72,6 +78,7 @@ export function MeetingsPage() {
         <LoadMore query={meetings} />
       </QueryState>
       <MeetingDialog open={scheduling} onClose={() => setScheduling(false)} />
+      <LazyMeetingSetupDialog open={!!setup} mode={setup ?? 'instant'} onClose={() => setSetup(null)} />
     </div>
   );
 }
@@ -81,7 +88,10 @@ function MeetingCard({ meeting: m, index }: { meeting: MeetingDto; index: number
   const { dateTime } = useFormat();
   const notifier = useNotifier();
   const { copy } = useCopy();
+  const activeOrgId = useAuth((s) => s.me?.activeOrgId);
+  const personal = useAuth((s) => s.me?.memberships.some((x) => x.orgId === m.orgId && x.orgType === 'personal'));
   const joinable = m.status === 'scheduled' || m.status === 'live';
+  const relationTone = m.myRelation === 'organizer' ? 'primary' : m.myRelation === 'invited' ? 'accent' : 'neutral';
   return (
     <Card
       className="lift flex animate-enter flex-col gap-3 p-4 shadow-none sm:flex-row sm:items-center"
@@ -94,12 +104,20 @@ function MeetingCard({ meeting: m, index }: { meeting: MeetingDto; index: number
             {m.title}
           </Link>
           <MeetingStatusBadge status={m.status} />
+          <Badge tone={relationTone} data-testid="meeting-relation" data-relation={m.myRelation}>
+            {t(`meetings.relation.${m.myRelation}`)}
+          </Badge>
         </div>
+        {m.orgId !== activeOrgId && (
+          <Typography variant="caption" className="block" dir="auto" data-testid="meeting-org">
+            {personal ? t('portal.personal') : m.orgName}
+          </Typography>
+        )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-muted">
           <span className="inline-flex items-center gap-1.5">
             <Clock className="size-4" aria-hidden />
-            {m.startAt ? dateTime(m.startAt) : t('meetings.noStart')}
-            {m.type === 'scheduled' && ` · ${t('meetings.minutes', { count: m.durationMin })}`}
+            {m.startAt ? dateTime(m.startAt) : m.type === 'instant' ? t('meetings.noStart') : t('meetings.noSetTime')}
+            {m.type === 'scheduled' && !!m.startAt && ` · ${t('meetings.minutes', { count: m.durationMin })}`}
           </span>
           <span dir="auto">{t('meetings.organizedBy', { name: m.ownerName })}</span>
           <span className="font-mono text-xs" dir="ltr">

@@ -2,11 +2,20 @@ import { useTranslation } from 'react-i18next';
 import type { MeetingSettings, MeetingSettingsPatch } from '@dmeet/contracts';
 import { Select, Switch, TextField } from '@/components/ui';
 
+export interface MeetingOptionsFormProps {
+  value: MeetingSettingsPatch;
+  base: MeetingSettings;
+  onChange: (value: MeetingSettingsPatch) => void;
+  /** A personal room: "company only" isn't offered (in a personal workspace it would mean only you). */
+  personalRoom?: boolean;
+}
+
 /**
- * The v1 meeting options. `value` holds only what is set here; `base` is what applies otherwise
- * (company defaults for a meeting, platform defaults for the company).
+ * The v1 meeting options, on every create path (instant, for later, scheduled, personal room) and for
+ * company defaults. `value` holds only what is set here; `base` is what applies otherwise
+ * (saved defaults for a meeting, platform defaults for the company).
  */
-export function MeetingOptionsForm({ value, base, onChange }: { value: MeetingSettingsPatch; base: MeetingSettings; onChange: (value: MeetingSettingsPatch) => void }) {
+export function MeetingOptionsForm({ value, base, onChange, personalRoom = false }: MeetingOptionsFormProps) {
   const { t } = useTranslation();
   const v: MeetingSettings = { ...base, ...value };
   const set = <K extends keyof MeetingSettings>(key: K, next: MeetingSettings[K]) => onChange({ ...value, [key]: next });
@@ -18,7 +27,10 @@ export function MeetingOptionsForm({ value, base, onChange }: { value: MeetingSe
           label={t('meetingOptions.whoCanJoin')}
           value={v.whoCanJoin}
           onValueChange={(x) => set('whoCanJoin', x as MeetingSettings['whoCanJoin'])}
-          options={(['anyone', 'signed_in', 'company'] as const).map((o) => ({ value: o, label: t(`meetingOptions.whoCanJoinOption.${o}`) }))}
+          options={(personalRoom ? (['anyone', 'signed_in'] as const) : (['anyone', 'signed_in', 'company'] as const)).map((o) => ({
+            value: o,
+            label: t(`meetingOptions.whoCanJoinOption.${o}`),
+          }))}
           data-testid="option-whoCanJoin"
         />
         <Select
@@ -26,6 +38,7 @@ export function MeetingOptionsForm({ value, base, onChange }: { value: MeetingSe
           value={v.screenShare}
           onValueChange={(x) => set('screenShare', x as MeetingSettings['screenShare'])}
           options={(['everyone', 'hosts'] as const).map((o) => ({ value: o, label: t(`meetingOptions.screenShareOption.${o}`) }))}
+          data-testid="option-screenShare"
         />
       </div>
       <Switch label={t('meetingOptions.waitingRoom')} description={t('meetingOptions.waitingRoomHint')} checked={v.waitingRoom} onCheckedChange={(x) => set('waitingRoom', x)} />
@@ -34,7 +47,11 @@ export function MeetingOptionsForm({ value, base, onChange }: { value: MeetingSe
           label={t('meetingOptions.lobbyBypass')}
           value={v.lobbyBypass}
           onValueChange={(x) => set('lobbyBypass', x as MeetingSettings['lobbyBypass'])}
-          options={(['organizers', 'company', 'everyone'] as const).map((o) => ({ value: o, label: t(`meetingOptions.lobbyBypassOption.${o}`) }))}
+          data-testid="option-lobbyBypass"
+          options={(personalRoom ? (['organizers', 'everyone'] as const) : (['organizers', 'invited', 'company', 'everyone'] as const)).map((o) => ({
+            value: o,
+            label: t(`meetingOptions.lobbyBypassOption.${o}`),
+          }))}
         />
       )}
       <Switch
@@ -45,7 +62,7 @@ export function MeetingOptionsForm({ value, base, onChange }: { value: MeetingSe
       />
       <Switch label={t('meetingOptions.muteOnEntry')} checked={v.muteOnEntry} onCheckedChange={(x) => set('muteOnEntry', x)} />
       <Switch label={t('meetingOptions.videoOffOnEntry')} checked={v.videoOffOnEntry} onCheckedChange={(x) => set('videoOffOnEntry', x)} />
-      <Switch label={t('meetingOptions.chat')} checked={v.chat} onCheckedChange={(x) => set('chat', x)} />
+      <Switch label={t('meetingOptions.chat')} checked={v.chat} onCheckedChange={(x) => set('chat', x)} data-testid="option-chat" />
       <Switch label={t('meetingOptions.reactions')} checked={v.reactions} onCheckedChange={(x) => set('reactions', x)} />
       <TextField
         label={t('meetingOptions.maxParticipants')}

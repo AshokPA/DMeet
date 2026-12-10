@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { OrgRole, Permission, PlatformRole } from './roles.js';
-import { ORG_ROLES } from './roles.js';
+import type { CompanyPermission, LegacyOrgRole, Permission, PlatformRole } from './roles.js';
+import { COMPANY_PERMISSIONS } from './roles.js';
 import type { Confidence, IncidentCause, IncidentType, LeaveReason, ParticipantKind, RtcEventSource, RtcEventType, RtcRole, RtcSeverity, SessionEndReason } from './rtc.js';
 import { meetingSettingsPatchSchema, type MeetingSettings, type MeetingSettingsPatch } from './settings.js';
 
@@ -19,7 +19,17 @@ export const API_ERROR_CODES = [
   'passcode-required',
   'passcode-wrong',
   'meeting-cancelled',
+  /** An instant meeting that is over (its link ends with the meeting, or after 24 h unused). */
+  'meeting-ended',
   'meeting-full',
+  /** A role still has people: choose where to move them first. */
+  'role-in-use',
+  /** A per-company limit (custom roles). */
+  'limit-reached',
+  /** The password you re-entered to confirm is not right (403, not 401: you are still signed in). */
+  'password-wrong',
+  /** Accounts are made only from an invitation link (403). */
+  'invitation-required',
   'internal-error',
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
@@ -33,16 +43,28 @@ const email = z.string().trim().toLowerCase().email().max(254);
 const displayName = z.string().trim().min(1).max(60);
 const password = z.string().min(8, 'Use at least 8 characters.').max(128);
 
+const companyName = z.string().trim().min(2).max(80);
+const inviteToken = z.string().min(20).max(200);
+
+/**
+ * Sign up. Accounts start from an invitation link: without `inviteToken` the API answers
+ * `invitation-required` (unless the server runs with REGISTRATION_MODE=open). Everyone also gets a
+ * personal workspace.
+ */
 export const registerSchema = z.object({
   displayName,
   email,
   password,
-  /** Creates a company with you as owner. Empty: a personal workspace. */
-  companyName: z.string().trim().max(80).optional(),
-  /** Accept this invitation as part of signing up. */
-  inviteToken: z.string().max(200).optional(),
+  /** Only with a Super admin invitation: the company name, confirmed or edited. Anything else is `invalid-request`. */
+  companyName: companyName.optional(),
+  /** The invitation this account is made from. */
+  inviteToken: inviteToken.optional(),
 });
 export type RegisterRequest = z.infer<typeof registerSchema>;
+
+/** `POST /invitations/:token/accept` (signed in). `companyName` only with a Super admin invitation. */
+export const acceptInvitationSchema = z.object({ companyName: companyName.optional() });
+export type AcceptInvitationRequest = z.infer<typeof acceptInvitationSchema>;
 
 export const loginSchema = z.object({ email, password: z.string().min(1).max(128) });
 export type LoginRequest = z.infer<typeof loginSchema>;
@@ -56,8 +78,13 @@ export type UpdateMeRequest = z.infer<typeof updateMeSchema>;
 
 export const switchOrgSchema = z.object({ orgId: z.string().uuid() });
 
-export const createOrgSchema = z.object({ name: z.string().trim().min(2).max(80) });
-export type CreateOrgRequest = z.infer<typeof createOrgSchema>;
+/** DMeet staff create a company: it has no Super admin until `ownerEmail` accepts the invitation. */
+export const createCompanySchema = z.object({ name: companyName, ownerEmail: email });
+export type CreateCompanyRequest = z.infer<typeof createCompanySchema>;
+
+/** DMeet staff send a new Super admin invitation (the email may change) to a company nobody joined yet. */
+export const ownerInvitationSchema = z.object({ email });
+export type OwnerInvitationRequest = z.infer<typeof ownerInvitationSchema>;
 
 export const updateOrgSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
@@ -65,42 +92,101 @@ export const updateOrgSchema = z.object({
 });
 export type UpdateOrgRequest = z.infer<typeof updateOrgSchema>;
 
-export const inviteSchema = z.object({ email, role: z.enum(ORG_ROLES) });
+const isoTime = z.string().datetime({ offset: true });
+
+/** Invite by email with a role (default: Employee). */
+export const inviteSchema = z.object({ email, roleId: z.string().uuid().optional() });
 export type InviteRequest = z.infer<typeof inviteSchema>;
 
 export const updateMemberSchema = z.object({
-  role: z.enum(ORG_ROLES).optional(),
+  roleId: z.string().uuid().optional(),
   status: z.enum(['active', 'deactivated']).optional(),
   title: z.string().trim().max(80).nullable().optional(),
   department: z.string().trim().max(80).nullable().optional(),
+  /** The member's updatedAt when it was loaded ("conflict" if someone changed them since). */
+  updatedAt: isoTime.optional(),
 });
 export type UpdateMemberRequest = z.infer<typeof updateMemberSchema>;
+
+/** `?q=` (name or email prefix) and paging for the people directory. */
+export const listMembersQuery = z.object({
+  cursor: z.string().max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  q: z.string().trim().max(100).optional(),
+});
+export type ListMembersQuery = z.input<typeof listMembersQuery>;
+
+const rolePermissionList = z
+  .array(z.enum(COMPANY_PERMISSIONS as [CompanyPermission, ...CompanyPermission[]]))
+  .max(50)
+  .refine((list) => new Set(list).size === list.length, { message: 'Each permission only once.' });
+const roleName = z.string().trim().min(1).max(40);
+const roleDescription = z.string().trim().max(200);
+
+export const createRoleSchema = z.object({
+  name: roleName,
+  description: roleDescription.optional(),
+  permissions: rolePermissionList,
+});
+export type CreateRoleRequest = z.infer<typeof createRoleSchema>;
+
+export const updateRoleSchema = z.object({
+  name: roleName.optional(),
+  description: roleDescription.nullable().optional(),
+  permissions: rolePermissionList.optional(),
+  /** The role's updatedAt when it was loaded ("conflict" if it changed since). */
+  updatedAt: isoTime,
+});
+export type UpdateRoleRequest = z.infer<typeof updateRoleSchema>;
+
+/** `DELETE /orgs/:orgId/roles/:roleId?reassignTo=`: where its people move. */
+export const deleteRoleQuery = z.object({ reassignTo: z.string().uuid().optional() });
+
+/** Give your Super admin seat to an Admin; you stay an Admin. */
+export const transferOwnerSchema = z.object({ memberId: z.string().uuid(), password: z.string().min(1).max(128) });
+export type TransferOwnerRequest = z.infer<typeof transferOwnerSchema>;
+
+/** Most invitees on one meeting (the `maxParticipants` ceiling). */
+export const MAX_INVITEES = 500;
+const invitees = z.array(email).max(MAX_INVITEES);
 
 const passcode = z
   .string()
   .trim()
   .regex(/^[A-Za-z0-9]{4,10}$/, 'Use 4 to 10 letters or digits.');
 
-export const createMeetingSchema = z
-  .object({
-    type: z.enum(['instant', 'scheduled']),
-    title: z.string().trim().min(1).max(120),
-    description: z.string().trim().max(2000).optional(),
-    /** ISO time; required for scheduled meetings. */
-    startAt: z.string().datetime({ offset: true }).optional(),
-    durationMin: z
-      .number()
-      .int()
-      .min(5)
-      .max(24 * 60)
-      .default(30),
-    timezone: z.string().max(64).optional(),
-    passcode: passcode.nullable().optional(),
-    settings: meetingSettingsPatchSchema.optional(),
-    /** Co-hosts by email: company members who get host rights. */
-    cohosts: z.array(email).max(20).optional(),
-  })
-  .refine((m) => m.type !== 'scheduled' || !!m.startAt, { message: 'A scheduled meeting needs a start time.', path: ['startAt'] });
+/** Who can join a personal room: "company" is refused, because in a personal workspace it would mean only the owner. */
+export const personalRoomSettingsSchema = meetingSettingsPatchSchema.refine((s) => s.whoCanJoin !== 'company', {
+  message: 'A personal room is for anyone or signed-in people, not one company.',
+  path: ['whoCanJoin'],
+});
+
+/**
+ * A new meeting. `scheduled` without `startAt` is "a meeting for later": a reusable link with no set time.
+ * `personal_room` is refused here: each person's one room is made by `GET /me/personal-room`.
+ */
+export const createMeetingSchema = z.object({
+  type: z.enum(['instant', 'scheduled', 'personal_room']),
+  title: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(2000).optional(),
+  /** ISO time for a scheduled meeting; none makes a meeting for later. */
+  startAt: z.string().datetime({ offset: true }).optional(),
+  durationMin: z
+    .number()
+    .int()
+    .min(5)
+    .max(24 * 60)
+    .default(30),
+  timezone: z.string().max(64).optional(),
+  passcode: passcode.nullable().optional(),
+  settings: meetingSettingsPatchSchema.optional(),
+  /** Co-hosts by email: company members who get host rights. */
+  cohosts: z.array(email).max(20).optional(),
+  /** People invited by email: colleagues see it in their Meetings list and skip the passcode; others are only recorded. */
+  invitees: invitees.optional(),
+  /** Create it in your own personal workspace instead of the active company (for people who can't create meetings there). */
+  inPersonalWorkspace: z.boolean().optional(),
+});
 export type CreateMeetingRequest = z.input<typeof createMeetingSchema>;
 
 export const updateMeetingSchema = z.object({
@@ -117,10 +203,28 @@ export const updateMeetingSchema = z.object({
   passcode: passcode.nullable().optional(),
   settings: meetingSettingsPatchSchema.optional(),
   cohosts: z.array(email).max(20).optional(),
+  invitees: invitees.optional(),
   /** The meeting's updatedAt when it was loaded. If someone changed it since, the API answers "conflict" instead of overwriting their change. */
   updatedAt: z.string().datetime({ offset: true }).optional(),
 });
 export type UpdateMeetingRequest = z.infer<typeof updateMeetingSchema>;
+
+/** Edit your personal room: no time, duration or co-hosts, and never "company only". */
+export const updatePersonalRoomSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  passcode: passcode.nullable().optional(),
+  settings: personalRoomSettingsSchema.optional(),
+  /** The room's updatedAt when it was loaded ("conflict" if it changed since). */
+  updatedAt: z.string().datetime({ offset: true }),
+});
+export type UpdatePersonalRoomRequest = z.infer<typeof updatePersonalRoomSchema>;
+
+/** A new code for your personal room: the old link stops working. */
+export const regenerateCodeSchema = z.object({ updatedAt: z.string().datetime({ offset: true }) });
+export type RegenerateCodeRequest = z.infer<typeof regenerateCodeSchema>;
+
+/** `?title=` for `GET /me/personal-room`: used only when the room is created. */
+export const personalRoomQuery = z.object({ title: z.string().trim().min(1).max(120).optional() });
 
 export const joinTicketSchema = z.object({
   displayName: z.string().trim().min(1).max(40).optional(),
@@ -137,16 +241,29 @@ export interface Page<T> {
 }
 
 /** `?cursor=&limit=` for every list endpoint. The cursor is opaque: only send back one the API gave you. */
-export const pageQuery = z.object({
-  cursor: z.string().max(500).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-});
+export const pageQuery = pageQueryShape();
+function pageQueryShape() {
+  return z.object({
+    cursor: z.string().max(500).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  });
+}
 export type PageQuery = z.input<typeof pageQuery>;
 
 /** Header for retry-safe creates: the same key within 24 hours returns the first result instead of creating a second one. */
 export const IDEMPOTENCY_HEADER = 'idempotency-key';
 
-export const listMeetingsQuery = pageQuery.extend({ scope: z.enum(['upcoming', 'past', 'all']).default('upcoming') });
+/**
+ * `view=mine` (default): every meeting you organize, co-host or are invited to, across all your
+ * companies. `view=company` (needs `meetings.manage_all`): every meeting of the active company.
+ * The old `all=true` still means `company`.
+ */
+export const listMeetingsQuery = pageQuery.extend({
+  scope: z.enum(['upcoming', 'past', 'all']).default('upcoming'),
+  view: z.enum(['mine', 'company']).optional(),
+  all: z.enum(['true', 'false']).optional(),
+});
+export type MeetingView = 'mine' | 'company';
 
 export const listSessionsQuery = pageQuery.extend({
   meetingId: z.string().uuid().optional(),
@@ -166,12 +283,38 @@ export interface UserDto {
   createdAt: string;
 }
 
+/** A role, as shown next to a person. */
+export interface RoleRefDto {
+  id: string;
+  /** `admin`, `employee`, or null for a custom role. Built-in roles are shown with a localized label from this key. */
+  key: string | null;
+  name: string;
+}
+
+export interface RoleDto extends RoleRefDto {
+  description: string | null;
+  /** What the role grants (Admin: every company permission). */
+  permissions: CompanyPermission[];
+  builtIn: boolean;
+  /** The caller may change it (Admin never; Employee's permissions only). */
+  editable: boolean;
+  /** The caller may delete it (never a built-in role). */
+  deletable: boolean;
+  memberCount: number;
+  updatedAt: string;
+}
+
 export interface MembershipDto {
   orgId: string;
   orgName: string;
   orgSlug: string;
   orgType: 'personal' | 'company';
-  role: OrgRole;
+  /** Legacy (one release): owner, admin or member, worked out from `isOwner` and `roleRef`. */
+  role: LegacyOrgRole;
+  /** Null in a personal workspace. */
+  roleRef: RoleRefDto | null;
+  /** Holds the Super admin seat (or owns this personal workspace). */
+  isOwner: boolean;
   memberId: string;
 }
 
@@ -179,8 +322,12 @@ export interface MeResponse {
   user: UserDto;
   memberships: MembershipDto[];
   activeOrgId: string | null;
-  /** In the active company. */
-  role: OrgRole | null;
+  /** Legacy (one release), in the active company. */
+  role: LegacyOrgRole | null;
+  /** Your role in the active company (null in a personal workspace). */
+  roleRef: RoleRefDto | null;
+  /** You hold the active company's Super admin seat (or it is your personal workspace). */
+  isOwner: boolean;
   permissions: Permission[];
 }
 
@@ -199,6 +346,8 @@ export interface OrgDto {
   meetingDefaults: MeetingSettingsPatch;
   createdAt: string;
   memberCount: number;
+  /** A company with nobody in the Super admin seat (DMeet support can restore it). */
+  ownerless: boolean;
 }
 
 export interface MemberDto {
@@ -206,32 +355,49 @@ export interface MemberDto {
   userId: string;
   email: string;
   displayName: string;
-  role: OrgRole;
+  /** Legacy (one release). */
+  role: LegacyOrgRole;
+  roleRef: RoleRefDto | null;
+  isOwner: boolean;
+  emailVerified: boolean;
   status: 'invited' | 'active' | 'deactivated';
   title: string | null;
   department: string | null;
   joinedAt: string;
   lastLoginAt: string | null;
+  /** Send back as `updatedAt` when editing. */
+  updatedAt: string;
 }
 
 export interface InvitationDto {
   id: string;
   email: string;
-  role: OrgRole;
+  roleRef: RoleRefDto | null;
   status: 'pending' | 'accepted' | 'revoked' | 'expired';
+  /** The Super admin invitation of a company DMeet staff created. */
+  grantsOwner: boolean;
   invitedByName: string | null;
   expiresAt: string;
   createdAt: string;
-  /** Only in the response that creates it: the link to send. */
+  /** Only in the response that creates (or resends) it: the link to send. */
   link?: string;
 }
 
 export interface InvitationPreviewDto {
   orgName: string;
   email: string;
-  role: OrgRole;
+  roleRef: RoleRefDto | null;
   inviterName: string | null;
+  /** `expired`, `revoked` (replaced or withdrawn) and `accepted` links can't be used. */
   status: InvitationDto['status'];
+  /** Accepting it takes the company's Super admin seat (and may set the company name). */
+  grantsOwner: boolean;
+  expiresAt: string;
+}
+
+/** Whether people can make an account without an invitation (`open`, self-hosted installs only). */
+export interface RegistrationOptionsDto {
+  registration: 'invite' | 'open';
 }
 
 export interface CohostDto {
@@ -240,11 +406,24 @@ export interface CohostDto {
   displayName: string;
 }
 
+/** Someone invited to a meeting. `userId` is set only for a colleague (an active member of the meeting's or the organizer's company). */
+export interface InviteeDto {
+  email: string;
+  userId: string | null;
+  displayName: string | null;
+}
+
+/** How you relate to a meeting in your list. */
+export type MeetingRelation = 'organizer' | 'cohost' | 'invited' | 'manager';
+
 export interface MeetingDto {
   id: string;
   orgId: string;
+  /** The company (or personal workspace) it belongs to: "My meetings" mixes companies. */
+  orgName: string;
+  myRelation: MeetingRelation;
   code: string;
-  type: 'instant' | 'scheduled';
+  type: 'instant' | 'scheduled' | 'personal_room';
   title: string;
   description: string | null;
   ownerUserId: string;
@@ -260,6 +439,9 @@ export interface MeetingDto {
   settings: MeetingSettingsPatch;
   effectiveSettings: MeetingSettings;
   cohosts: CohostDto[];
+  /** Only for people who can manage the meeting (empty otherwise). */
+  invitees: InviteeDto[];
+  inviteeCount: number;
   canManage: boolean;
   createdAt: string;
   /** Send back as `updatedAt` when editing, so a change someone else made meanwhile isn't overwritten. */
@@ -269,8 +451,12 @@ export interface MeetingDto {
 
 export interface MeetingPreviewDto {
   code: string;
+  type: MeetingDto['type'];
   title: string;
   orgName: string;
+  /** The organizer (for a personal room: "Priya's personal room"). */
+  ownerName: string;
+  /** `ended` also covers an instant meeting that was never started within 24 hours. */
   status: MeetingDto['status'];
   startAt: string | null;
   signInRequired: boolean;
@@ -423,6 +609,15 @@ export interface SessionDetailDto {
   truncated: { events: boolean; quality: boolean };
 }
 
+/** The newest Super admin invitation of a company that is neither accepted nor revoked. */
+export interface OwnerInvitationSummaryDto {
+  email: string;
+  status: 'pending' | 'expired';
+  expiresAt: string;
+  createdAt: string;
+  invitedByName: string | null;
+}
+
 export interface PlatformOrgDto {
   id: string;
   name: string;
@@ -430,4 +625,22 @@ export interface PlatformOrgDto {
   memberCount: number;
   meetingCount: number;
   createdAt: string;
+  /** A company with nobody in the Super admin seat. */
+  ownerless: boolean;
+  ownerName: string | null;
+  ownerInvitation: OwnerInvitationSummaryDto | null;
+  /** No Super admin and nobody in it yet: staff may send (or withdraw) its Super admin invitation. */
+  claimable: boolean;
+}
+
+/** `POST /platform/companies`. `link` is null when a retry with the same Idempotency-Key replays it (send a new link then). */
+export interface PlatformCompanyCreatedDto {
+  org: PlatformOrgDto;
+  link: string | null;
+}
+
+/** `POST /platform/companies/:orgId/owner-invitation`: the new link, shown once. */
+export interface OwnerInvitationCreatedDto {
+  invitation: InvitationDto;
+  link: string;
 }

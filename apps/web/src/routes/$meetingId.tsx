@@ -1,5 +1,5 @@
 import { createFileRoute, notFound } from '@tanstack/react-router';
-import { MeetingPage } from '@/features/meeting/MeetingPage';
+import { MeetingGate } from '@/features/meeting/MeetingGate';
 import { isValidMeetingCode } from '@dmeet/shared';
 
 export const Route = createFileRoute('/$meetingId')({
@@ -14,5 +14,5 @@ function MeetingRoute() {
   const { meetingId } = Route.useParams();
   const { debug } = Route.useSearch();
   // key: a different meeting id starts a fresh session.
-  return <MeetingPage key={meetingId} meetingId={meetingId} debug={!!debug} />;
+  return <MeetingGate key={meetingId} meetingId={meetingId} debug={!!debug} />;
 }

@@ -12,6 +12,7 @@ const app = await buildApp({ db, valkey, log: logger });
 await app.listen({ port: config.port, host: config.host });
 const stopMetrics = startMetricsServer(config.metricsPort, logger);
 logger.info(`DMeet API listening on http://localhost:${config.port}/api/v1`);
+if (config.registrationMode === 'open') logger.warn('REGISTRATION_MODE=open: anyone can make an account (with a personal workspace only) without an invitation');
 
 async function stop() {
   logger.info('shutting down');

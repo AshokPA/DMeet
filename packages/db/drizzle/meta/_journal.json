@@ -15,6 +15,27 @@
       "when": 1796712099927,
       "tag": "0001_retention_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796812580312,
+      "tag": "0002_personal_room",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796822503724,
+      "tag": "0003_roles_owner_invitees",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796840267540,
+      "tag": "0004_invite_only",
+      "breakpoints": true
     }
   ]
 }

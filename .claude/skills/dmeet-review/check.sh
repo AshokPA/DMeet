@@ -49,7 +49,7 @@ echo "== Server rules"
 check "Every company route calls requireOrg/requireAuth/requirePermission" no node -e "
 const fs=require('fs');for(const f of fs.readdirSync('services/api/src/routes')){const s=fs.readFileSync('services/api/src/routes/'+f,'utf8');
 const parts=s.split(/(?=app\.(?:get|post|patch|put|delete)[<(])/).slice(1);
-for(const p of parts){const head=p.slice(0,140).split('\n')[0];if(!/require(Org|Auth|Permission)\(|load\(req\)|activeOrg\(req|loadSession\(req|by-code|\/auth\/|\/health|\/invitations\/:token|\/invite/.test(p.slice(0,900)))console.log(f+': '+head)}}"
+for(const p of parts){const head=p.slice(0,140).split('\n')[0];if(!/require(Org|Auth|Permission)\(|load\(req\)|activeOrg\(req|activeCompany\(req|loadSession\(req|by-code|\/auth\/|\/health|\/invitations\/:token|\/invite/.test(p.slice(0,900)))console.log(f+': '+head)}}"
 check "No Date passed into a Drizzle sql template" no grep -rn -E "sql\`[^\`]*\\\$\{(new Date\([^)]*\)|[A-Za-z_.]+Date)\}" services packages/db/src
 check "No database access from the DMeet server" no grep -rn -E "@dmeet/db|drizzle|postgres" middleware/src
 check "Media server not named outside setup/streamhub" no bash -c "grep -rn -i -E 'jan[u]s' apps packages middleware services frontend docs deploy tests CLAUDE.md README.md --include=*.ts --include=*.tsx --include=*.js --include=*.mjs --include=*.md --include=*.sh --include=*.json -l | grep -v node_modules"

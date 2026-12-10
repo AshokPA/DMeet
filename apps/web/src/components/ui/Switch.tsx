@@ -9,10 +9,11 @@ export interface SwitchProps {
   description?: string;
   disabled?: boolean;
   className?: string;
+  'data-testid'?: string;
 }
 
 /** An on/off toggle, optionally with a label and description. */
-export function Switch({ checked, onCheckedChange, label, description, disabled, className }: SwitchProps) {
+export function Switch({ checked, onCheckedChange, label, description, disabled, className, 'data-testid': testId }: SwitchProps) {
   const id = useId();
   const control = (
     <button
@@ -20,6 +21,7 @@ export function Switch({ checked, onCheckedChange, label, description, disabled,
       type="button"
       role="switch"
       aria-checked={checked}
+      data-testid={testId}
       aria-describedby={description ? `${id}-desc` : undefined}
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}

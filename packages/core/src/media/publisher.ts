@@ -60,22 +60,36 @@ export class Publisher extends Emitter<PublisherEvents> {
     }
   }
 
+  /**
+   * Add the screen and renegotiate. If the server refuses (for example `forbidden`: hosts only), the
+   * screen transceivers are taken away again before the next renegotiation can run, so later offers
+   * (an ICE restart, another try) don't carry the refused screen.
+   */
   async startScreen(video: MediaStreamTrack, audio: MediaStreamTrack | null): Promise<void> {
     this.addTransceiver('screen', 'video', video);
     if (audio) this.addTransceiver('screen-audio', 'audio', audio);
-    await this.negotiate();
+    await this.negotiate(undefined, () => this.dropScreenTransceivers());
   }
 
   async stopScreen(): Promise<void> {
+    if (this.dropScreenTransceivers() && !this.closed) await this.negotiate();
+  }
+
+  /** Stop and forget the screen transceivers. True if there were any. */
+  private dropScreenTransceivers(): boolean {
     let changed = false;
     for (const source of ['screen', 'screen-audio'] as const) {
       const transceiver = this.transceivers.get(source);
       if (!transceiver) continue;
-      transceiver.stop();
+      try {
+        transceiver.stop();
+      } catch (err) {
+        this.log.debug(`could not stop the ${source} transceiver`, err);
+      }
       this.transceivers.delete(source);
       changed = true;
     }
-    if (changed && !this.closed) await this.negotiate();
+    return changed;
   }
 
   /** The network path broke (e.g. Wi-Fi to mobile data): renegotiate with new ICE credentials, keeping the media. */
@@ -114,8 +128,12 @@ export class Publisher extends Emitter<PublisherEvents> {
     this.transceivers.set(source, transceiver);
   }
 
-  /** Offer → server → answer. Calls are queued so two renegotiations never overlap. */
-  private negotiate(options?: RTCOfferOptions): Promise<void> {
+  /**
+   * Offer → server → answer. Calls are queued so two renegotiations never overlap.
+   * If it fails, the offer is rolled back, so the connection is back to its last agreed state, and
+   * `undo` runs before the next queued renegotiation.
+   */
+  private negotiate(options?: RTCOfferOptions, undo?: () => void): Promise<void> {
     const run = async () => {
       if (this.closed) return;
       try {
@@ -128,12 +146,24 @@ export class Publisher extends Emitter<PublisherEvents> {
         if (this.closed) return;
         await this.pc.setRemoteDescription({ type: 'answer', sdp });
       } catch (err) {
+        await this.rollback();
+        undo?.();
         throw asDMeetError(err, 'Could not start sending media');
       }
     };
     const result = this.queue.then(run);
     this.queue = result.catch(() => undefined);
     return result;
+  }
+
+  /** Undo an offer the server didn't answer, back to the last agreed description. */
+  private async rollback(): Promise<void> {
+    if (this.closed || this.pc.signalingState !== 'have-local-offer') return;
+    try {
+      await this.pc.setLocalDescription({ type: 'rollback' } as RTCSessionDescriptionInit);
+    } catch (err) {
+      this.log.debug('could not roll back the unanswered offer', err);
+    }
   }
 
   private describeStreams(): PublishedStream[] {

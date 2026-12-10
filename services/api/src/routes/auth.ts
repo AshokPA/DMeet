@@ -1,60 +1,69 @@
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { loginSchema, registerSchema, type AuthResponse } from '@dmeet/contracts';
-import { authAccounts, authSessions, orgInvitations, orgMembers, organizations, users } from '@dmeet/db';
+import { loginSchema, registerSchema, type AuthResponse, type RegistrationOptionsDto } from '@dmeet/contracts';
+import { authAccounts, authSessions, orgInvitations, users } from '@dmeet/db';
 import type { Deps } from '../app.js';
+import { config } from '../config.js';
 import { audit } from '../lib/audit.js';
 import { clearRefreshCookie, createSession, REFRESH_COOKIE, rotateRefreshToken, setRefreshCookie, signAccessToken } from '../lib/auth.js';
-import { fakeVerify, hashPassword, sha256, slugify, verifyPassword } from '../lib/crypto.js';
+import { fakeVerify, hashPassword, sha256, verifyPassword } from '../lib/crypto.js';
 import { ApiError, parse } from '../lib/errors.js';
+import { joinWithInvitation } from '../lib/invitations.js';
 import { meResponse, memberships, pickOrg } from '../lib/me.js';
+import { pgCode, UNIQUE_VIOLATION } from '../lib/org-scope.js';
+import { ensurePersonalWorkspace } from '../lib/personal-workspace.js';
+import { registrationDecision } from '../lib/registration.js';
 
 const authLimit = { rateLimit: { max: 10, timeWindow: '1 minute' } };
+const accountExists = () => new ApiError('conflict', 'An account with this email already exists. Sign in instead.');
 
 export async function authRoutes(app: FastifyInstance, { db }: Deps) {
-  /** Sign up. Creates a company (or a personal workspace), or joins the company of an invitation. */
+  /** Public: whether an account can be made without an invitation (the sign-up page shows "invitation needed"). */
+  app.get(
+    '/auth/options',
+    { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    async () => ({ registration: config.registrationMode }) satisfies RegistrationOptionsDto,
+  );
+
+  /**
+   * Sign up from an invitation link (the only way, unless REGISTRATION_MODE=open). Always creates the
+   * person's personal workspace, and joins the invitation's company; a Super admin invitation also
+   * takes the owner seat and may set the company name.
+   */
   app.post('/auth/register', { config: authLimit }, async (req, reply) => {
     const body = parse(registerSchema, req.body);
+    const invitation = body.inviteToken ? ((await db.query.orgInvitations.findFirst({ where: eq(orgInvitations.tokenHash, sha256(body.inviteToken)) })) ?? null) : null;
+    const decision = registrationDecision({ mode: config.registrationMode, hasToken: !!body.inviteToken, invitation, email: body.email, companyName: body.companyName });
+    if (!decision.ok) throw new ApiError(decision.code, decision.message);
+    // Only after the invitation checks out, so this can't be used to find out which emails have accounts.
     const exists = await db.query.users.findFirst({ where: eq(users.email, body.email), columns: { id: true } });
-    if (exists) throw new ApiError('conflict', 'An account with this email already exists. Sign in instead.');
-
-    const invitation = body.inviteToken ? await db.query.orgInvitations.findFirst({ where: eq(orgInvitations.tokenHash, sha256(body.inviteToken)) }) : null;
-    if (body.inviteToken) {
-      if (!invitation || invitation.status !== 'pending' || invitation.expiresAt < new Date()) throw new ApiError('not-found', 'This invitation is no longer valid.');
-      if (invitation.email.toLowerCase() !== body.email) throw new ApiError('forbidden', `This invitation is for ${invitation.email}.`);
-    }
+    if (exists) throw accountExists();
 
     const passwordHash = await hashPassword(body.password);
-    const { user, orgId } = await db.transaction(async (tx) => {
-      const [user] = await tx
-        .insert(users)
-        .values({ email: body.email, displayName: body.displayName, emailVerifiedAt: invitation ? new Date() : null })
-        .returning();
-      await tx.insert(authAccounts).values({ userId: user!.id, provider: 'password', providerAccountId: body.email, passwordHash });
-
-      let orgId: string;
-      if (invitation) {
-        orgId = invitation.orgId;
-        await tx.insert(orgMembers).values({ orgId, userId: user!.id, role: invitation.role, source: 'invite', invitedByMemberId: invitation.invitedByMemberId });
-        await tx.update(orgInvitations).set({ status: 'accepted', acceptedAt: new Date(), acceptedByUserId: user!.id }).where(eq(orgInvitations.id, invitation.id));
-      } else {
-        const company = body.companyName?.trim();
-        const name = company || `${body.displayName}'s workspace`;
-        const [org] = await tx
-          .insert(organizations)
-          .values({ type: company ? 'company' : 'personal', name, slug: slugify(name), createdByUserId: user!.id })
-          .returning({ id: organizations.id });
-        orgId = org!.id;
-        await tx.insert(orgMembers).values({ orgId, userId: user!.id, role: 'owner', source: 'signup' });
-        if (!company) await tx.update(users).set({ personalOrgId: orgId }).where(eq(users.id, user!.id));
-      }
-      const [updated] = await tx.update(users).set({ lastActiveOrgId: orgId, lastLoginAt: new Date() }).where(eq(users.id, user!.id)).returning();
-      return { user: updated!, orgId };
-    });
+    const { user, orgId, joined } = await db
+      .transaction(async (tx) => {
+        const [user] = await tx
+          .insert(users)
+          .values({ email: body.email, displayName: body.displayName, emailVerifiedAt: invitation ? new Date() : null })
+          .returning();
+        await tx.insert(authAccounts).values({ userId: user!.id, provider: 'password', providerAccountId: body.email, passwordHash });
+        // Everyone gets a personal workspace (their personal room lives there).
+        const personalOrgId = await ensurePersonalWorkspace(tx, user!.id);
+        const joined = invitation ? await joinWithInvitation(tx, invitation, user!.id, { companyName: body.companyName }) : null;
+        const orgId = invitation?.orgId ?? personalOrgId;
+        const [updated] = await tx.update(users).set({ lastActiveOrgId: orgId, lastLoginAt: new Date() }).where(eq(users.id, user!.id)).returning();
+        return { user: updated!, orgId, joined };
+      })
+      .catch((err: unknown) => {
+        // Two sign-ups with the same email at once.
+        throw pgCode(err) === UNIQUE_VIOLATION ? accountExists() : err;
+      });
 
     const session = await createSession(db, req, user.id, orgId);
     setRefreshCookie(reply, session.refreshToken);
     await audit(db, req, { orgId, actorUserId: user.id, action: invitation ? 'invitation.accepted' : 'user.registered', targetType: 'user', targetId: user.id });
+    if (joined?.ownerClaimed)
+      await audit(db, req, { orgId, actorUserId: user.id, action: 'org.owner_claimed', targetType: 'org', targetId: orgId, metadata: { nameChanged: joined.nameChanged } });
     const token = await signAccessToken(user.id, session.sessionId, orgId);
     const response: AuthResponse = { ...token, me: await meResponse(db, user, orgId) };
     return reply.code(201).send(response);

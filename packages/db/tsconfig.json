@@ -4,12 +4,7 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "types": [
-      "node"
-    ]
+    "types": ["node"]
   },
-  "include": [
-    "src",
-    "drizzle.config.ts"
-  ]
+  "include": ["src", "scripts", "drizzle.config.ts"]
 }

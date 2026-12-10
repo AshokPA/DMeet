@@ -10,6 +10,7 @@ import { shareLink } from '@/lib/links';
 import { PageHeader } from '../PortalLayout';
 import { Field, LoadMore, QueryState } from '../common';
 import { SessionsTable } from '../insights/SessionsTable';
+import { LazyMeetingSetupDialog } from '@/features/meeting-setup/LazyMeetingSetupDialog';
 import { MeetingDialog } from './MeetingDialog';
 import { MeetingStatusBadge } from './MeetingStatusBadge';
 
@@ -43,6 +44,7 @@ export function MeetingDetailPage({ id }: { id: string }) {
           (() => {
             const m = meeting.data;
             const active = m.status === 'scheduled' || m.status === 'live';
+            const personalRoom = m.type === 'personal_room';
             return (
               <>
                 <PageHeader
@@ -67,9 +69,12 @@ export function MeetingDetailPage({ id }: { id: string }) {
                           <Button variant="outline" startIcon={Pencil} onClick={() => setEditing(true)} data-testid="edit-meeting">
                             {t('meetings.edit')}
                           </Button>
-                          <Button variant="danger-soft" startIcon={Ban} onClick={() => setCancelling(true)} data-testid="cancel-meeting">
-                            {t('meetings.cancel')}
-                          </Button>
+                          {/* A personal room is never deleted: its owner gets a new link instead. */}
+                          {!personalRoom && (
+                            <Button variant="danger-soft" startIcon={Ban} onClick={() => setCancelling(true)} data-testid="cancel-meeting">
+                              {t('meetings.cancel')}
+                            </Button>
+                          )}
                         </>
                       )}
                     </>
@@ -78,8 +83,8 @@ export function MeetingDetailPage({ id }: { id: string }) {
                 <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
                   <Card className="grid gap-5 p-5 shadow-none sm:grid-cols-2">
                     <Field label={t('meetings.when')}>
-                      {m.startAt ? dateTime(m.startAt) : t('meetings.noStart')}
-                      {m.type === 'scheduled' && <span className="text-fg-muted"> · {t('meetings.minutes', { count: m.durationMin })}</span>}
+                      {m.startAt ? dateTime(m.startAt) : m.type === 'instant' ? t('meetings.noStart') : t('meetings.noSetTime')}
+                      {m.type === 'scheduled' && !!m.startAt && <span className="text-fg-muted"> · {t('meetings.minutes', { count: m.durationMin })}</span>}
                     </Field>
                     <Field label={t('members.status')}>
                       <MeetingStatusBadge status={m.status} /> <Badge>{t(`meetings.type.${m.type}`)}</Badge>
@@ -105,6 +110,11 @@ export function MeetingDetailPage({ id }: { id: string }) {
                       </Field>
                     )}
                     <Field label={t('meetings.cohosts')}>{m.cohosts.length ? m.cohosts.map((c) => c.displayName).join(', ') : t('meetings.noCohosts')}</Field>
+                    {m.canManage && (
+                      <Field label={t('invitees.title')}>
+                        <span data-testid="meeting-invitee-list">{m.invitees.length ? m.invitees.map((i) => i.displayName ?? i.email).join(', ') : t('invitees.none')}</span>
+                      </Field>
+                    )}
                     {m.description && (
                       <Field label={t('meetings.description')} className="sm:col-span-2">
                         <p className="whitespace-pre-wrap" dir="auto">
@@ -127,7 +137,11 @@ export function MeetingDetailPage({ id }: { id: string }) {
                     </QueryState>
                   </section>
                 )}
-                <MeetingDialog open={editing} onClose={() => setEditing(false)} meeting={m} />
+                {personalRoom ? (
+                  <LazyMeetingSetupDialog open={editing} onClose={() => setEditing(false)} mode="personal_room" room={m} />
+                ) : (
+                  <MeetingDialog open={editing} onClose={() => setEditing(false)} meeting={m} />
+                )}
                 <Dialog
                   open={cancelling}
                   onClose={() => setCancelling(false)}

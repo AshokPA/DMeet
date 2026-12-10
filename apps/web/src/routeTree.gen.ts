@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as MeetingIdRouteImport } from './routes/$meetingId'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as NewRouteImport } from './routes/new'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as AppIndexRouteImport } from './routes/app.index'
 import { Route as AppAuditRouteImport } from './routes/app.audit'
@@ -20,6 +21,7 @@ import { Route as AppCompanyRouteImport } from './routes/app.company'
 import { Route as AppPeopleRouteImport } from './routes/app.people'
 import { Route as AppPlatformRouteImport } from './routes/app.platform'
 import { Route as AppProfileRouteImport } from './routes/app.profile'
+import { Route as AppRolesRouteImport } from './routes/app.roles'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as AppInsightsIndexRouteImport } from './routes/app.insights.index'
 import { Route as AppInsightsSessionIdRouteImport } from './routes/app.insights.$sessionId'
@@ -44,6 +46,11 @@ const AppRoute = AppRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NewRoute = NewRouteImport.update({
+  id: '/new',
+  path: '/new',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegisterRoute = RegisterRouteImport.update({
@@ -81,6 +88,11 @@ const AppProfileRoute = AppProfileRouteImport.update({
   path: '/profile',
   getParentRoute: () => AppRoute,
 } as any)
+const AppRolesRoute = AppRolesRouteImport.update({
+  id: '/roles',
+  path: '/roles',
+  getParentRoute: () => AppRoute,
+} as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
@@ -112,12 +124,14 @@ export interface FileRoutesByFullPath {
   '/$meetingId': typeof MeetingIdRoute
   '/app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
+  '/new': typeof NewRoute
   '/register': typeof RegisterRoute
   '/app/audit': typeof AppAuditRoute
   '/app/company': typeof AppCompanyRoute
   '/app/people': typeof AppPeopleRoute
   '/app/platform': typeof AppPlatformRoute
   '/app/profile': typeof AppProfileRoute
+  '/app/roles': typeof AppRolesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/app/': typeof AppIndexRoute
   '/app/insights/$sessionId': typeof AppInsightsSessionIdRoute
@@ -129,12 +143,14 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$meetingId': typeof MeetingIdRoute
   '/login': typeof LoginRoute
+  '/new': typeof NewRoute
   '/register': typeof RegisterRoute
   '/app/audit': typeof AppAuditRoute
   '/app/company': typeof AppCompanyRoute
   '/app/people': typeof AppPeopleRoute
   '/app/platform': typeof AppPlatformRoute
   '/app/profile': typeof AppProfileRoute
+  '/app/roles': typeof AppRolesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/app': typeof AppIndexRoute
   '/app/insights/$sessionId': typeof AppInsightsSessionIdRoute
@@ -148,12 +164,14 @@ export interface FileRoutesById {
   '/$meetingId': typeof MeetingIdRoute
   '/app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
+  '/new': typeof NewRoute
   '/register': typeof RegisterRoute
   '/app/audit': typeof AppAuditRoute
   '/app/company': typeof AppCompanyRoute
   '/app/people': typeof AppPeopleRoute
   '/app/platform': typeof AppPlatformRoute
   '/app/profile': typeof AppProfileRoute
+  '/app/roles': typeof AppRolesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/app/': typeof AppIndexRoute
   '/app/insights/$sessionId': typeof AppInsightsSessionIdRoute
@@ -168,12 +186,14 @@ export interface FileRouteTypes {
     | '/$meetingId'
     | '/app'
     | '/login'
+    | '/new'
     | '/register'
     | '/app/audit'
     | '/app/company'
     | '/app/people'
     | '/app/platform'
     | '/app/profile'
+    | '/app/roles'
     | '/invite/$token'
     | '/app/'
     | '/app/insights/$sessionId'
@@ -185,12 +205,14 @@ export interface FileRouteTypes {
     | '/'
     | '/$meetingId'
     | '/login'
+    | '/new'
     | '/register'
     | '/app/audit'
     | '/app/company'
     | '/app/people'
     | '/app/platform'
     | '/app/profile'
+    | '/app/roles'
     | '/invite/$token'
     | '/app'
     | '/app/insights/$sessionId'
@@ -203,12 +225,14 @@ export interface FileRouteTypes {
     | '/$meetingId'
     | '/app'
     | '/login'
+    | '/new'
     | '/register'
     | '/app/audit'
     | '/app/company'
     | '/app/people'
     | '/app/platform'
     | '/app/profile'
+    | '/app/roles'
     | '/invite/$token'
     | '/app/'
     | '/app/insights/$sessionId'
@@ -222,6 +246,7 @@ export interface RootRouteChildren {
   MeetingIdRoute: typeof MeetingIdRoute
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
+  NewRoute: typeof NewRoute
   RegisterRoute: typeof RegisterRoute
   InviteTokenRoute: typeof InviteTokenRoute
 }
@@ -254,6 +279,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/new': {
+      id: '/new'
+      path: '/new'
+      fullPath: '/new'
+      preLoaderRoute: typeof NewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register': {
@@ -305,6 +337,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProfileRouteImport
       parentRoute: typeof AppRoute
     }
+    '/app/roles': {
+      id: '/app/roles'
+      path: '/roles'
+      fullPath: '/app/roles'
+      preLoaderRoute: typeof AppRolesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/invite/$token': {
       id: '/invite/$token'
       path: '/invite/$token'
@@ -349,6 +388,7 @@ interface AppRouteChildren {
   AppPeopleRoute: typeof AppPeopleRoute
   AppPlatformRoute: typeof AppPlatformRoute
   AppProfileRoute: typeof AppProfileRoute
+  AppRolesRoute: typeof AppRolesRoute
   AppIndexRoute: typeof AppIndexRoute
   AppInsightsSessionIdRoute: typeof AppInsightsSessionIdRoute
   AppMeetingsIdRoute: typeof AppMeetingsIdRoute
@@ -362,6 +402,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPeopleRoute: AppPeopleRoute,
   AppPlatformRoute: AppPlatformRoute,
   AppProfileRoute: AppProfileRoute,
+  AppRolesRoute: AppRolesRoute,
   AppIndexRoute: AppIndexRoute,
   AppInsightsSessionIdRoute: AppInsightsSessionIdRoute,
   AppMeetingsIdRoute: AppMeetingsIdRoute,
@@ -376,6 +417,7 @@ const rootRouteChildren: RootRouteChildren = {
   MeetingIdRoute: MeetingIdRoute,
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
+  NewRoute: NewRoute,
   RegisterRoute: RegisterRoute,
   InviteTokenRoute: InviteTokenRoute,
 }

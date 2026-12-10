@@ -26,7 +26,7 @@ export const users = pgTable('users', {
   timezone: text('timezone'),
   /** active | suspended | deactivated */
   status: text('status').notNull().default('active'),
-  /** none | superadmin (DMeet staff) */
+  /** none | platform_admin (DMeet staff) */
   platformRole: text('platform_role').notNull().default('none'),
   personalOrgId: uuid('personal_org_id'),
   lastActiveOrgId: uuid('last_active_org_id'),
@@ -80,21 +80,61 @@ export interface OrgSettings {
   meetingDefaults?: Record<string, unknown>;
 }
 
-export const organizations = pgTable('organizations', {
-  id: id(),
-  /** personal | company */
-  type: text('type').notNull(),
-  name: text('name').notNull(),
-  slug: text('slug').notNull().unique(),
-  /** trial | active | suspended | closed */
-  status: text('status').notNull().default('active'),
-  plan: text('plan').notNull().default('free'),
-  dataRegion: text('data_region').notNull().default('asia-south1'),
-  settings: jsonb('settings').$type<OrgSettings>().notNull().default({}),
-  createdByUserId: uuid('created_by_user_id'),
-  createdAt: created(),
-  updatedAt: updated(),
-});
+export const organizations = pgTable(
+  'organizations',
+  {
+    id: id(),
+    /** personal | company */
+    type: text('type').notNull(),
+    name: text('name').notNull(),
+    slug: text('slug').notNull().unique(),
+    /** trial | active | suspended | closed */
+    status: text('status').notNull().default('active'),
+    plan: text('plan').notNull().default('free'),
+    dataRegion: text('data_region').notNull().default('asia-south1'),
+    settings: jsonb('settings').$type<OrgSettings>().notNull().default({}),
+    createdByUserId: uuid('created_by_user_id'),
+    /**
+     * The one owner seat ("Super admin" in the apps). For a personal workspace, its person. Null only
+     * for a company left without one, which DMeet support restores (set-company-owner).
+     */
+    ownerUserId: uuid('owner_user_id').references(() => users.id),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [index('organizations_owner_idx').on(t.ownerUserId)],
+);
+
+/**
+ * A company's roles: built-in `admin` and `employee` (key set) and custom ones (key null). Every
+ * member holds one. `permissions` is checked against COMPANY_PERMISSIONS in code (ignored for admin),
+ * so new permissions (chat, for example) need no schema change.
+ */
+export const orgRoles = pgTable(
+  'org_roles',
+  {
+    id: id(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    key: text('key'),
+    name: text('name').notNull(),
+    description: text('description'),
+    permissions: text('permissions')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    createdByUserId: uuid('created_by_user_id'),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    uniqueIndex('org_roles_key_uq')
+      .on(t.orgId, t.key)
+      .where(sql`key IS NOT NULL`),
+    uniqueIndex('org_roles_name_uq').on(t.orgId, sql`lower(${t.name})`),
+  ],
+);
 
 export const orgMembers = pgTable(
   'org_members',
@@ -106,13 +146,15 @@ export const orgMembers = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    /** owner | admin | member | guest */
-    role: text('role').notNull(),
+    /** Legacy (owner | admin | member | guest): no longer read; dropped in a later migration (0005). */
+    role: text('role'),
+    /** The member's role. Null only for a personal workspace's person. */
+    roleId: uuid('role_id').references(() => orgRoles.id, { onDelete: 'restrict' }),
     /** active | deactivated */
     status: text('status').notNull().default('active'),
     title: text('title'),
     department: text('department'),
-    /** signup | invite | admin */
+    /** signup | invite | admin | request */
     source: text('source').notNull(),
     invitedByMemberId: uuid('invited_by_member_id'),
     joinedAt: ts('joined_at').notNull().defaultNow(),
@@ -120,7 +162,7 @@ export const orgMembers = pgTable(
     createdAt: created(),
     updatedAt: updated(),
   },
-  (t) => [uniqueIndex('org_members_org_user_uq').on(t.orgId, t.userId), index('org_members_user_idx').on(t.userId)],
+  (t) => [uniqueIndex('org_members_org_user_uq').on(t.orgId, t.userId), index('org_members_user_idx').on(t.userId), index('org_members_role_idx').on(t.roleId)],
 );
 
 export const orgInvitations = pgTable(
@@ -131,8 +173,14 @@ export const orgInvitations = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     email: citext('email').notNull(),
-    role: text('role').notNull(),
+    /** Legacy: no longer read; dropped in a later migration (0005). */
+    role: text('role'),
+    roleId: uuid('role_id').references(() => orgRoles.id, { onDelete: 'restrict' }),
     invitedByMemberId: uuid('invited_by_member_id'),
+    /** Who sent it when that isn't a member of the company: DMeet staff, for a Super admin invitation. */
+    invitedByUserId: uuid('invited_by_user_id'),
+    /** The Super admin invitation of a company DMeet staff created: accepting it takes the owner seat. */
+    grantsOwner: boolean('grants_owner').notNull().default(false),
     tokenHash: text('token_hash').notNull().unique(),
     /** pending | accepted | revoked */
     status: text('status').notNull().default('pending'),
@@ -145,7 +193,64 @@ export const orgInvitations = pgTable(
     uniqueIndex('org_invitations_pending_uq')
       .on(t.orgId, t.email)
       .where(sql`status = 'pending'`),
+    // One live Super admin invitation per company (two staff resending at once: one wins).
+    uniqueIndex('org_invitations_owner_pending_uq')
+      .on(t.orgId)
+      .where(sql`status = 'pending' and grants_owner`),
     index('org_invitations_email_idx').on(t.email),
+  ],
+);
+
+/**
+ * Work email domains a company listed for "Ask to join". Retired with invite-only registration
+ * (docs/designs/invite-only-registration.md): nothing reads or writes it; dropped in a later migration (0005).
+ */
+export const orgDomains = pgTable(
+  'org_domains',
+  {
+    id: id(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    domain: citext('domain').notNull(),
+    /** off | request (auto later, after DNS verification) */
+    joinMode: text('join_mode').notNull().default('request'),
+    /** Always null in v1. */
+    verifiedAt: ts('verified_at'),
+    /** Reserved for a DNS TXT check. */
+    verificationToken: text('verification_token'),
+    createdByUserId: uuid('created_by_user_id').notNull(),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex('org_domains_org_domain_uq').on(t.orgId, t.domain), index('org_domains_domain_idx').on(t.domain)],
+);
+
+/** "Ask to join" requests. Retired like org_domains: no longer used; dropped in a later migration (0005). */
+export const orgJoinRequests = pgTable(
+  'org_join_requests',
+  {
+    id: id(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** pending | approved | declined | cancelled */
+    status: text('status').notNull().default('pending'),
+    roleId: uuid('role_id'),
+    decidedByUserId: uuid('decided_by_user_id'),
+    decidedAt: ts('decided_at'),
+    createdAt: created(),
+  },
+  (t) => [
+    uniqueIndex('org_join_requests_pending_uq')
+      .on(t.orgId, t.userId)
+      .where(sql`status = 'pending'`),
+    index('org_join_requests_org_status_idx').on(t.orgId, t.status, t.createdAt),
+    index('org_join_requests_user_idx').on(t.userId),
+    // Retention deletes decided requests by decided_at.
+    index('org_join_requests_decided_idx').on(t.decidedAt),
   ],
 );
 
@@ -178,7 +283,7 @@ export const meetings = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     code: text('code').notNull().unique(),
-    /** instant | scheduled (recurring, personal_room later) */
+    /** instant | scheduled (a meeting for later when start_at is null) | personal_room (one per person, in their personal workspace) */
     type: text('type').notNull(),
     title: text('title').notNull(),
     description: text('description'),
@@ -199,7 +304,16 @@ export const meetings = pgTable(
     createdAt: created(),
     updatedAt: updated(),
   },
-  (t) => [index('meetings_org_start_idx').on(t.orgId, t.startAt), index('meetings_owner_start_idx').on(t.ownerUserId, t.startAt)],
+  (t) => [
+    index('meetings_org_start_idx').on(t.orgId, t.startAt),
+    index('meetings_owner_start_idx').on(t.ownerUserId, t.startAt),
+    // One personal room per person (it lives in their personal workspace, so no org in the key).
+    uniqueIndex('meetings_personal_room_uq')
+      .on(t.ownerUserId)
+      .where(sql`type = 'personal_room'`),
+    // The worker's incremental policy resync reads recently changed meetings.
+    index('meetings_updated_idx').on(t.updatedAt),
+  ],
 );
 
 /** Co-hosts chosen in advance (they join as host or co-host). */
@@ -215,7 +329,37 @@ export const meetingHosts = pgTable(
     role: text('role').notNull().default('cohost'),
     createdAt: created(),
   },
-  (t) => [primaryKey({ columns: [t.meetingId, t.userId] })],
+  // user_id: "meetings I co-host" (the primary key starts with meeting_id, so it can't serve that).
+  (t) => [primaryKey({ columns: [t.meetingId, t.userId] }), index('meeting_hosts_user_idx').on(t.userId)],
+);
+
+/**
+ * People invited to a meeting. `user_id` is set only for a colleague (an active member of the
+ * meeting's company or of one of the organizer's companies); every other email is stored unlinked, so
+ * the API never reveals who has an account. RSVP columns come with the calendar.
+ */
+export const meetingInvitees = pgTable(
+  'meeting_invitees',
+  {
+    id: id(),
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    email: citext('email').notNull(),
+    addedByUserId: uuid('added_by_user_id'),
+    createdAt: created(),
+  },
+  (t) => [
+    uniqueIndex('meeting_invitees_meeting_email_uq').on(t.meetingId, t.email),
+    index('meeting_invitees_user_idx')
+      .on(t.userId, t.meetingId)
+      .where(sql`user_id IS NOT NULL`),
+    index('meeting_invitees_email_idx')
+      .on(t.email)
+      .where(sql`user_id IS NULL`),
+  ],
 );
 
 // ================================================================== live sessions (meetings and, later, calls)

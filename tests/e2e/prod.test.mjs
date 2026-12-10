@@ -59,6 +59,8 @@ for (const [route, language] of [
   ['/', 'en'],
   ['/', 'ar'],
   ['/login', 'en'],
+  ['/register', 'en'],
+  ['/register', 'ar'],
   ['/abc-defg-hij', 'en'],
   ['/abc-defg-hij', 'ar'],
 ]) {
@@ -68,14 +70,21 @@ for (const [route, language] of [
   page.on('pageerror', (e) => problems.push(e.message.slice(0, 160)));
   await page.evaluateOnNewDocument((lang) => localStorage.setItem('dmeet.preferences', JSON.stringify({ state: { language: lang, theme: 'dark' }, version: 1 })), language);
   await page.goto(`http://localhost:${PORT}${route}`, { waitUntil: 'networkidle0' }).catch(() => undefined);
-  await page.waitForSelector('h1, h2', { timeout: 10000 }).catch(() => undefined);
+  // A meeting link with no DMeet API behind it: the "Can't reach DMeet" page.
+  const meetingRoute = !['/', '/login', '/register'].includes(route);
+  await page.waitForSelector(meetingRoute ? '[data-testid="unavailable-title"]' : 'h1, h2', { timeout: 10000 }).catch(() => undefined);
   const seen = await page.evaluate(() => ({
-    heading: document.querySelector('h1, h2')?.textContent?.trim() ?? '',
+    heading: (document.querySelector('[data-testid="unavailable-title"]') ?? document.querySelector('h1, h2'))?.textContent?.trim() ?? '',
+    reason: document.querySelector('[data-testid="unavailable-title"]')?.dataset.reason ?? null,
     dir: document.documentElement.dir,
     dark: document.documentElement.classList.contains('dark'),
+    inviteOnly: !!document.querySelector('[data-testid="register-invite-only"]'),
   }));
   const label = `${route} (${language})`;
   check(`${label}: heading is real text`, !!seen.heading && !KEY.test(seen.heading), seen.heading);
+  // No API behind it: the mode is unknown, which counts as invite-only.
+  if (route === '/register') check(`${label}: the invite-only screen`, seen.inviteOnly);
+  if (meetingRoute) check(`${label}: says DMeet can't be reached`, seen.reason === 'unreachable', String(seen.reason));
   if (language === 'ar') check(`${label}: Arabic, right-to-left`, /[\u0600-\u06FF]/.test(seen.heading) && seen.dir === 'rtl', `${seen.dir} ${seen.heading}`);
   check(`${label}: theme applied before the app (theme-init.js)`, seen.dark);
   check(`${label}: no CSP violations or errors`, problems.length === 0, [...new Set(problems)].join(' | '));

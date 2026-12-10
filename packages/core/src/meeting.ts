@@ -1,5 +1,5 @@
 import { Emitter } from './emitter.js';
-import { DMeetError } from './errors.js';
+import { DMeetError, type DMeetErrorCode } from './errors.js';
 import type { Logger } from './logger.js';
 import { captureCamera, captureMicrophone, captureScreen, captureUserMedia, type AudioOptions, type ScreenShareOptions, type VideoOptions } from './media/capture.js';
 import { Publisher } from './media/publisher.js';
@@ -108,6 +108,8 @@ export interface MeetingContext {
 }
 
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 8000];
+/** Join answers that won't change on a retry: the reconnect loop stops on these. */
+const STOP_RECONNECT: readonly DMeetErrorCode[] = ['meeting-ended', 'meeting-not-found', 'ticket-invalid', 'denied', 'meeting-locked'];
 
 /**
  * One meeting. Create it with `dmeet.meeting(id)`, add listeners, then call `join()`.
@@ -207,6 +209,11 @@ export class Meeting extends Emitter<MeetingEvents> {
 
   get isScreenSharing(): boolean {
     return this.screenTracks !== null;
+  }
+
+  /** False when the meeting lets only hosts and co-hosts share their screen and you aren't one. */
+  get canShareScreen(): boolean {
+    return this.info?.features?.screenShare !== 'hosts' || this.canModerate;
   }
 
   /**
@@ -328,6 +335,8 @@ export class Meeting extends Emitter<MeetingEvents> {
   async startScreenShare(options: ScreenShareOptions = {}): Promise<void> {
     this.assertJoined();
     if (this.screenTracks) return;
+    // Refuse before the screen picker opens; the server checks again.
+    if (!this.canShareScreen) throw new DMeetError('forbidden', 'Only hosts can share their screen in this meeting.');
     const tracks = await captureScreen(this.ctx.impl(), options);
     this.screenTracks = tracks;
     tracks.video.addEventListener('ended', () => void this.stopScreenShare().catch(() => undefined));
@@ -670,6 +679,7 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.telemetry?.stop();
     // Media connections stay: the server keeps its side for a while, so after the reconnect an ICE
     // restart is enough (onJoined). Video freezes meanwhile instead of disappearing.
+    let refused: DMeetError | undefined;
     for (const delay of RECONNECT_DELAYS_MS) {
       await sleep(delay);
       if (this.currentState() !== 'reconnecting') return; // the user may have left meanwhile
@@ -683,11 +693,15 @@ export class Meeting extends Emitter<MeetingEvents> {
       } catch (err) {
         this.ctx.log.debug('reconnect attempt failed', err);
         this.signaling?.close();
-        if (err instanceof DMeetError && ['meeting-ended', 'denied', 'meeting-locked'].includes(err.code)) break;
+        // Permanent answers stop the loop; service-unavailable (the server can't check the meeting yet) keeps retrying.
+        if (err instanceof DMeetError && STOP_RECONNECT.includes(err.code)) {
+          refused = err;
+          break;
+        }
       }
     }
     if (this.currentState() === 'reconnecting') {
-      this.finish('connection-lost', new DMeetError('connection-failed', 'Could not reconnect to the meeting.'));
+      this.finish('connection-lost', refused ?? new DMeetError('connection-failed', 'Could not reconnect to the meeting.'));
     }
   }
 

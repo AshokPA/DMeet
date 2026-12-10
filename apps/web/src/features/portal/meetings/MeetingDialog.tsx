@@ -2,14 +2,14 @@ import { useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { MeetingDto, MeetingSettingsPatch } from '@dmeet/contracts';
-import { useCreateMeeting, useErrorMessage, useNotifier, useUpdateMeeting } from '@dmeet/shared';
+import { useCreateMeeting, useErrorMessage, useMeetingDefaults, useNotifier, useUpdateMeeting } from '@dmeet/shared';
 import { Button, Dialog, Select, TextArea, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
-import { MeetingOptionsForm } from './MeetingOptionsForm';
-import { useOrgDefaults } from './use-org-defaults';
+import { InviteesField } from '@/features/meeting-setup/InviteesField';
+import { MeetingOptionsForm } from '@/features/meeting-setup/MeetingOptionsForm';
+import { PasscodeField, passcodeError } from '@/features/meeting-setup/PasscodeField';
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180];
-const PASSCODE = /^[A-Za-z0-9]{4,10}$/;
 const pad = (n: number) => String(n).padStart(2, '0');
 const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -29,7 +29,7 @@ export interface MeetingDialogProps {
   onSaved?: (meeting: MeetingDto) => void;
 }
 
-/** Schedule a meeting, or edit one: time, passcode, co-hosts and meeting options. */
+/** Schedule a meeting, or edit one: time, passcode, co-hosts, invitees and meeting options. */
 export function MeetingDialog({ open, onClose, meeting, onSaved }: MeetingDialogProps) {
   const { t } = useTranslation();
   return (
@@ -43,7 +43,7 @@ function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'op
   const { t } = useTranslation();
   const notifier = useNotifier();
   const errorMessage = useErrorMessage();
-  const base = useOrgDefaults();
+  const base = useMeetingDefaults();
   const start = meeting?.startAt ? new Date(meeting.startAt) : nextSlot();
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -54,10 +54,13 @@ function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'op
   const [duration, setDuration] = useState(String(meeting?.durationMin ?? 30));
   const [passcode, setPasscode] = useState(meeting?.passcode ?? '');
   const [cohosts, setCohosts] = useState(meeting?.cohosts.map((c) => c.email).join(', ') ?? '');
+  const [invitees, setInvitees] = useState<string[]>(meeting?.invitees.map((i) => i.email) ?? []);
   const [settings, setSettings] = useState<MeetingSettingsPatch>(meeting?.settings ?? {});
-  const [showOptions, setShowOptions] = useState(false);
+  // Creating: the options are shown open, as on every create path. Editing: behind a toggle.
+  const [showOptions, setShowOptions] = useState(!meeting);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const scheduled = !meeting || meeting.type === 'scheduled';
+  // A meeting for later (scheduled, no time) is edited without date and time.
+  const scheduled = !meeting || (meeting.type === 'scheduled' && !!meeting.startAt);
 
   // One key for every try of this create: a retry after a lost answer can't make a second meeting.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
@@ -83,6 +86,7 @@ function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'op
         .split(/[,\s;]+/)
         .map((e) => e.trim().toLowerCase())
         .filter(Boolean),
+      invitees,
     };
     if (meeting) update.mutate({ ...common, description: common.description ?? null, startAt: startAt ?? meeting.startAt, updatedAt: meeting.updatedAt });
     else create.mutate({ body: { ...common, type: 'scheduled', startAt }, idempotencyKey });
@@ -92,7 +96,7 @@ function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'op
     e.preventDefault();
     const next: Record<string, string> = {};
     if (!title.trim()) next.title = t('schedule.titleRequired');
-    if (passcode.trim() && !PASSCODE.test(passcode.trim())) next.passcode = t('schedule.passcodeInvalid');
+    if (passcodeError(passcode)) next.passcode = t('schedule.passcodeInvalid');
     if (scheduled && !meeting && new Date(`${date}T${time}`).getTime() < Date.now() - 60_000) next.time = t('schedule.inPast');
     setErrors(next);
     if (!Object.keys(next).length) send();
@@ -134,16 +138,7 @@ function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'op
         maxLength={2000}
         onChange={(e) => setDescription(e.target.value)}
       />
-      <TextField
-        label={t('schedule.passcode')}
-        hint={t('schedule.passcodeHint')}
-        value={passcode}
-        maxLength={10}
-        onChange={(e) => setPasscode(e.target.value)}
-        error={errors.passcode}
-        dir="ltr"
-        data-testid="meeting-passcode"
-      />
+      <PasscodeField value={passcode} onChange={setPasscode} error={errors.passcode} />
       <TextField
         label={t('schedule.cohosts')}
         hint={t('schedule.cohostsHint')}
@@ -152,6 +147,7 @@ function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'op
         dir="ltr"
         data-testid="meeting-cohosts"
       />
+      <InviteesField value={invitees} onChange={setInvitees} />
       <Button variant="ghost" size="sm" endIcon={showOptions ? ChevronUp : ChevronDown} onClick={() => setShowOptions(!showOptions)} data-testid="toggle-options">
         {showOptions ? t('schedule.hideOptions') : t('schedule.showOptions')}
       </Button>

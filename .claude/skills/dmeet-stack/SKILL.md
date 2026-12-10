@@ -39,15 +39,17 @@ Before starting or restarting anything, check `/health`: if `clients` is more th
 
 ## 3. Verify
 
+Every browser test makes its meetings through the DMeet API (`tests/e2e/lib/api.mjs`: it signs in the dev account `e2e@dmeet.test`, making it with the `create-account` script on a fresh database (accounts otherwise need an invitation), and turns its waiting room off). So `test:pair`, `test:web` and `test:e2e` need the API, PostgreSQL and Valkey as well as the DMeet server and the media server. The reference app joins with `?m=<code>&t=<ticket>`. A made-up code is refused as "No such meeting".
+
 Run the checks in this order from the repo root (`C:\Users\Ashok\Docs\DMeet`):
 
 1. `npm run typecheck`: all workspaces must be clean.
 2. `npm run test:pair`: a quick media check with two users. Healthy output looks like `A {"local":1280,"remote":[320],...} | B {"local":1280,"remote":[480],...}`.
-3. `npm run test:web`: the React app suite, 25 checks, including "Media details carry DMeet names". That check confirms the SDP cname and session name and the DTLS certificate come from StreamHub's branding.
-   - It covers joining, the pre-join preview, the host role, video both ways, the mic button, chat and the unread badge, raised hands and reactions, muting from the People panel, the waiting room and admit, screen share, end for all, and no console errors.
+3. `npm run test:web`: the React app suite, 74 checks, including "Media details carry DMeet names". That check confirms the SDP cname and session name and the DTLS certificate come from StreamHub's branding.
+   - It covers the "New meeting" menu (signed out and in, instant with options), the "No such meeting" and "This meeting has ended" pages, joining, the pre-join preview, the host role, video both ways, the mic button, chat and the unread badge, raised hands and reactions, muting from the People panel, the waiting room and admit, screen share, end for all, and no console errors.
    - Screenshots are saved to `tests/e2e/shots/web-*.png` (light and dark, English and Arabic).
-4. `npm run test:unit` (SDK signaling, React store, shared helpers, the DMeet server's meeting rules, API and worker; no services needed), `npm run test:prod` (builds the web app and checks it in a browser with the production CSP, in English and Arabic; no services needed) and `npm run test:portal` (about 35 checks: sign-up, roles and pages, invitation, passcode, instant meeting with join tickets, an abrupt drop explained in Insights, Arabic). The portal test needs the API and worker too. A "Camera or microphone problem" incident in its screenshot is the headless fake camera, recorded correctly.
-5. `npm run test:e2e`: the reference-app suite, about 36 checks. It covers join, roles, mute, chat, hand, reactions, mute all, the waiting room, co-host, screen share, remove, reconnect after a server restart, and end for all. Screenshots are saved to `tests/e2e/shots/`. Look at them for UI changes.
+4. `npm run test:unit` (SDK signaling, React store, shared helpers, the DMeet server's meeting rules, API and worker; no services needed), `npm run test:prod` (builds the web app and checks it in a browser with the production CSP, in English and Arabic; no services needed) and `npm run test:portal` (about 66 checks: sign-up, roles and pages, invitation, passcode, instant meeting with join tickets, the personal room (start, a guest knocks, a new code), a meeting for later, workspace scoping, an abrupt drop explained in Insights, Arabic). The portal test needs the API and worker too. A "Camera or microphone problem" incident in its screenshot is the headless fake camera, recorded correctly.
+5. `npm run test:e2e`: the reference-app suite, about 37 checks. It covers join, roles, mute, chat, hand, reactions, mute all, the waiting room, co-host, screen share, remove, reconnect after a server restart, and end for all. Screenshots are saved to `tests/e2e/shots/`. Look at them for UI changes.
 
 ### Reading failures
 
@@ -57,4 +59,4 @@ Run the checks in this order from the repo root (`C:\Users\Ashok\Docs\DMeet`):
 
 ## 4. Report
 
-Tell the user what you started, the test score (for example `36/36`), and any failures with their cause. Separate real bugs from fake-camera stalls. Leave the processes running unless the user asks you to stop them.
+Tell the user what you started, the test score (for example `37/37`), and any failures with their cause. Separate real bugs from fake-camera stalls. Leave the processes running unless the user asks you to stop them.

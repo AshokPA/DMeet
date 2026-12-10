@@ -9,7 +9,9 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsup",
     "start": "node dist/index.js",
+    "create-account": "tsx src/scripts/create-account.ts",
     "grant-admin": "tsx src/scripts/grant-admin.ts",
+    "set-company-owner": "tsx src/scripts/set-company-owner.ts",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

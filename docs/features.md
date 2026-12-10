@@ -1,24 +1,31 @@
 # DMeet: features available today
 
-As of 2026-12-08. Everything below is built and working in the code today. Items that are still planned are listed in [plan.md](plan.md), not here; what Daily and Zoom have that we don't is in [feature-gaps.md](feature-gaps.md).
+As of 2026-12-09. Everything below is built and working in the code today. Items that are still planned are listed in [plan.md](plan.md), not here; what Daily and Zoom have that we don't is in [feature-gaps.md](feature-gaps.md).
 
 ## Joining and meeting basics
 
 - [x] Meeting codes in a friendly three-part form (for example `abc-defg-hij`), generated and checked
 - [x] Shareable meeting links, with a copy-link button
 - [x] Home page: start a new meeting or join one by code or link
+- [x] "New meeting" menu on the home page: start an instant meeting in one click (your saved defaults), start one with options, create a meeting for later, or open your personal room; signed out, it asks you to sign in first
+- [x] Every way of making a meeting shows the full meeting options form
+- [x] Meetings for later: a link with no set time, usable until you delete it
+- [x] Personal room: one fixed link per person, in your personal workspace (waiting room on and no joining before you by default), with edit, copy, start and a new code that turns the old link off
+- [x] "No such meeting", "This meeting has ended" and "Can't reach DMeet" pages instead of a pre-join for a code that can't be joined; the SDK stops reconnecting to a meeting that is gone
+- [x] An instant meeting's link ends when the meeting ends
 - [x] Pre-join screen with a live camera preview
 - [x] Microphone level meter on the pre-join screen
 - [x] Choose microphone, camera and speaker before joining
 - [x] Join with the mic or camera already off
 - [x] Your name, remembered for next time
-- [x] Guest join for open meetings, no account needed
+- [x] Guest join without an account, for meetings that allow anyone (the meeting must exist in the DMeet API)
+- [x] The DMeet server never creates a meeting from a made-up code, and refuses joins it can't check (fails closed when Valkey is down)
 - [x] Signed-in join with a join ticket from the DMeet API (company meetings)
 - [x] Meeting passcodes, checked in constant time
 - [x] Who can join: anyone, signed-in people only, or company members only
 - [x] Join before the host, or wait until a host arrives
 - [x] Roles: host, co-host and participant
-- [x] The first person in an open meeting becomes host
+- [x] The organizer and co-hosts get their role from their join ticket; everyone else joins as a participant
 - [x] Automatic host hand-over when the host leaves for good (co-host first, then the longest present)
 - [x] The organizer takes host back on arrival; someone promoted meanwhile becomes co-host
 - [x] Leave the meeting, with a "meeting ended" screen
@@ -113,25 +120,32 @@ Hosts and co-hosts can do everything here; making someone host and ending for al
 - [x] Waiting room: turn it on or off during the meeting
 - [x] Admit or deny one person, or admit everyone waiting
 - [x] Waiting screen for people waiting, with the reason (waiting room, or host not here yet)
-- [x] Who skips the waiting room: organizers, company members or everyone
-- [x] Screen sharing for everyone or hosts only
+- [x] Who skips the waiting room: organizers, organizers and invited people, company members or everyone
+- [x] Screen sharing for everyone or hosts only; when it's hosts only, the Present button is turned off for everyone else
 - [x] People panel with search, each person's state and a host menu
 - [x] People count on the People button, with a dot when someone is waiting
 - [x] Rate limit on meeting requests (20 a second, bursts of 60; fewer for chat, reactions and hands)
 
 ## Accounts, companies and the portal
 
-- [x] Register and sign in with email and password
+- [x] Sign in with email and password; accounts are made only from an invitation link (invite-only sign-up, 2026-12-09, [design](designs/invite-only-registration.md)); `REGISTRATION_MODE=open` lets self-hosted installs allow accounts with just a personal workspace
 - [x] Sign out, with rotating refresh tokens
 - [x] Signed-in devices list, and sign a device out
 - [x] Profile: name and language
 - [x] A personal workspace, or a company
 - [x] Switch between your workspace and companies
-- [x] Company roles: owner, admin, member and guest
-- [x] Platform admin (granted from the command line)
-- [x] Invite people by link; see and cancel open invitations
-- [x] Accept an invitation from its link, signing up if needed
-- [x] People page: change someone's role, deactivate them
+- [x] Company roles: one role per person; built-in Admin (every permission, locked) and Employee (editable, the default for new people), plus up to 50 custom roles
+- [x] Roles page: create, edit and delete roles from a permission list grouped by area; you can only give permissions you hold, and deleting a role people hold asks where they move
+- [x] Super admin: one seat per company, shown with a badge; nobody can change or remove them; they hand it to an Admin with their password (audited)
+- [x] Admins and the Super admin can make and remove Admins; nobody can change themselves
+- [x] DMeet staff can restore a company's Super admin from the command line (`set-company-owner`, audited)
+- [x] Platform admin, for DMeet staff (granted from the command line)
+- [x] DMeet staff create a company (its name and its Super admin's email) and send its Super admin invitation; whoever accepts takes the seat and confirms or edits the company name; staff can resend, change the email or withdraw it while nobody has joined
+- [x] First staff account from the command line (`create-account --staff`)
+- [x] Invite people by link, with the role they'll get; every link works for 48 hours; see and cancel open invitations
+- [x] Resend an invitation (fresh 48 hours; the old link stops working), and see recently expired ones to resend
+- [x] Accept an invitation from its link, signing up if needed; expired, replaced and used links each say why
+- [x] People page: search by name or email, change someone's role and deactivate them
 - [x] Company page: name and default meeting options
 - [x] Audit log of company changes
 - [x] Platform page for platform admins
@@ -140,7 +154,9 @@ Hosts and co-hosts can do everything here; making someone host and ending for al
 - [x] Edit and delete meetings
 - [x] Meeting options: who can join, waiting room, lobby bypass, join before host, mute and camera off on entry, chat, screen share, reactions, maximum participants
 - [x] Passcodes and co-hosts on a meeting
-- [x] Find a meeting by its code, and get a join ticket for it
+- [x] Invite people to a meeting (up to 500): colleagues see it in their Meetings list with an "Invited" badge, skip the passcode and can join "company only" meetings; outside emails are recorded only for now
+- [x] "My meetings" lists what you organize, co-host or are invited to across all your companies, with the company name; admins can switch to the whole company's meetings
+- [x] Find a meeting by its code, and get a join ticket for it (rate-limited)
 - [x] Editing a meeting that someone else changed meanwhile fails safely (conflict) instead of overwriting
 - [x] Creating a meeting twice by accident is prevented (Idempotency-Key)
 - [x] Long lists come in pages

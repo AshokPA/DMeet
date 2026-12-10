@@ -1,8 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { jwtVerify, SignJWT } from 'jose';
-import { permissionsFor, type OrgRole, type Permission, type PlatformRole } from '@dmeet/contracts';
-import { authSessions, orgMembers, users, type Db } from '@dmeet/db';
+import { permissionsFor, type Permission, type PlatformRole, type RoleRefDto } from '@dmeet/contracts';
+import { authSessions, orgMembers, orgRoles, organizations, users, type Db } from '@dmeet/db';
 import { config } from '../config.js';
 import { hashIp, randomToken, sha256 } from './crypto.js';
 import { ApiError } from './errors.js';
@@ -18,10 +18,28 @@ export interface AuthContext {
   user: UserRow;
   sessionId: string;
   orgId: string | null;
+  orgType: 'personal' | 'company' | null;
   member: MemberRow | null;
-  role: OrgRole | null;
+  /** The member's role in the active org (null in a personal workspace). */
+  roleRef: RoleRefDto | null;
+  /** Holds the active org's owner seat (Super admin, or the personal workspace's person). */
+  isOwner: boolean;
   platformRole: PlatformRole;
   permissions: Permission[];
+}
+
+/** The active membership with its role and company in one query (org_members_org_user_uq + two primary keys). */
+export async function loadMembership(db: Db, orgId: string, userId: string) {
+  const [row] = await db
+    .select({ member: orgMembers, role: orgRoles, orgType: organizations.type, ownerUserId: organizations.ownerUserId })
+    .from(orgMembers)
+    .innerJoin(organizations, eq(organizations.id, orgMembers.orgId))
+    .leftJoin(orgRoles, eq(orgRoles.id, orgMembers.roleId))
+    .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId), eq(orgMembers.status, 'active')));
+  if (!row) return null;
+  const isOwner = row.ownerUserId === userId;
+  const roleRef: RoleRefDto | null = row.role ? { id: row.role.id, key: row.role.key, name: row.role.name } : null;
+  return { member: row.member, orgType: row.orgType as 'personal' | 'company', isOwner, roleRef, rolePermissions: row.role?.permissions ?? [] };
 }
 
 declare module 'fastify' {
@@ -121,12 +139,19 @@ export async function resolveAuth(db: Db, req: FastifyRequest): Promise<AuthCont
   if (!session || !user || user.status !== 'active' || user.deletedAt) throw new ApiError('unauthorized', 'Please sign in again.');
 
   const orgId = typeof claims.org === 'string' ? claims.org : null;
-  const member = orgId
-    ? ((await db.query.orgMembers.findFirst({ where: and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId), eq(orgMembers.status, 'active')) })) ?? null)
-    : null;
-  const role = (member?.role as OrgRole | undefined) ?? null;
+  const m = orgId ? await loadMembership(db, orgId, userId) : null;
   const platformRole = user.platformRole as PlatformRole;
-  return { user, sessionId, orgId: member ? orgId : null, member, role, platformRole, permissions: permissionsFor(role, platformRole) };
+  return {
+    user,
+    sessionId,
+    orgId: m ? orgId : null,
+    orgType: m?.orgType ?? null,
+    member: m?.member ?? null,
+    roleRef: m?.roleRef ?? null,
+    isOwner: m?.isOwner ?? false,
+    platformRole,
+    permissions: permissionsFor(m ? { isOwner: m.isOwner, roleKey: m.roleRef?.key ?? null, rolePermissions: m.rolePermissions } : null, platformRole),
+  };
 }
 
 export function requireAuth(req: FastifyRequest): AuthContext {
@@ -140,9 +165,18 @@ export function requirePermission(req: FastifyRequest, permission: Permission): 
   return auth;
 }
 
-/** The active company, required for company pages. */
-export function requireOrg(req: FastifyRequest, permission?: Permission): AuthContext & { orgId: string; member: MemberRow; role: OrgRole } {
+export type OrgAuth = AuthContext & { orgId: string; member: MemberRow; orgType: 'personal' | 'company' };
+
+/** The active company (or personal workspace), required for company pages. */
+export function requireOrg(req: FastifyRequest, permission?: Permission): OrgAuth {
   const auth = permission ? requirePermission(req, permission) : requireAuth(req);
-  if (!auth.orgId || !auth.member || !auth.role) throw new ApiError('forbidden', 'Choose a company first.');
-  return auth as AuthContext & { orgId: string; member: MemberRow; role: OrgRole };
+  if (!auth.orgId || !auth.member || !auth.orgType) throw new ApiError('forbidden', 'Choose a company first.');
+  return auth as OrgAuth;
+}
+
+/** A real company (not a personal workspace): roles, people, domains and join requests exist only there. */
+export function requireCompany(req: FastifyRequest, permission?: Permission): OrgAuth {
+  const auth = requireOrg(req, permission);
+  if (auth.orgType !== 'company') throw new ApiError('forbidden', 'This is only for companies.');
+  return auth;
 }

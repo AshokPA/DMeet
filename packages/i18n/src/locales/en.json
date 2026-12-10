@@ -33,7 +33,15 @@
       "hostText": "Waiting room, lock, mute all and co-hosts.",
       "shareTitle": "Present anything",
       "shareText": "Share your screen with audio in one click."
-    }
+    },
+    "newMenu": {
+      "instant": "Start an instant meeting",
+      "later": "Create a meeting for later",
+      "personalRoom": "My personal room",
+      "options": "Options for an instant meeting",
+      "inWorkspace": "In your workspace"
+    },
+    "signInToCreate": "Sign in to start a meeting"
   },
   "prejoin": {
     "title": "Ready to join?",
@@ -106,7 +114,13 @@
     "denied": "The host didn't let you in.",
     "webrtc-not-supported": "This browser can't make video calls. Try a recent Chrome, Edge, Firefox or Safari.",
     "media-error": "Your camera or microphone couldn't start. Check that no other app is using it.",
-    "invalid-state": "That can't be done right now. Try again in a moment."
+    "invalid-state": "That can't be done right now. Try again in a moment.",
+    "meeting-not-found": "There's no meeting with this code. Check the link.",
+    "service-unavailable": "DMeet can't check this meeting right now. Try again in a moment.",
+    "role-in-use": "People still have this role. Choose a role to move them to first.",
+    "limit-reached": "You've reached the limit for this. Remove one first.",
+    "password-wrong": "That password is not right.",
+    "invitation-required": "Accounts are made from an invitation link. Ask your company admin for one."
   },
   "room": {
     "reconnecting": "Connection lost. Reconnecting…",
@@ -136,6 +150,7 @@
     "camOff": "Turn on camera",
     "present": "Present your screen",
     "stopPresenting": "Stop presenting",
+    "presentHostsOnly": "Only hosts can share their screen in this meeting",
     "raiseHand": "Raise hand",
     "lowerHand": "Lower hand",
     "react": "Send a reaction",
@@ -202,7 +217,6 @@
     "pending": "Pending invitations",
     "revoke": "Revoke",
     "revoked": "Invitation revoked",
-    "expires": "Expires {{date}}",
     "name": "Name",
     "status": "Status",
     "lastSeen": "Last sign-in",
@@ -217,7 +231,18 @@
     "changeRole": "Change role",
     "updated": "Member updated",
     "you": "you",
-    "actions": "Actions for {{name}}"
+    "actions": "Actions for {{name}}",
+    "search": "Search people",
+    "searchPlaceholder": "Name or email",
+    "noMatches": "Nobody matches that search.",
+    "roleMenuLabel": "Give a role",
+    "ownerHint": "The Super admin can only change by a transfer, on the Company page.",
+    "resend": "Resend",
+    "resent": "New invitation link",
+    "resentText": "The old link no longer works. This one works for 48 hours.",
+    "expiresIn": "Expires {{relative}}",
+    "expired": "Expired",
+    "linkCaption": "This link works for 48 hours."
   },
   "chat": {
     "title": "In-call messages",
@@ -260,14 +285,12 @@
     "loginTitle": "Sign in to DMeet",
     "loginSubtitle": "Plan meetings, manage your company and see how your calls went.",
     "registerTitle": "Create your DMeet account",
-    "registerSubtitle": "Set up a company workspace, or use DMeet on your own.",
+    "registerSubtitle": "Use DMeet on your own. To join a company, open the invitation link its admin sends you.",
     "email": "Email",
     "emailPlaceholder": "you@company.com",
     "password": "Password",
     "passwordHint": "At least 8 characters.",
     "displayName": "Your name",
-    "companyName": "Company name",
-    "companyNameHint": "Leave it empty to use DMeet on your own. You can create a company later.",
     "noAccount": "New to DMeet?",
     "haveAccount": "Already have an account?",
     "wrongCredentials": "The email or password is not right.",
@@ -276,6 +299,18 @@
     "emailInvalid": "Enter a valid email address.",
     "nameRequired": "Enter your name.",
     "invitedAs": "You're joining {{org}} as {{role}}.",
+    "inviteOnly": {
+      "title": "You need an invitation",
+      "text": "DMeet accounts start from an invitation link. Your company admin sends you one; open it to create your account. You can still join a meeting with its code without an account.",
+      "joinMeeting": "Join a meeting with a code",
+      "loginHint": "New to DMeet? Open the invitation link your admin sent you."
+    },
+    "ownerInvite": {
+      "badge": "Super admin",
+      "subtitle": "You're setting up {{org}} on DMeet.",
+      "nameLabel": "Company name",
+      "nameHint": "Everyone in the company sees this name. You can change it later on the Company page."
+    },
     "invite": {
       "title": "Join {{org}} on DMeet",
       "text": "{{inviter}} invited {{email}} to join as {{role}}.",
@@ -284,19 +319,24 @@
       "signInToAccept": "Sign in to accept",
       "createToAccept": "Create an account",
       "wrongAccount": "This invitation is for {{email}}, but you're signed in as {{current}}. Sign out and use that email.",
-      "invalid": "This invitation is no longer valid. Ask for a new one.",
-      "accepted": "Welcome to {{org}}!"
+      "invalid": "This invitation can't be used",
+      "accepted": "This invitation was already used. Sign in to continue.",
+      "expired": "Invitation links work for 48 hours, and this one has expired. Ask {{inviter}} for a new link.",
+      "expiredNoInviter": "Invitation links work for 48 hours, and this one has expired. Ask your company admin for a new link.",
+      "revoked": "This link was replaced by a newer one or withdrawn. Use the newest link you were sent, or ask for a new one.",
+      "notFound": "We couldn't find this invitation. Check that you copied the whole link.",
+      "expires": "Expires {{relative}}",
+      "joined": "Welcome to {{org}}!"
     }
   },
   "roles": {
-    "owner": "Owner",
+    "owner": "Super admin",
     "admin": "Admin",
-    "member": "Member",
-    "guest": "Guest",
-    "superadmin": "Platform admin",
     "host": "Host",
     "cohost": "Co-host",
-    "participant": "Participant"
+    "participant": "Participant",
+    "employee": "Employee",
+    "platformAdmin": "Platform admin"
   },
   "portal": {
     "navLabel": "Portal",
@@ -307,7 +347,8 @@
       "company": "Company",
       "audit": "Audit log",
       "profile": "Profile",
-      "platform": "Platform"
+      "platform": "Platform",
+      "roles": "Roles"
     },
     "company": "Company",
     "switchCompany": "Switch company",
@@ -345,7 +386,8 @@
     },
     "type": {
       "instant": "Instant",
-      "scheduled": "Scheduled"
+      "scheduled": "Scheduled",
+      "personal_room": "Personal room"
     },
     "join": "Join",
     "copyLink": "Copy link",
@@ -373,7 +415,33 @@
     "options": "Meeting options",
     "sessions": "Past sessions",
     "noSessions": "This meeting hasn't run yet.",
-    "notFound": "This meeting doesn't exist or you can't see it."
+    "notFound": "This meeting doesn't exist or you can't see it.",
+    "laterTitle": "{{name}}'s meeting",
+    "noSetTime": "No set time",
+    "createLater": "Meeting for later",
+    "instantOptions": "Instant meeting options",
+    "personalRoom": {
+      "title": "Your personal room",
+      "inWorkspace": "In your workspace",
+      "ofName": "{{name}}'s personal room",
+      "copy": "Copy link",
+      "start": "Start",
+      "edit": "Edit",
+      "regenerate": "New link",
+      "regenerateTitle": "Get a new link?",
+      "regenerateConfirm": "The old link stops working at once. People already in the room stay.",
+      "regenerated": "Your personal room has a new link",
+      "saved": "Personal room saved",
+      "warning": "The link stays the same, so anyone who has it can come back. For public or back-to-back meetings, use a scheduled meeting.",
+      "insights": "Insights for this room",
+      "label": "Personal room"
+    },
+    "relation": {
+      "organizer": "Organizer",
+      "cohost": "Co-host",
+      "invited": "Invited",
+      "manager": "Company meeting"
+    }
   },
   "schedule": {
     "createTitle": "Schedule a meeting",
@@ -413,7 +481,8 @@
     "lobbyBypassOption": {
       "organizers": "Only hosts",
       "company": "People in the company",
-      "everyone": "Everyone"
+      "everyone": "Everyone",
+      "invited": "Organizers and invited people"
     },
     "joinBeforeHost": "Join before the host",
     "joinBeforeHostHint": "When off, people wait until a host arrives.",
@@ -532,10 +601,10 @@
     "name": "Company name",
     "defaults": "Meeting defaults",
     "defaultsText": "New and existing meetings use these unless a meeting sets its own.",
-    "createTitle": "Create a company",
-    "createText": "You're using a personal workspace. Create a company to invite people, set meeting rules and see everyone's insights.",
-    "create": "Create company",
-    "created": "Company created"
+    "inviteOnly": {
+      "title": "Companies are set up by DMeet",
+      "text": "You're using your personal workspace. To join a company, ask its admin for an invitation link. To bring your own company to DMeet, contact the DMeet team."
+    }
   },
   "audit": {
     "title": "Audit log",
@@ -567,12 +636,28 @@
     "type": "Type",
     "members": "Members",
     "meetings": "Meetings",
-    "created": "Created",
+    "created": "Company created",
     "typeValue": {
       "personal": "Personal",
       "company": "Company"
     },
-    "sessions": "Recent sessions, all companies"
+    "sessions": "Recent sessions, all companies",
+    "newCompany": "New company",
+    "newCompanyText": "Enter the company's name and its Super admin's email. Whoever accepts the invitation becomes the Super admin.",
+    "ownerEmail": "Super admin's email",
+    "create": "Create company",
+    "linkLabel": "Super admin invitation link",
+    "linkCaption": "This link works for 48 hours. Email sending isn’t set up yet, so copy it and send it yourself.",
+    "ownerColumn": "Super admin",
+    "invitedAs": "Invited {{email}} · expires {{relative}}",
+    "expired": "Expired: {{email}}",
+    "noOwner": "No Super admin",
+    "resendOwner": "Send a new Super admin link",
+    "resendOwnerText": "The old link stops working. You can change the email while nobody has joined the company.",
+    "send": "Send new link",
+    "withdraw": "Withdraw invitation",
+    "withdrawn": "Invitation withdrawn",
+    "sent": "New link created"
   },
   "meetingAccess": {
     "signInToJoin": "This meeting is for signed-in people. Sign in to join.",
@@ -592,5 +677,147 @@
     "title": "Something went wrong",
     "body": "This page ran into a problem. Try again, or go back to the home page.",
     "retry": "Try again"
+  },
+  "meetingSetup": {
+    "instantTitle": "Start an instant meeting",
+    "laterTitle": "Create a meeting for later",
+    "personalRoomTitle": "Personal room settings",
+    "titleLabel": "Title (optional)",
+    "inWorkspace": "This meeting is created in your workspace.",
+    "startNow": "Start now",
+    "createLink": "Create link",
+    "save": "Save",
+    "linkReady": "Your meeting link is ready",
+    "linkReadyText": "Share it with the people you want to meet. It works whenever you use it.",
+    "joinNow": "Join now",
+    "loadingDefaults": "Loading your meeting options…"
+  },
+  "meeting": {
+    "unavailable": {
+      "notFoundTitle": "No such meeting",
+      "notFoundText": "Check the link or code. Meetings are made in DMeet, and a link that was replaced stops working.",
+      "endedTitle": "This meeting has ended",
+      "endedText": "Its link ended with the meeting. Ask the organizer for a new one.",
+      "cancelledTitle": "This meeting was cancelled",
+      "cancelledText": "The organizer cancelled it, so the link no longer works.",
+      "unreachableTitle": "Can't reach DMeet",
+      "unreachableText": "We couldn't check this meeting. Check your connection and try again.",
+      "retry": "Try again",
+      "startNew": "Start a new meeting",
+      "backHome": "Back to home"
+    },
+    "starting": "Starting your meeting…"
+  },
+  "permissionAreas": {
+    "meetings": "Meetings",
+    "insights": "Insights",
+    "people": "People and roles",
+    "company": "Company"
+  },
+  "permissions": {
+    "meetings": {
+      "create": {
+        "label": "Create meetings",
+        "hint": "Start instant meetings and schedule meetings in the company."
+      },
+      "manage_all": {
+        "label": "Manage every meeting",
+        "hint": "Edit or cancel any of the company's meetings, not only their own."
+      }
+    },
+    "insights": {
+      "view_own": {
+        "label": "Insights for their meetings",
+        "hint": "Attendance and call quality for meetings they organize or co-host."
+      },
+      "view_all": {
+        "label": "Insights for every meeting",
+        "hint": "Attendance and call quality for every session in the company."
+      }
+    },
+    "members": {
+      "view": {
+        "label": "See the people directory",
+        "hint": "Names, emails and roles of everyone in the company."
+      },
+      "manage": {
+        "label": "Manage people",
+        "hint": "Invite people, give roles and deactivate accounts."
+      }
+    },
+    "roles": {
+      "manage": {
+        "label": "Manage roles",
+        "hint": "Create, edit and delete roles, and change what Employee can do."
+      }
+    },
+    "org": {
+      "settings": {
+        "label": "Company settings",
+        "hint": "Company name and meeting defaults."
+      }
+    },
+    "audit": {
+      "view": {
+        "label": "Read the audit log",
+        "hint": "Who changed what in the company, and when."
+      }
+    }
+  },
+  "rolesPage": {
+    "title": "Roles",
+    "subtitle": "What each role in {{org}} can do. Everyone holds exactly one role.",
+    "newRole": "New role",
+    "builtIn": "Built-in",
+    "locked": "Admin always has every permission",
+    "memberCount": "People with this role: {{count}}",
+    "noDescription": "No description",
+    "permissionCount": "{{count}} of {{total}} permissions",
+    "edit": "Edit {{name}}",
+    "delete": "Delete {{name}}",
+    "createTitle": "New role",
+    "editTitle": "Edit role",
+    "dialogText": "Pick what people with this role can do. You can only give permissions you have yourself.",
+    "employeeText": "Employee is the role new people get. You can change what it allows, but not its name.",
+    "name": "Role name",
+    "namePlaceholder": "For example: Team lead",
+    "nameRequired": "Give the role a name.",
+    "description": "Description (optional)",
+    "notYours": "You don't have this permission, so you can't give it.",
+    "save": "Save role",
+    "create": "Create role",
+    "created": "Role created",
+    "saved": "Role saved",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteText": "Nobody has this role, so nothing else changes.",
+    "deleteInUse": "People with this role: {{count}}. Choose the role they move to.",
+    "moveTo": "Move people to",
+    "confirmDelete": "Delete role",
+    "deleted": "Role deleted"
+  },
+  "ownership": {
+    "title": "Super admin",
+    "text": "You're the Super admin of {{org}}: nobody can change or remove you. To hand over, transfer the seat to an Admin; you stay an Admin.",
+    "transfer": "Transfer",
+    "transferTitle": "Transfer the Super admin seat",
+    "transferText": "Only an Admin can take it. Enter your password to confirm.",
+    "to": "New Super admin",
+    "noAdmins": "Make someone an Admin on the People page first.",
+    "password": "Your password",
+    "confirm": "Transfer the seat",
+    "transferred": "{{name}} is now the Super admin",
+    "ownerless": "This company has no Super admin. Contact DMeet support to restore one; everything else keeps working."
+  },
+  "invitees": {
+    "label": "Invite people (optional)",
+    "hint": "Colleagues see it in their Meetings list and skip the passcode. Others are only noted for now.",
+    "placeholder": "Type an email and press Enter",
+    "remove": "Remove {{email}}",
+    "suggestions": "People in the company",
+    "count": "Invited: {{count}}",
+    "title": "Invited",
+    "none": "Nobody",
+    "tooMany": "Invite at most {{max}} people.",
+    "invalid": "{{email}} is not an email address."
   }
 }
