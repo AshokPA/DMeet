@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit && tsx scripts/check-keys.mjs"
   },
   "devDependencies": {
-    "typescript": "^5.9.3",
+    "typescript": "^7.0.2",
     "@dmeet/core": "*",
     "tsx": "^4.23.15"
   },
