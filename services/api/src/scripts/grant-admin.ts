@@ -2,7 +2,7 @@
  * Gives a DMeet account the platform admin role (DMeet staff: every company and every session in the portal).
  *   npm run grant-admin -w @dmeet/api -- someone@example.com          (grant)
  *   npm run grant-admin -w @dmeet/api -- someone@example.com --revoke (take away)
- * On the server: cd /opt/dmeet/services/api && sudo -u dmeet env $(cat /etc/dmeet/dmeet.env | xargs) npx tsx src/scripts/grant-admin.ts <email>
+ * On the server: sudo systemd-run --quiet --pipe --wait --uid=dmeet -p EnvironmentFile=/etc/dmeet/dmeet.env -p WorkingDirectory=/opt/dmeet/services/api /usr/bin/npx tsx src/scripts/grant-admin.ts <email>
  */
 import { eq } from 'drizzle-orm';
 import { auditLogs, createDb, users } from '@dmeet/db';

@@ -36,10 +36,10 @@ The first run:
 **The first staff account.** Accounts are made only from invitation links, so after the first install make one DMeet staff account on the VM, then create companies from the portal's Platform page:
 
 ```bash
-cd /opt/dmeet/services/api && sudo -u dmeet env $(cat /etc/dmeet/dmeet.env | xargs) npx tsx src/scripts/create-account.ts you@example.com --name "Your Name" --staff
+sudo systemd-run --quiet --pipe --wait --uid=dmeet -p EnvironmentFile=/etc/dmeet/dmeet.env -p WorkingDirectory=/opt/dmeet/services/api /usr/bin/npx tsx src/scripts/create-account.ts you@example.com --name "Your Name" --staff
 ```
 
-It asks for the password on the input (or reads `DMEET_ACCOUNT_PASSWORD`). `REGISTRATION_MODE=invite` in `/etc/dmeet/dmeet.env` keeps sign-up invite-only; `open` also allows accounts with just a personal workspace.
+Type the password and press Enter (it is not shown as a prompt), or pipe it in. This loads the settings exactly as the DMeet services do; `env $(cat … | xargs)` mangles them and the database refuses the login. `REGISTRATION_MODE=invite` in `/etc/dmeet/dmeet.env` keeps sign-up invite-only; `open` also allows accounts with just a personal workspace.
 
 After code changes, run `npm run deploy`. It uploads the code and updates the app. The token is only needed when DuckDNS must be pointed at the VM again.
 

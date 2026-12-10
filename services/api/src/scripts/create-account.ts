@@ -5,7 +5,7 @@
  *   npm run create-account -w @dmeet/api -- <email> --name "<display name>" [--staff]
  * The password comes from DMEET_ACCOUNT_PASSWORD, or one line on stdin (never from the command line,
  * which shell history and `ps` would keep).
- * On the server: cd /opt/dmeet/services/api && sudo -u dmeet env $(cat /etc/dmeet/dmeet.env | xargs) npx tsx src/scripts/create-account.ts <email> --name "..." --staff
+ * On the server: sudo systemd-run --quiet --pipe --wait --uid=dmeet -p EnvironmentFile=/etc/dmeet/dmeet.env -p WorkingDirectory=/opt/dmeet/services/api /usr/bin/npx tsx src/scripts/create-account.ts <email> --name "..." --staff
  */
 import { createInterface } from 'node:readline';
 import { eq } from 'drizzle-orm';

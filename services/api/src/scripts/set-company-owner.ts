@@ -4,7 +4,7 @@
  * org.owner_recovered (actor "support") with the reason. There is no web endpoint for this on purpose,
  * so a stolen platform session can't take over companies.
  *   npm run set-company-owner -w @dmeet/api -- <org-slug> <email> --reason "<ticket or note>"
- * On the server: cd /opt/dmeet/services/api && sudo -u dmeet env $(cat /etc/dmeet/dmeet.env | xargs) npx tsx src/scripts/set-company-owner.ts <org-slug> <email> --reason "..."
+ * On the server: sudo systemd-run --quiet --pipe --wait --uid=dmeet -p EnvironmentFile=/etc/dmeet/dmeet.env -p WorkingDirectory=/opt/dmeet/services/api /usr/bin/npx tsx src/scripts/set-company-owner.ts <org-slug> <email> --reason "..."
  */
 import { and, eq } from 'drizzle-orm';
 import { auditLogs, createDb, orgMembers, orgRoles, organizations, users } from '@dmeet/db';
