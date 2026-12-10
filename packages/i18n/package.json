@@ -15,8 +15,8 @@
     "typescript": "^5.9.3"
   },
   "peerDependencies": {
-    "i18next": ">=25",
-    "react-i18next": ">=15",
-    "react": ">=18"
+    "i18next": "^27.2.11",
+    "react": ">=18",
+    "react-i18next": ">=15"
   }
 }
