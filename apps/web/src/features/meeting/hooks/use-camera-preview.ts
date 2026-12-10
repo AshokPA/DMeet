@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toMediaError } from '@dmeet/core';
 import { useRefreshDevices } from '@/hooks/use-devices';
 
 /** A local camera preview for the pre-join screen. Stops the camera when disabled, released or unmounted. */
@@ -32,7 +33,8 @@ export function useCameraPreview(enabled: boolean, deviceId: string) {
         setStream(s);
         refreshDevices(); // permission granted: device names are now readable
       })
-      .catch((err: unknown) => !cancelled && setError(err))
+      // The same id and text as the SDK gives for the camera in a meeting (30001 blocked, 30005 in use…).
+      .catch((err: unknown) => !cancelled && setError(toMediaError(err, 'camera')))
       .finally(() => !cancelled && setStarting(false));
     return () => {
       cancelled = true;

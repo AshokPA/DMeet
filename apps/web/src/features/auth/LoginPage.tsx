@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useRouter } from '@tanstack/react-router';
 import { LogIn } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, useApi, useErrorMessage, useRegistrationOptions } from '@dmeet/shared';
+import { useApi, useRegistrationOptions } from '@dmeet/shared';
 import { Button, TextField, Typography } from '@/components/ui';
 import { safeRedirect } from '@/lib/redirect';
 import { AuthLayout, FormError } from './AuthLayout';
@@ -11,23 +11,22 @@ export function LoginPage({ redirect, invite }: { redirect?: string; invite?: st
   const { t } = useTranslation();
   const { api } = useApi();
   const router = useRouter();
-  const errorMessage = useErrorMessage();
   // Without an invitation there is no account to create (unless the server is in open mode).
   const openSignUp = useRegistrationOptions().data?.registration === 'open' || !!invite;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await api.login({ email: email.trim(), password });
       router.history.push(invite ? `/invite/${invite}` : safeRedirect(redirect));
     } catch (err) {
-      setError(err instanceof ApiError && err.code === 'unauthorized' ? t('auth.wrongCredentials') : errorMessage(err));
+      setError(err);
     } finally {
       setBusy(false);
     }
@@ -74,7 +73,7 @@ export function LoginPage({ redirect, invite }: { redirect?: string; invite?: st
           required
           data-testid="login-password"
         />
-        {error && <FormError>{error}</FormError>}
+        {error !== null && <FormError error={error} />}
         <Button type="submit" size="lg" fullWidth startIcon={LogIn} loading={busy} disabled={!email || !password} data-testid="login-submit">
           {t('auth.signIn')}
         </Button>

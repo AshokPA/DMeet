@@ -1,4 +1,6 @@
-import { mediaError, type DMeetError } from '../errors.js';
+import { SCREEN_SHARE_NOT_SUPPORTED } from '../error-ids.js';
+import { fail, type DMeetError } from '../errors.js';
+import { toMediaError } from './media-errors.js';
 import type { WebRTCImplementation } from '../webrtc.js';
 
 export interface AudioOptions {
@@ -51,7 +53,7 @@ export async function captureMicrophone(impl: WebRTCImplementation, opts: AudioO
     const stream = await impl.mediaDevices.getUserMedia({ audio: audioConstraints(opts), video: false });
     return stream.getAudioTracks()[0]!;
   } catch (err) {
-    throw mediaError(err, 'microphone');
+    throw toMediaError(err, 'microphone');
   }
 }
 
@@ -60,7 +62,7 @@ export async function captureCamera(impl: WebRTCImplementation, opts: VideoOptio
     const stream = await impl.mediaDevices.getUserMedia({ audio: false, video: videoConstraints(opts) });
     return stream.getVideoTracks()[0]!;
   } catch (err) {
-    throw mediaError(err, 'camera');
+    throw toMediaError(err, 'camera');
   }
 }
 
@@ -108,12 +110,12 @@ export async function captureUserMedia(
 export async function captureScreen(impl: WebRTCImplementation, opts: ScreenShareOptions = {}): Promise<{ video: MediaStreamTrack; audio: MediaStreamTrack | null }> {
   const devices = impl.mediaDevices as MediaDevices & { getDisplayMedia?: MediaDevices['getDisplayMedia'] };
   if (!devices.getDisplayMedia) {
-    throw mediaError({ name: 'NotSupportedError', message: 'Screen sharing is not supported here.' }, 'screen share');
+    throw fail(SCREEN_SHARE_NOT_SUPPORTED);
   }
   try {
     const stream = await devices.getDisplayMedia({ video: true, audio: opts.audio ?? false });
     return { video: stream.getVideoTracks()[0]!, audio: stream.getAudioTracks()[0] ?? null };
   } catch (err) {
-    throw mediaError(err, 'screen share');
+    throw toMediaError(err, 'screen');
   }
 }

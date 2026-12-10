@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Method } from '@dmeet/core/protocol';
+import { HOST_ONLY_END, HOSTS_AND_COHOSTS_ONLY, NOT_IN_MEETING, WS_ALREADY_JOINED, WS_INVALID_PARAMS, WS_UNKNOWN_METHOD } from '@dmeet/core/errors';
 import { RequestError } from '../errors.js';
 import type { Meeting } from '../meetings/meeting.js';
 import type { Participant } from '../meetings/participant.js';
@@ -13,6 +14,8 @@ const id = z.string().min(1).max(64);
 const source = z.enum(['microphone', 'camera', 'screen', 'screen-audio']);
 const empty = z.object({}).passthrough();
 const metric = z.number().finite().min(0).max(1e7).optional();
+/** A device error's id in telemetry: stored as data only, it drives no decision. */
+const isErrorId = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 10000 && v <= 99999;
 const clientEventTypes = ['client.media_error', 'client.ice_state', 'client.connection_state', 'client.ice_failed', 'client.selected_path', 'client.error'] as const;
 
 const schemas = {
@@ -83,7 +86,10 @@ const schemas = {
         z.object({
           type: z.enum(clientEventTypes),
           at: z.number().finite(),
-          data: z.record(z.string().max(64), z.union([z.string().max(500), z.number(), z.boolean(), z.null()])).optional(),
+          data: z
+            .record(z.string().max(64), z.union([z.string().max(500), z.number(), z.boolean(), z.null()]))
+            .refine((d) => d.errorId === undefined || d.errorId === null || isErrorId(d.errorId), { message: 'errorId must be a five-digit DMeet error id', path: ['errorId'] })
+            .optional(),
         }),
       )
       .max(50)
@@ -190,7 +196,7 @@ const handlers: { [M in Exclude<Method, 'join'>]: { moderator?: boolean; run: Ha
   'set-role': { run: ({ meeting, me }, p) => (meeting.setRole(me, p.participantId, p.role), ok) },
   'end-meeting': {
     run: async ({ conn, meeting, me }) => {
-      if (me.role !== 'host') throw new RequestError('forbidden', 'Only the host can end the meeting.');
+      if (me.role !== 'host') throw new RequestError(HOST_ONLY_END);
       conn.detach();
       await meeting.end(me);
       return ok;
@@ -199,15 +205,16 @@ const handlers: { [M in Exclude<Method, 'join'>]: { moderator?: boolean; run: Ha
 };
 
 export async function handleRequest(conn: ClientConnection, method: string, rawParams: unknown): Promise<unknown> {
-  if (!isMethod(method)) throw new RequestError('invalid-request', `Unknown method "${method}".`);
+  // The method name is in the log line (ClientConnection), not in the answer.
+  if (!isMethod(method)) throw new RequestError(WS_UNKNOWN_METHOD);
   const parsed = schemas[method as Method].safeParse(rawParams);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    throw new RequestError('invalid-request', `Invalid "${method}": ${issue?.path.join('.') || 'params'} ${issue?.message}`);
+    throw new RequestError(WS_INVALID_PARAMS, { params: { field: (issue?.path.join('.') || 'params').slice(0, 100) }, cause: issue?.message });
   }
 
   if (method === 'join') {
-    if (conn.meeting || conn.waitingIn) throw new RequestError('already-joined', 'This connection already joined a meeting.');
+    if (conn.meeting || conn.waitingIn) throw new RequestError(WS_ALREADY_JOINED);
     const params = parsed.data as Params<'join'>;
     const { identity, policy } = await admit(conn.registry.get(params.meetingId), params, lookupPolicy);
     const meeting = conn.registry.getOrCreate(params.meetingId);
@@ -216,10 +223,10 @@ export async function handleRequest(conn: ClientConnection, method: string, rawP
   }
 
   const { meeting, participant: me } = conn;
-  if (!meeting || !me) throw new RequestError('not-joined', 'Join a meeting first.');
+  if (!meeting || !me) throw new RequestError(NOT_IN_MEETING);
   const handler = handlers[method as Exclude<Method, 'join'>] as { moderator?: boolean; run: Handler<Method> };
   if (handler.moderator && me.role !== 'host' && me.role !== 'cohost') {
-    throw new RequestError('forbidden', 'Only hosts and co-hosts can do this.');
+    throw new RequestError(HOSTS_AND_COHOSTS_ONLY);
   }
   return handler.run({ conn, meeting, me }, parsed.data as never);
 }

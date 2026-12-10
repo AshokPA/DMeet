@@ -1,7 +1,14 @@
 import { toast, type ExternalToast } from 'sonner';
 import type { Notifier, NotifyOptions } from '@dmeet/shared';
+import { ErrorReference } from '@/components/ui/ErrorReference';
 
-const options = (o?: NotifyOptions): ExternalToast => ({ id: o?.id, duration: o?.duration, action: o?.action });
+const options = (o?: NotifyOptions): ExternalToast => ({
+  id: o?.id,
+  duration: o?.duration,
+  action: o?.action,
+  // Errors carry "Error … · Ref …" under the message, with a copy button for support.
+  description: o?.reference ? <ErrorReference reference={o.reference} /> : undefined,
+});
 
 /** Shared notifications (@dmeet/shared) shown as sonner toasts on web and desktop. */
 export const sonnerNotifier: Notifier = {

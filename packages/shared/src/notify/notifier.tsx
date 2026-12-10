@@ -1,11 +1,19 @@
 import { createContext, useContext, type ReactNode } from 'react';
 
+/** The support reference of an error: shown as "Error 20107 · Ref 7KQ2M9XD4P" with a copy button on the web, as plain text elsewhere. */
+export interface ErrorReference {
+  errorId?: number;
+  ref?: string;
+}
+
 export interface NotifyOptions {
   /** Same id = replace the existing notification instead of stacking. */
   id?: string;
   /** Milliseconds; Infinity keeps it until dismissed. */
   duration?: number;
   action?: { label: string; onClick: () => void };
+  /** For errors: the id and ref to show under the message. */
+  reference?: ErrorReference;
 }
 
 /**

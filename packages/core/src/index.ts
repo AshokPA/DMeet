@@ -1,7 +1,9 @@
 export { DMeet, Devices, type DMeetOptions, type DeviceList } from './dmeet.js';
 export { Meeting, type MeetingState, type MeetingEvents, type JoinOptions, type EndReason } from './meeting.js';
 export { Participant, type ParticipantEvents } from './participant.js';
-export { DMeetError, type DMeetErrorCode } from './errors.js';
+export { DMeetError, type DMeetErrorCode, type DMeetErrorDetails } from './errors.js';
+export { toMediaError, type MediaDevice } from './media/media-errors.js';
+export type { DMeetErrorId, ErrorParams, ErrorDef } from './error-ids.js';
 export type { AudioOptions, VideoOptions, ScreenShareOptions } from './media/capture.js';
 export type { WebRTCImplementation } from './webrtc.js';
 export type { Logger, LogLevel } from './logger.js';

@@ -3,7 +3,7 @@ import { useMeeting, useMeetingEvent } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
 import { useNotifier } from '../notify/notifier';
 import { useRoomUi } from '../stores/room-ui';
-import { useErrorMessage } from './use-error-message';
+import { useErrorDetails } from './use-error-details';
 import { useRunAction } from './use-run-action';
 
 /** Id of the "new message" notification: the newest replaces the previous one. */
@@ -18,7 +18,7 @@ export function useMeetingNotifications(): void {
   const meeting = useMeeting();
   const notifier = useNotifier();
   const run = useRunAction();
-  const errorMessage = useErrorMessage();
+  const errorDetails = useErrorDetails();
   const knownWaiting = useRef(new Set<string>());
   const wasSpotlighted = useRef(false);
   const nameOf = (p: { displayName: string } | null) => p?.displayName ?? t('common.aHost');
@@ -76,5 +76,8 @@ export function useMeetingNotifications(): void {
     knownWaiting.current = ids;
   });
 
-  useMeetingEvent('mediaError', (err) => notifier.error(errorMessage(err)));
+  useMeetingEvent('mediaError', (err) => {
+    const { message, reference } = errorDetails(err);
+    notifier.error(message, { reference });
+  });
 }

@@ -26,7 +26,7 @@
     "test": "tsx --test --test-force-exit test/*.test.ts"
   },
   "peerDependencies": {
-    "@dmeet/core": "^0.1.0",
+    "@dmeet/core": "^0.1.0 || ^0.2.0",
     "react": ">=18"
   },
   "dependencies": {

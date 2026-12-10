@@ -59,10 +59,10 @@ const POLICY: MeetingPolicy = { meetingId: 'm-1', orgId: 'o-1', title: 'Test', t
 /** The organizer joins with a host ticket. */
 const HOST: Identity = { ...ANONYMOUS, kind: 'member', userId: 'u-host', orgId: 'o-1', joinMethod: 'ticket', bypassLobby: true, ticketRole: 'host' };
 
-function newMeeting() {
+function newMeeting(policy: MeetingPolicy = POLICY) {
   const control = fakeHandle();
   const m = new Meeting('test-room', { media, control: () => control, log: pino({ level: 'silent' }), onActive() {}, onEmpty() {}, onEnded() {} });
-  m.applyPolicy(POLICY);
+  m.applyPolicy(policy);
   return m;
 }
 const joinParams = (displayName: string) => ({ meetingId: 'test-room', displayName, micMuted: true, cameraOff: true });
@@ -76,10 +76,10 @@ async function join(m: Meeting, name: string, identity?: Identity) {
   return { client, self: (result as { self: { id: string; role: string } }).self };
 }
 
-const rejectsWith = (p: Promise<unknown> | (() => unknown), code: string) =>
+const rejectsWith = (p: Promise<unknown> | (() => unknown), code: string, errorId: number) =>
   assert.rejects(
     async () => (typeof p === 'function' ? p() : p),
-    (err: unknown) => err instanceof RequestError && err.code === code,
+    (err: unknown) => err instanceof RequestError && err.code === code && err.errorId === errorId,
   );
 
 describe('Meeting', () => {
@@ -101,7 +101,7 @@ describe('Meeting', () => {
     const b = await join(m, 'Ben');
     const ana = a.client.participant!;
     const ben = b.client.participant!;
-    await rejectsWith(() => m.setRole(ben, ana.id, 'participant'), 'forbidden');
+    await rejectsWith(() => m.setRole(ben, ana.id, 'participant'), 'forbidden', 21004);
     m.setRole(ana, ben.id, 'host');
     assert.equal(ben.role, 'host');
     assert.equal(ana.role, 'cohost');
@@ -114,16 +114,24 @@ describe('Meeting', () => {
     const ana = a.client.participant!;
     const ben = b.client.participant!;
     m.setRole(ana, ben.id, 'cohost');
-    await rejectsWith(m.removeByHost(ben, ana.id), 'forbidden');
+    await rejectsWith(m.removeByHost(ben, ana.id), 'forbidden', 21204);
   });
 
   it('refuses joins when locked, and after the meeting ended', async () => {
     const m = newMeeting();
     const a = await join(m, 'Ana');
     m.setLocked(true);
-    await rejectsWith(m.join(fakeClient(), joinParams('Eve') as never), 'meeting-locked');
+    await rejectsWith(m.join(fakeClient(), joinParams('Eve') as never), 'meeting-locked', 20005);
     await m.end(a.client.participant!);
-    await rejectsWith(m.join(fakeClient(), joinParams('Eve') as never), 'meeting-ended');
+    await rejectsWith(m.join(fakeClient(), joinParams('Eve') as never), 'meeting-ended', 20002);
+  });
+
+  it('refuses chat and reactions with their own error ids when the meeting turns them off', async () => {
+    const m = newMeeting({ ...POLICY, settings: { ...POLICY.settings, chat: false, reactions: false } });
+    const a = await join(m, 'Ana');
+    const ana = a.client.participant!;
+    await rejectsWith(() => m.sendChat(ana, 'hi', null), 'forbidden', 21101);
+    await rejectsWith(() => m.sendReaction(ana, '👍'), 'forbidden', 21102);
   });
 
   it('sends newcomers to the waiting room when it is on, and the host can admit them', async () => {
@@ -159,8 +167,8 @@ describe('spotlight', () => {
     const m = newMeeting();
     const a = await join(m, 'Ana');
     const b = await join(m, 'Ben');
-    await rejectsWith(handleRequest(b.client, 'set-spotlight', { participantId: a.self.id, on: true }), 'forbidden');
-    await rejectsWith(handleRequest(b.client, 'clear-spotlight', {}), 'forbidden');
+    await rejectsWith(handleRequest(b.client, 'set-spotlight', { participantId: a.self.id, on: true }), 'forbidden', 21002);
+    await rejectsWith(handleRequest(b.client, 'clear-spotlight', {}), 'forbidden', 21002);
     await handleRequest(a.client, 'set-spotlight', { participantId: b.self.id, on: true });
     assert.deepEqual(m.info().spotlight, [b.self.id]);
   });
@@ -169,11 +177,11 @@ describe('spotlight', () => {
     const m = newMeeting();
     const a = await join(m, 'Ana');
     const ana = a.client.participant!;
-    await rejectsWith(() => m.setSpotlight(ana, 'nobody', true), 'not-found');
+    await rejectsWith(() => m.setSpotlight(ana, 'nobody', true), 'not-found', 21201);
     m.setWaitingRoom(true);
     await m.join(fakeClient(), joinParams('Gus') as never);
     const waiting = a.client.sent.filter((s) => s.event === 'waiting-room-updated').at(-1)?.data as { waiting: { id: string }[] };
-    await rejectsWith(() => m.setSpotlight(ana, waiting.waiting[0]!.id, true), 'not-found');
+    await rejectsWith(() => m.setSpotlight(ana, waiting.waiting[0]!.id, true), 'not-found', 21201);
     assert.deepEqual(m.info().spotlight, []);
   });
 

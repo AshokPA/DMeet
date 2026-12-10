@@ -58,6 +58,6 @@ npm run test:web             # needs the stack running (use the dmeet-stack skil
 bash .claude/skills/dmeet-review/check.sh   # project rule checks
 ```
 
-A new error code the UI can show needs `errors.<code>` in both `en.json` and `ar.json`, and an entry in `packages/i18n/src/errors.ts`.
+Errors are shown by id: `useErrorDetails()` / `describeError()` give the text (`errors.<id>`, then its category, then the legacy code) and the reference; show it with `<FormError error={err} />`, a toast through `useRunAction`, or `<ErrorReference reference>`. A new error id needs `errors.<id>` in both `en.json` and `ar.json` (see Errors in `dmeet-standards`).
 
 Then look at the screenshots in `tests/e2e/shots/web-*.png`: light and dark, English and Arabic. For layout changes, also check a phone viewport (390×844).

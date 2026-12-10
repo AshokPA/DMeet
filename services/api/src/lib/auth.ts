@@ -5,6 +5,7 @@ import { permissionsFor, type Permission, type PlatformRole, type RoleRefDto } f
 import { authSessions, orgMembers, orgRoles, organizations, users, type Db } from '@dmeet/db';
 import { config } from '../config.js';
 import { hashIp, randomToken, sha256 } from './crypto.js';
+import * as E from '@dmeet/core/errors';
 import { ApiError } from './errors.js';
 
 export const REFRESH_COOKIE = 'dmeet_rt';
@@ -99,9 +100,9 @@ export function clearRefreshCookie(reply: FastifyReply) {
  */
 export async function rotateRefreshToken(db: Db, raw: string | undefined) {
   const [sessionId, secret] = (raw ?? '').split('.');
-  if (!sessionId || !secret || !/^[0-9a-f-]{36}$/.test(sessionId)) throw new ApiError('unauthorized', 'Please sign in.');
+  if (!sessionId || !secret || !/^[0-9a-f-]{36}$/.test(sessionId)) throw new ApiError(E.SIGN_IN_REQUIRED);
   const session = await db.query.authSessions.findFirst({ where: eq(authSessions.id, sessionId) });
-  if (!session || session.revokedAt || session.expiresAt < new Date()) throw new ApiError('unauthorized', 'Please sign in again.');
+  if (!session || session.revokedAt || session.expiresAt < new Date()) throw new ApiError(E.SESSION_ENDED);
   const presented = sha256(secret);
   if (presented === session.refreshTokenHash) {
     const next = randomToken();
@@ -115,7 +116,7 @@ export async function rotateRefreshToken(db: Db, raw: string | undefined) {
     return { session, refreshToken: null };
   }
   await db.update(authSessions).set({ revokedAt: new Date(), revokeReason: 'refresh_token_reuse' }).where(eq(authSessions.id, session.id));
-  throw new ApiError('unauthorized', 'Please sign in again.');
+  throw new ApiError(E.SESSION_ENDED, { cause: 'refresh token reused' });
 }
 
 /** Reads the bearer token, then loads the user and their membership: a deactivated member loses access at once. */
@@ -125,18 +126,19 @@ export async function resolveAuth(db: Db, req: FastifyRequest): Promise<AuthCont
   let claims: { sub?: string; sid?: unknown; org?: unknown };
   try {
     ({ payload: claims } = await jwtVerify(header.slice(7), jwtKey, { issuer: 'dmeet-api', audience: 'dmeet' }));
-  } catch {
-    throw new ApiError('unauthorized', 'Your sign-in expired.');
+  } catch (err) {
+    throw new ApiError(E.ACCESS_TOKEN_EXPIRED, { cause: err });
   }
   const userId = claims.sub;
   const sessionId = typeof claims.sid === 'string' ? claims.sid : null;
-  if (!userId || !sessionId) throw new ApiError('unauthorized', 'Your sign-in expired.');
+  if (!userId || !sessionId) throw new ApiError(E.ACCESS_TOKEN_EXPIRED, { cause: 'token without user or session' });
 
   const [session, user] = await Promise.all([
     db.query.authSessions.findFirst({ where: and(eq(authSessions.id, sessionId), isNull(authSessions.revokedAt)) }),
     db.query.users.findFirst({ where: eq(users.id, userId) }),
   ]);
-  if (!session || !user || user.status !== 'active' || user.deletedAt) throw new ApiError('unauthorized', 'Please sign in again.');
+  if (!session) throw new ApiError(E.SESSION_ENDED);
+  if (!user || user.status !== 'active' || user.deletedAt) throw new ApiError(E.ACCOUNT_NOT_ACTIVE);
 
   const orgId = typeof claims.org === 'string' ? claims.org : null;
   const m = orgId ? await loadMembership(db, orgId, userId) : null;
@@ -155,13 +157,13 @@ export async function resolveAuth(db: Db, req: FastifyRequest): Promise<AuthCont
 }
 
 export function requireAuth(req: FastifyRequest): AuthContext {
-  if (!req.auth) throw new ApiError('unauthorized', 'Please sign in.');
+  if (!req.auth) throw new ApiError(E.SIGN_IN_REQUIRED);
   return req.auth;
 }
 
 export function requirePermission(req: FastifyRequest, permission: Permission): AuthContext {
   const auth = requireAuth(req);
-  if (!auth.permissions.includes(permission)) throw new ApiError('forbidden', 'Your role does not allow this.');
+  if (!auth.permissions.includes(permission)) throw new ApiError(E.PERMISSION_MISSING, { cause: permission });
   return auth;
 }
 
@@ -170,13 +172,13 @@ export type OrgAuth = AuthContext & { orgId: string; member: MemberRow; orgType:
 /** The active company (or personal workspace), required for company pages. */
 export function requireOrg(req: FastifyRequest, permission?: Permission): OrgAuth {
   const auth = permission ? requirePermission(req, permission) : requireAuth(req);
-  if (!auth.orgId || !auth.member || !auth.orgType) throw new ApiError('forbidden', 'Choose a company first.');
+  if (!auth.orgId || !auth.member || !auth.orgType) throw new ApiError(E.COMPANY_NOT_CHOSEN);
   return auth as OrgAuth;
 }
 
 /** A real company (not a personal workspace): roles, people, domains and join requests exist only there. */
 export function requireCompany(req: FastifyRequest, permission?: Permission): OrgAuth {
   const auth = requireOrg(req, permission);
-  if (auth.orgType !== 'company') throw new ApiError('forbidden', 'This is only for companies.');
+  if (auth.orgType !== 'company') throw new ApiError(E.COMPANIES_ONLY);
   return auth;
 }

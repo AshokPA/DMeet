@@ -2,9 +2,18 @@
 
 This package follows [semantic versioning](https://semver.org): a change that can break an app that uses it gets a new major version. Each release lists what changed for people who integrate the SDK.
 
-## Unreleased
+## 0.2.0
+
+Everything below ships in 0.2.0. Error codes are unchanged: an app that checks `err.code` keeps working.
 
 ### Added
+
+- **Error ids.** `DMeetError` has three new fields: `errorId` (a five-digit number for the exact cause, for example `20005` meeting locked; the first two digits are the category), `ref` (for errors the DMeet server or API reports: the same string is in the server log line, so support can find what happened) and `params` (values for the message, such as `{ field }`). Every error this SDK makes has an `errorId`; errors relayed from a server older than this release have none. The README's Errors section lists every id; the full table is in `docs/errors.md`. Show the id and ref to people who need to contact support.
+- `ProtocolError` on the wire carries `errorId`, `ref` and `params` too.
+- Subpath `@dmeet/core/errors`: one named export per error (`import { MEETING_LOCKED } from '@dmeet/core/errors'`, then `err.errorId === MEETING_LOCKED.id`), with `ERROR_CATEGORIES` and `formatErrorMessage`. Unused entries are dropped by your bundler. Types `DMeetErrorId`, `ErrorParams`, `ErrorDef` and `DMeetErrorDetails` from the main entry.
+- `toMediaError(err, 'camera' | 'microphone' | 'screen')`: turns a `getUserMedia` or `getDisplayMedia` failure into a `DMeetError` with the same id and text the SDK uses in a meeting, for your own previews.
+- Finer device causes: blocked in the browser, blocked by the system, prompt dismissed, in use by another app, not found, the chosen device is gone, settings not supported, start aborted and blocked by page security each have their own id per device (camera 300xx, microphone 301xx, screen 302xx). `code` stays as before.
+- `DMeetError` takes an optional fourth constructor argument, `{ errorId, ref, params }`. The three-argument form is unchanged.
 
 - Error code `rate-limited`: the DMeet server refuses requests sent too fast (more than 20 a second on average, or more than 3 chat messages, reactions or hand changes a second). Slow down and try again.
 - `join()` returns TURN servers with a credential for that participant only, valid 12 hours.
@@ -17,6 +26,11 @@ This package follows [semantic versioning](https://semver.org): a change that ca
 - Error codes `meeting-not-found` (the code isn't a meeting the DMeet API knows, or it was replaced) and `service-unavailable` (the server can't check the meeting right now; try again).
 
 ### Changed
+
+- Error `message` texts no longer include browser, media server or server address details; that detail is in `cause` and in the server log. Apps that compared `message` strings should compare `code` or `errorId` instead.
+- `Devices.requestPermissions()` rejects with a `DMeetError` (from `toMediaError`) instead of the browser's raw error.
+- Requests still waiting when the app closes the connection reject at once with `connection-failed` and `errorId` 40005 (closed by the app), told apart from a dropped connection (40002).
+- A screen share that fails because no screen was found or its settings aren't supported now gives `media-error` (it was `media-device-not-found`); `errorId` says which.
 
 - Fixed: when the DMeet server refused a screen share (`forbidden`), the refused screen stayed on your sending connection, so every later renegotiation (an ICE restart after a network change, another try) was refused too. The SDK now rolls the offer back and removes the screen, leaving the connection as it was. A renegotiation that fails for any other reason is rolled back the same way.
 

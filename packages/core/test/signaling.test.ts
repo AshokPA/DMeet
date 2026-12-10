@@ -68,7 +68,7 @@ describe('SignalingClient', () => {
 
   it('times out a request the server never answers', async () => {
     const { c } = await connected(20);
-    await assert.rejects(c.request('set-hand', { raised: true }), (err: unknown) => err instanceof DMeetError && err.code === 'timeout');
+    await assert.rejects(c.request('set-hand', { raised: true }), (err: unknown) => err instanceof DMeetError && err.code === 'timeout' && err.errorId === 40004);
   });
 
   it('fails pending requests when the socket drops, and reports the close', async () => {
@@ -77,7 +77,7 @@ describe('SignalingClient', () => {
     c.on('close', (e) => closes.push(e));
     const p = c.request('set-hand', { raised: true });
     ws.close(1006, 'gone');
-    await assert.rejects(p, (err: unknown) => err instanceof DMeetError && err.code === 'connection-failed');
+    await assert.rejects(p, (err: unknown) => err instanceof DMeetError && err.code === 'connection-failed' && err.errorId === 40002);
     assert.deepEqual(
       closes.map((x) => x.intentional),
       [false],
@@ -86,10 +86,42 @@ describe('SignalingClient', () => {
 
   it('refuses requests before connecting, and a failed connect rejects', async () => {
     const c = client();
-    await assert.rejects(c.request('set-hand', { raised: true }), (err: unknown) => err instanceof DMeetError && err.code === 'connection-failed');
+    await assert.rejects(c.request('set-hand', { raised: true }), (err: unknown) => err instanceof DMeetError && err.code === 'connection-failed' && err.errorId === 40003);
     const p = c.connect();
     FakeSocket.last.close(1006, '');
-    await assert.rejects(p, (err: unknown) => err instanceof DMeetError && err.code === 'connection-failed');
+    await assert.rejects(p, (err: unknown) => err instanceof DMeetError && err.code === 'connection-failed' && err.errorId === 40001);
+  });
+
+  it('keeps the error id, ref and params of a server error', async () => {
+    const { c, ws } = await connected();
+    const p = c.request('send-chat', { text: 'hi' });
+    ws.receive({
+      type: 'response',
+      id: ws.sent[0]!.id,
+      ok: false,
+      error: { code: 'forbidden', message: 'Chat is turned off in this meeting.', errorId: 21101, ref: '7KQ2M9XD4P', params: { n: 1, bad: { x: 1 } } },
+    });
+    await assert.rejects(p, (err: unknown) => {
+      assert.ok(err instanceof DMeetError);
+      assert.equal(err.errorId, 21101);
+      assert.equal(err.ref, '7KQ2M9XD4P');
+      assert.deepEqual(err.params, { n: 1 });
+      return true;
+    });
+  });
+
+  it('leaves the new fields undefined for an older server', async () => {
+    const { c, ws } = await connected();
+    const p = c.request('mute-all', {});
+    ws.receive({ type: 'response', id: ws.sent[0]!.id, ok: false, error: { code: 'forbidden', message: 'Only hosts' } });
+    await assert.rejects(p, (err: unknown) => err instanceof DMeetError && err.errorId === undefined && err.ref === undefined && err.params === undefined);
+  });
+
+  it('fails pending requests with 40005 when the app closes the connection', async () => {
+    const { c } = await connected();
+    const p = c.request('set-hand', { raised: true });
+    c.close();
+    await assert.rejects(p, (err: unknown) => err instanceof DMeetError && err.errorId === 40005);
   });
 
   it('passes events on and ignores messages that are not JSON', async () => {

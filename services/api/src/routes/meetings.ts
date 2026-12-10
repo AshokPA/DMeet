@@ -20,7 +20,8 @@ import { config } from '../config.js';
 import { audit } from '../lib/audit.js';
 import { requireAuth, requireOrg, type AuthContext } from '../lib/auth.js';
 import { decrypt, encrypt, sameSecret } from '../lib/crypto.js';
-import { ApiError, forbidden, notFound, parse } from '../lib/errors.js';
+import * as E from '@dmeet/core/errors';
+import { ApiError, parse } from '../lib/errors.js';
 import { idempotencyKey, idempotent } from '../lib/idempotency.js';
 import { normalizeInvitees, saveInvitees } from '../lib/invitees.js';
 import { joinDecision, NO_RELATION, type MeetingRelationFacts } from '../lib/join-decision.js';
@@ -67,11 +68,11 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
    */
   async function load(req: FastifyRequest<{ Params: { id: string } }>) {
     const auth = requireAuth(req);
-    if (!/^[0-9a-f-]{36}$/.test(req.params.id)) throw notFound('That meeting');
+    if (!/^[0-9a-f-]{36}$/.test(req.params.id)) throw new ApiError(E.MEETING_NOT_FOUND);
     const m = await db.query.meetings.findFirst({ where: eq(meetings.id, req.params.id) });
-    if (!m) throw notFound('That meeting');
+    if (!m) throw new ApiError(E.MEETING_NOT_FOUND);
     const manager = auth.orgId === m.orgId && auth.permissions.includes('meetings.manage_all');
-    if (!manager && !(await isMine(auth, m))) throw notFound('That meeting');
+    if (!manager && !(await isMine(auth, m))) throw new ApiError(E.MEETING_NOT_FOUND, { cause: 'not visible' });
     const [dto] = await toDtos(db, auth, [m]);
     return { auth, m, dto: dto! };
   }
@@ -129,12 +130,12 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
   app.post('/meetings', async (req, reply) => {
     requireAuth(req); // then the company permission, or the personal workspace (creationContext)
     const body = parse(createMeetingSchema, req.body);
-    if (body.type === 'personal_room') throw new ApiError('invalid-request', 'Your personal room is made for you: open it with GET /me/personal-room.');
+    if (body.type === 'personal_room') throw new ApiError(E.PERSONAL_ROOM_NOT_CREATABLE);
     const { auth, orgId } = await creationContext(deps, req, body.inPersonalWorkspace);
     // A retried request with the same Idempotency-Key gets the meeting the first one made, not a second meeting.
     const replay = async (id: string) => {
       const prev = await db.query.meetings.findFirst({ where: and(eq(meetings.id, id), eq(meetings.orgId, orgId)) });
-      if (!prev) throw notFound('That meeting');
+      if (!prev) throw new ApiError(E.MEETING_NOT_FOUND);
       return (await toDtos(db, auth, [prev]))[0]!;
     };
     const dto = await idempotent(
@@ -159,7 +160,7 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
             passcodeEncrypted: body.passcode ? encrypt(body.passcode) : null,
             settings: body.settings ?? {},
           });
-          if (!row) throw new ApiError('internal-error', 'Could not create a meeting code.');
+          if (!row) throw new ApiError(E.MEETING_CODE_NOT_CREATED);
           if (cohosts.length) await tx.insert(meetingHosts).values(cohosts.map((c) => ({ meetingId: row.id, userId: c.userId })));
           if (invitees.length) inviteeChange = await saveInvitees(tx, row, invitees, auth.user.id);
           return row;
@@ -189,12 +190,12 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
 
   app.patch<{ Params: { id: string } }>('/meetings/:id', async (req) => {
     const { auth, m, dto } = await load(req);
-    if (!dto.canManage) throw forbidden('Only the organizer, co-hosts and admins can change this meeting.');
-    if (m.status === 'cancelled') throw new ApiError('meeting-cancelled', 'This meeting was cancelled.');
+    if (!dto.canManage) throw new ApiError(E.CANNOT_EDIT_MEETING);
+    if (m.status === 'cancelled') throw new ApiError(E.MEETING_CANCELLED_NO_EDIT);
     let body: UpdateMeetingRequest = parse(updateMeetingSchema, req.body);
     if (m.type === 'personal_room') {
       // A personal room has no time and no co-hosts, and "company only" would mean only its owner.
-      if (body.settings?.whoCanJoin === 'company') throw new ApiError('invalid-request', 'A personal room is for anyone or signed-in people, not one company.');
+      if (body.settings?.whoCanJoin === 'company') throw new ApiError(E.PERSONAL_ROOM_NOT_COMPANY_ONLY);
       body = { title: body.title, description: body.description, passcode: body.passcode, settings: body.settings, updatedAt: body.updatedAt };
     }
     const cohosts = body.cohosts ? await resolveCohosts(db, m.orgId, body.cohosts, m.ownerUserId) : null;
@@ -216,8 +217,8 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
   /** Cancel: the link stops working (the DMeet server refuses it, even with a ticket). */
   app.delete<{ Params: { id: string } }>('/meetings/:id', async (req, reply) => {
     const { auth, m, dto } = await load(req);
-    if (!dto.canManage) throw forbidden('Only the organizer, co-hosts and admins can cancel this meeting.');
-    if (m.type === 'personal_room') throw new ApiError('invalid-request', 'A personal room can’t be deleted. Regenerate its link instead.');
+    if (!dto.canManage) throw new ApiError(E.CANNOT_CANCEL_MEETING);
+    if (m.type === 'personal_room') throw new ApiError(E.PERSONAL_ROOM_UNDELETABLE);
     const [updated] = await db.update(meetings).set({ status: 'cancelled', cancelledAt: new Date(), updatedAt: new Date() }).where(eq(meetings.id, m.id)).returning();
     await publish(deps, updated!);
     await audit(db, req, { orgId: m.orgId, actorUserId: auth.user.id, action: 'meeting.cancelled', targetType: 'meeting', targetId: m.id });
@@ -227,14 +228,14 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
   // ---------------------------------------------------------------- joining (public, sign-in optional)
 
   async function byCode(code: string) {
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(code)) throw notFound('That meeting');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(code)) throw new ApiError(E.MEETING_NOT_FOUND);
     const rows = await db
       .select({ m: meetings, orgName: organizations.name, ownerName: users.displayName })
       .from(meetings)
       .innerJoin(organizations, eq(organizations.id, meetings.orgId))
       .innerJoin(users, eq(users.id, meetings.ownerUserId))
       .where(eq(meetings.code, code));
-    if (!rows[0]) throw notFound('That meeting');
+    if (!rows[0]) throw new ApiError(E.MEETING_NOT_FOUND);
     return rows[0];
   }
 
@@ -291,21 +292,21 @@ export async function meetingRoutes(app: FastifyInstance, deps: Deps) {
     const body = parse(joinTicketSchema, req.body);
     const { m } = await byCode(req.params.code);
     const life = meetingLife(m);
-    if (life === 'cancelled') throw new ApiError('meeting-cancelled', 'This meeting was cancelled.');
-    if (life === 'ended') throw new ApiError('meeting-ended', 'This meeting has ended.');
+    if (life === 'cancelled') throw new ApiError(E.MEETING_CANCELLED);
+    if (life === 'ended') throw new ApiError(E.MEETING_ENDED);
     const settings = await effectiveSettings(db, m);
     const auth = req.auth;
     const rel = await relation(auth, m);
 
     const decision = joinDecision({ signedIn: !!auth, rel, settings, hasPasscode: !!m.passcodeEncrypted });
-    if (decision.refuse === 'sign-in-required') throw new ApiError('sign-in-required', 'Sign in to join this meeting.');
-    if (decision.refuse === 'company-only') throw new ApiError('company-only', 'Only people in this company can join.');
+    if (decision.refuse === 'sign-in-required') throw new ApiError(E.SIGN_IN_TO_JOIN);
+    if (decision.refuse === 'company-only') throw new ApiError(E.COMPANY_MEMBERS_ONLY);
     if (m.passcodeEncrypted && decision.passcodeRequired) {
-      if (!body.passcode) throw new ApiError('passcode-required', 'Enter the meeting passcode.');
-      if (!sameSecret(body.passcode, decrypt(m.passcodeEncrypted))) throw new ApiError('passcode-wrong', 'That passcode is not right.');
+      if (!body.passcode) throw new ApiError(E.PASSCODE_REQUIRED);
+      if (!sameSecret(body.passcode, decrypt(m.passcodeEncrypted))) throw new ApiError(E.PASSCODE_WRONG);
     }
     const name = auth ? auth.user.displayName : body.displayName;
-    if (!name) throw new ApiError('invalid-request', 'Enter your name.');
+    if (!name) throw new ApiError(E.NAME_REQUIRED);
 
     const { role, bypassLobby } = decision;
     const claims: JoinTicketClaims = {

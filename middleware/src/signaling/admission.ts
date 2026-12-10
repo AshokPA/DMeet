@@ -1,4 +1,5 @@
 import { isTombstone, type MeetingPolicy, type PolicyRecord } from '@dmeet/contracts';
+import { JOIN_TICKET_REQUIRED, MEETING_CANCELLED, MEETING_CODE_UNKNOWN, MEETING_ENDED, MEETING_STORE_UNAVAILABLE } from '@dmeet/core/errors';
 import { RequestError } from '../errors.js';
 import { ANONYMOUS, type Identity } from '../meetings/participant.js';
 import { verifyTicket } from './ticket.js';
@@ -40,20 +41,18 @@ export async function admit(live: LiveMeeting | undefined, params: JoinRequest, 
   const stored = await lookup(params.meetingId);
   // 2. A closed code is refused, even with a ticket.
   if (stored && isTombstone(stored)) {
-    if (stored.gone === 'revoked') throw notFound();
-    throw new RequestError('meeting-ended', stored.gone === 'cancelled' ? 'This meeting was cancelled.' : 'This meeting has ended.');
+    if (stored.gone === 'revoked') throw new RequestError(MEETING_CODE_UNKNOWN, { cause: 'link replaced' });
+    throw new RequestError(stored.gone === 'cancelled' ? MEETING_CANCELLED : MEETING_ENDED);
   }
   // 3. A ticket proves the API made this meeting (it was signed at most 12 hours ago), even if Valkey is down or empty.
   if (params.token) return fromTicket(params);
 
   // 4. Without a ticket the code must be known. A meeting live here survives a Valkey outage or wipe.
   const policy = stored ?? live?.policy ?? null;
-  if (!policy && stored === undefined) throw new RequestError('service-unavailable', 'Can’t check this meeting right now. Try again in a moment.');
-  if (!policy) throw notFound();
+  if (!policy && stored === undefined) throw new RequestError(MEETING_STORE_UNAVAILABLE);
+  if (!policy) throw new RequestError(MEETING_CODE_UNKNOWN);
   return anonymous(policy);
 }
-
-const notFound = () => new RequestError('meeting-not-found', 'There is no meeting with this code. Check the link.');
 
 async function fromTicket(params: JoinRequest): Promise<Admitted> {
   const claims = await verifyTicket(params.token!, params.meetingId);
@@ -78,7 +77,7 @@ async function fromTicket(params: JoinRequest): Promise<Admitted> {
 
 /** Without a ticket: anyone, if the meeting allows it. */
 function anonymous(policy: MeetingPolicy | null): Admitted {
-  if (policy?.ticketRequired) throw new RequestError('ticket-required', 'Sign in or enter the passcode to join this meeting.');
+  if (policy?.ticketRequired) throw new RequestError(JOIN_TICKET_REQUIRED);
   const identity: Identity = policy ? { ...ANONYMOUS, orgId: policy.orgId, bypassLobby: policy.settings.lobbyBypass === 'everyone' } : ANONYMOUS;
   return { identity, policy };
 }

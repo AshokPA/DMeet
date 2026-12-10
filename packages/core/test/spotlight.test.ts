@@ -121,7 +121,8 @@ async function joined(role: ParticipantInfo['role'] = 'host', spotlight: string[
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const requests = (s: FakeSocket, method: string) => s.sent.filter((m) => m.method === method).map((m) => m.params);
-const rejectsWith = (p: Promise<unknown>, code: string) => assert.rejects(p, (err: unknown) => err instanceof DMeetError && err.code === code);
+const rejectsWith = (p: Promise<unknown>, code: string, errorId?: number) =>
+  assert.rejects(p, (err: unknown) => err instanceof DMeetError && err.code === code && (errorId === undefined || err.errorId === errorId));
 
 // ---------------------------------------------------------------- tests
 
@@ -158,8 +159,8 @@ describe('spotlight', () => {
 
   it('refuses a participant before sending anything', async () => {
     const { meeting, socket } = await joined('participant');
-    await rejectsWith(meeting.spotlightParticipant('ben'), 'forbidden');
-    await rejectsWith(meeting.clearSpotlight(), 'forbidden');
+    await rejectsWith(meeting.spotlightParticipant('ben'), 'forbidden', 21002);
+    await rejectsWith(meeting.clearSpotlight(), 'forbidden', 21002);
     assert.equal(requests(socket(), 'set-spotlight').length, 0);
     await meeting.leave();
   });
@@ -206,7 +207,7 @@ describe('screen share limited to hosts', () => {
     assert.equal(meeting.canShareScreen, false);
     const publishes = requests(socket(), 'publish').length;
     // No getDisplayMedia in this fake: reaching the picker would fail with another code.
-    await rejectsWith(meeting.startScreenShare(), 'forbidden');
+    await rejectsWith(meeting.startScreenShare(), 'forbidden', 21301);
     assert.equal(requests(socket(), 'publish').length, publishes);
     await meeting.leave();
   });

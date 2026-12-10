@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Card, Spinner, Typography } from '@/components/ui';
+import { Button, Card, ErrorReference, Spinner, Typography } from '@/components/ui';
 import { cn } from '@/lib/cn';
-import { useErrorMessage } from '@dmeet/shared';
+import { useErrorDetails } from '@dmeet/shared';
 
 /** Loading, error and empty states for a query-backed section. */
 export function QueryState({
@@ -21,7 +21,7 @@ export function QueryState({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const errorMessage = useErrorMessage();
+  const errorDetails = useErrorDetails();
   if (isPending) {
     return (
       <div className="flex justify-center py-12">
@@ -30,9 +30,11 @@ export function QueryState({
     );
   }
   if (error) {
+    const details = errorDetails(error);
     return (
       <Card className="space-y-3 p-6 text-center shadow-none">
-        <Typography variant="description">{errorMessage(error) || t('portal.loadError')}</Typography>
+        <Typography variant="description">{details.message || t('portal.loadError')}</Typography>
+        <ErrorReference reference={details.reference} className="justify-center" />
         {onRetry && (
           <Button variant="outline" size="sm" onClick={onRetry}>
             {t('portal.retry')}

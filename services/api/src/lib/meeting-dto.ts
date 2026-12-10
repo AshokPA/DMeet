@@ -3,6 +3,7 @@ import { resolveMeetingSettings, type MeetingDto, type MeetingRelation, type Mee
 import { meetingHosts, meetingInvitees, orgMembers, organizations, rtcSessions, users, type Db } from '@dmeet/db';
 import type { AuthContext } from './auth.js';
 import { decrypt } from './crypto.js';
+import { COHOSTS_MUST_BE_MEMBERS } from '@dmeet/core/errors';
 import { ApiError } from './errors.js';
 import type { MeetingRow } from './policy.js';
 
@@ -25,7 +26,7 @@ export async function resolveCohosts(db: Db, orgId: string, emails: string[] | u
     .innerJoin(users, eq(users.id, orgMembers.userId))
     .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.status, 'active'), inArray(users.email, unique)));
   const missing = unique.filter((e) => !rows.some((r) => r.email.toLowerCase() === e));
-  if (missing.length) throw new ApiError('invalid-request', `Co-hosts must be members of the company: ${missing.join(', ')}`);
+  if (missing.length) throw new ApiError(COHOSTS_MUST_BE_MEMBERS, { params: { emails: missing.join(', ') } });
   return rows.filter((r) => r.userId !== ownerId);
 }
 

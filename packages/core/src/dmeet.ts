@@ -1,5 +1,6 @@
 import { createLogger, type Logger, type LogLevel } from './logger.js';
 import { Meeting } from './meeting.js';
+import { toMediaError } from './media/media-errors.js';
 import type { TelemetryOptions } from './media/telemetry.js';
 import type { IceServer } from './protocol.js';
 import { isWebRTCSupported, resolveWebRTC, type WebRTCImplementation } from './webrtc.js';
@@ -107,9 +108,17 @@ export class Devices {
     };
   }
 
-  /** Ask for camera/microphone permission up front (e.g. on a pre-join screen). */
+  /**
+   * Ask for camera/microphone permission up front (e.g. on a pre-join screen). Rejects with a
+   * DMeetError (30xxx): about the camera when video was asked for, otherwise the microphone.
+   */
   async requestPermissions(kinds: { audio?: boolean; video?: boolean } = { audio: true, video: true }): Promise<void> {
-    const stream = await this.impl().mediaDevices.getUserMedia({ audio: !!kinds.audio, video: !!kinds.video });
+    let stream: MediaStream;
+    try {
+      stream = await this.impl().mediaDevices.getUserMedia({ audio: !!kinds.audio, video: !!kinds.video });
+    } catch (err) {
+      throw toMediaError(err, kinds.video ? 'camera' : 'microphone');
+    }
     stream.getTracks().forEach((t) => t.stop());
   }
 

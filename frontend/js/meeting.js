@@ -81,7 +81,7 @@ async function onJoinSubmit(event) {
 		if (meeting.state === 'ended' && err.code !== 'denied') {
 			// Back to the lobby so they can try again.
 			showScreen('lobby');
-			showJoinError(joinErrorText(err));
+			showJoinError(withErrorId(joinErrorText(err), err));
 			setJoinBusy(false);
 		}
 	}
@@ -179,7 +179,7 @@ function wireMeetingEvents(m) {
 		knownWaiting = ids;
 		renderAll();
 	});
-	m.on('mediaError', (err) => toast(err.message, { error: true }));
+	m.on('mediaError', (err) => toast(withErrorId(err.message, err), { error: true }));
 }
 
 // ================================================================ tiles
@@ -319,7 +319,7 @@ async function run(fn) {
 	try {
 		await fn();
 	} catch (err) {
-		toast(err.message || String(err), { error: true });
+		toast(withErrorId(err.message || String(err), err), { error: true });
 	} finally {
 		renderControls();
 	}
@@ -471,6 +471,11 @@ function renderChat() {
 function showScreen(name) {
 	for (const id of ['lobby', 'waiting', 'meeting', 'ended']) $(id).classList.toggle('hide', id !== name);
 	if (name === 'meeting') layoutGrid();
+}
+
+/** Adds the error id support asks for, when the SDK gave one: "This meeting is locked. (Error 20005)". */
+function withErrorId(text, err) {
+	return err && err.errorId ? `${text} (Error ${err.errorId})` : text;
 }
 
 function showJoinError(text) {

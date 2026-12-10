@@ -40,6 +40,7 @@ import {
   type UpdateOrgRequest,
   type UpdatePersonalRoomRequest,
 } from '@dmeet/contracts';
+import { API_UNREACHABLE, NOT_SIGNED_IN_CLIENT } from '@dmeet/core/errors';
 
 /** Paging for list methods: `cursor` is the previous page's `nextCursor`; `limit` is 1–100 (default 50). */
 export interface PageOptions {
@@ -47,16 +48,41 @@ export interface PageOptions {
   limit?: number;
 }
 
-/** An error answer from the API (`code` is one of API_ERROR_CODES, or 'network-error'). */
+/**
+ * An error answer from the API. `errorId` is the five-digit id of the exact cause and `ref` the
+ * request id support can look up; `code` (one of API_ERROR_CODES, or 'network-error') is the older
+ * string code. `errorId` and `ref` are undefined only for an answer that isn't from the DMeet API.
+ */
 export class ApiError extends Error {
+  readonly errorId?: number;
+  readonly ref?: string;
+  readonly params?: Record<string, string | number>;
+
   constructor(
     readonly code: string,
     message: string,
     readonly status: number,
+    details: { errorId?: number; ref?: string; params?: Record<string, string | number> } = {},
   ) {
     super(message);
     this.name = 'ApiError';
+    this.errorId = details.errorId;
+    this.ref = details.ref;
+    this.params = details.params;
   }
+}
+
+/** The error fields of a body, checked: it may come from a proxy, not the API. */
+function errorDetails(error: Partial<ApiErrorBody['error']> | undefined, requestId: string | null) {
+  const params: Record<string, string | number> = {};
+  if (error?.params && typeof error.params === 'object') {
+    for (const [k, v] of Object.entries(error.params)) if (typeof v === 'string' || typeof v === 'number') params[k] = v;
+  }
+  return {
+    errorId: typeof error?.errorId === 'number' && Number.isInteger(error.errorId) ? error.errorId : undefined,
+    ref: typeof error?.ref === 'string' && error.ref ? error.ref : (requestId ?? undefined),
+    params: Object.keys(params).length ? params : undefined,
+  };
 }
 
 export interface ApiClientOptions {
@@ -265,7 +291,7 @@ export class ApiClient {
     if (auth) {
       const token = await this.token();
       if (token) headers.authorization = `Bearer ${token}`;
-      else if (auth === true) throw new ApiError('unauthorized', 'Sign in first.', 401);
+      else if (auth === true) throw new ApiError(NOT_SIGNED_IN_CLIENT.code, NOT_SIGNED_IN_CLIENT.message, 401, { errorId: NOT_SIGNED_IN_CLIENT.id });
     }
     const qs = opts.query
       ? Object.entries(opts.query)
@@ -282,7 +308,7 @@ export class ApiClient {
         credentials: 'include',
       });
     } catch {
-      throw new ApiError('network-error', 'Could not reach the DMeet API.', 0);
+      throw new ApiError(API_UNREACHABLE.code, API_UNREACHABLE.message, 0, { errorId: API_UNREACHABLE.id });
     }
     // The token was revoked or expired early: refresh once and retry.
     if (res.status === 401 && auth && headers.authorization && !opts.retried) {
@@ -293,8 +319,8 @@ export class ApiClient {
     if (opts.text && res.ok) return (await res.text()) as T;
     const json = (await res.json().catch(() => null)) as T | ApiErrorBody | null;
     if (!res.ok) {
-      const error = (json as ApiErrorBody | null)?.error;
-      throw new ApiError(error?.code ?? 'internal-error', error?.message ?? res.statusText, res.status);
+      const error = (json as Partial<ApiErrorBody> | null)?.error;
+      throw new ApiError(error?.code ?? 'internal-error', error?.message ?? res.statusText, res.status, errorDetails(error, res.headers.get('x-request-id')));
     }
     return json as T;
   }

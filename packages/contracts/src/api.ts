@@ -4,7 +4,7 @@ import { COMPANY_PERMISSIONS } from './roles.js';
 import type { Confidence, IncidentCause, IncidentType, LeaveReason, ParticipantKind, RtcEventSource, RtcEventType, RtcRole, RtcSeverity, SessionEndReason } from './rtc.js';
 import { meetingSettingsPatchSchema, type MeetingSettings, type MeetingSettingsPatch } from './settings.js';
 
-/** REST API v1, served under /api/v1. Errors are `{ error: { code, message } }`. */
+/** REST API v1, served under /api/v1. Errors are `{ error: { code, message, errorId, ref, params? } }` (ApiErrorBody). */
 export const API_PREFIX = '/api/v1';
 
 export const API_ERROR_CODES = [
@@ -33,8 +33,13 @@ export const API_ERROR_CODES = [
   'internal-error',
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
+/**
+ * Every error answer. `ref` equals the `x-request-id` header and the `reqId` of the API's log lines.
+ * `errorId` is the five-digit id of the exact cause (packages/core/src/error-ids.ts); `code` is the
+ * older string code, kept for existing clients; `message` is fixed developer text for the id.
+ */
 export interface ApiErrorBody {
-  error: { code: ApiErrorCode; message: string };
+  error: { code: ApiErrorCode; message: string; errorId: number; ref: string; params?: Record<string, string | number> };
 }
 
 // ------------------------------------------------------------------ requests

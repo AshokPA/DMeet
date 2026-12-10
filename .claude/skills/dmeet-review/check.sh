@@ -63,7 +63,10 @@ check "StreamHub has one source of truth (F20)" no $J streamhub-source
 check "Lists without a cursor that stop at a fixed size (F18)" yes $J list-caps
 
 echo "== Standards"
-check "Every error code has a translated message (F23)" no $J error-codes
+check "Every error id has a translated message in en and ar (F23)" no $J error-registry
+check "Errors are thrown with a registry entry, not a string" no $J error-ids
+check "Thrown messages built from other errors' messages (put them in cause)" yes $J error-messages
+check "SDK browser build within its size budget" no $J sdk-size
 check "Workspaces share strict TypeScript settings (F21)" no $J tsconfig
 check "Configuration is checked at startup, not raw Number(process.env) (F22)" no $J config
 check "SDK packages ship a licence and changelog (F15)" no $J sdk-release

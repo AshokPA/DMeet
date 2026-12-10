@@ -60,7 +60,7 @@ The SDK gives you a new `MediaStream` object whenever a participant's tracks cha
 | `Meeting` | One meeting. Join, leave, control your media, chat, and use host controls. |
 | `Participant` | One person in the meeting, including you (`meeting.local`). Holds name, role, state and media. |
 
-Every method that talks to the server returns a Promise. It rejects with a `DMeetError` that has a `code` (see [Errors](#errors)).
+Every method that talks to the server returns a Promise. It rejects with a `DMeetError` that has an `errorId` and a `code` (see [Errors](#errors)).
 
 ## `DMeet`
 
@@ -86,7 +86,7 @@ new DMeet({
 |---|---|
 | `meeting(id)` | Returns a `Meeting`. The id can use letters, digits, `-` and `_`, up to 64 characters. The meeting must exist in the DMeet API: the DMeet server admits a code only with a join ticket or the policy the API published for it, and `join()` rejects with `meeting-not-found` otherwise. |
 | `devices.list()` | `{ microphones, cameras, speakers }`. Device names are empty until the user grants permission. |
-| `devices.requestPermissions({ audio, video })` | Asks for permission up front, for example on a device-check screen. |
+| `devices.requestPermissions({ audio, video })` | Asks for permission up front, for example on a device-check screen. Rejects with a `DMeetError` with its 30xxx id (about the camera when `video` is asked for). |
 | `devices.onChange(fn)` | Called when a device is plugged in or removed. Returns an unsubscribe function. |
 | `DMeet.isSupported()` | `false` if this environment has no WebRTC. |
 
@@ -213,7 +213,7 @@ The first person to join becomes the host. If the host leaves, someone else is p
 | `videoStoppedByHost` | `{ by }` | A host turned off your camera |
 | `unmuteRequested` | `{ by }` | A host asked you to unmute. Ask the user first, then call `setMicEnabled(true)`. |
 | `waitingRoomUpdated` | `WaitingParticipant[]` | Hosts and co-hosts: someone is waiting, or the list changed |
-| `mediaError` | `DMeetError` | A device failed. The meeting goes on without it. |
+| `mediaError` | `DMeetError` | A device failed (`errorId` 30xxx says which device and why). The meeting goes on without it. |
 
 ## `Participant`
 
@@ -231,7 +231,146 @@ The first person to join becomes the host. If the host leaves, someone else is p
 
 ## Errors
 
-Every failure is a `DMeetError` with `code`, `message` and, when there is one, the original `cause`.
+Every failure is a `DMeetError` with:
+
+| Field | What |
+|---|---|
+| `errorId` | A five-digit **error id** for one exact cause, for example `20005` (the meeting is locked) or `30005` (another app holds the camera). The first two digits are the category. Ids never change meaning and are never reused. |
+| `code` | The older string code for the same cause (several ids share one code). Unchanged from 0.1, so existing `if (e.code === …)` checks keep working. |
+| `message` | Fixed English text for developers, the same every time for an id. It never contains browser or server internals. Show your own text to people, chosen by `errorId`. |
+| `ref` | Server errors only: a reference such as `7KQ2M9XD4P`. The DMeet server writes the same string in its log line, so support can find exactly what happened. |
+| `params` | The values in the message, when it has any (`{ state: 'idle' }`). |
+| `cause` | The original error, when there is one (for example the browser's `NotReadableError`). |
+
+Show the id (and the ref, when there is one) small and copyable under your error message, for example "Error 20005 · Ref 7KQ2M9XD4P", so people can quote it to support. `errorId` is undefined only for errors from a DMeet server older than 0.2.0; fall back to `code` then.
+
+Name the ids with the `@dmeet/core/errors` subpath; each constant has the exact cause on hover in your editor:
+
+```js
+import { MEETING_LOCKED, CAMERA_IN_USE } from '@dmeet/core/errors';
+
+try {
+  await meeting.join({ displayName });
+} catch (e) {
+  if (e.errorId === MEETING_LOCKED.id) alert('This meeting is locked. Ask the host to unlock it.');
+  else alert(`${e.message} (Error ${e.errorId ?? e.code})`);
+}
+meeting.on('mediaError', (e) => {
+  if (e.errorId === CAMERA_IN_USE.id) showHint('Close the other app that uses your camera.');
+});
+```
+
+The main `@dmeet/core` entry (and the `<script>` build) doesn't include the full list, so it stays small. Device errors from your own previews can be classified the same way with `toMediaError(err, 'camera' | 'microphone' | 'screen')`, which returns a `DMeetError` with its 30xxx id.
+
+The ids the SDK and the DMeet server produce (the DMeet API's own ids, 10xxx to 14xxx, are in `docs/errors.md` of the DMeet repository):
+
+<!-- error-ids:start (written by packages/core/scripts/error-docs.ts; do not edit by hand) -->
+
+| Id | Name | Code | Cause |
+|---|---|---|---|
+| 20001 | `MEETING_CODE_UNKNOWN` | `meeting-not-found` | No meeting has this code: it was never made in DMeet, or its link was replaced. |
+| 20002 | `MEETING_ENDED` | `meeting-ended` | The host ended the meeting, or its link ended with it. |
+| 20003 | `MEETING_CANCELLED` | `meeting-ended` (API: `meeting-cancelled`) | The meeting was cancelled (`meeting-ended` on the WebSocket, `meeting-cancelled` in the API). |
+| 20004 | `MEETING_ENDED_WHILE_JOINING` | `meeting-ended` | The meeting ended (or your connection closed) while you were being put into the media room. |
+| 20005 | `MEETING_LOCKED` | `meeting-locked` | A host locked the meeting: nobody new can join. |
+| 20006 | `MEETING_FULL` | `meeting-full` | The meeting has as many people (in it and waiting) as its settings allow. |
+| 20101 | `JOIN_TICKET_REQUIRED` | `ticket-required` | The meeting needs a join ticket (sign-in, company only or passcode), and the join had none. |
+| 20102 | `JOIN_TICKET_INVALID` | `ticket-invalid` | The join ticket's signature is wrong or it has expired. Merged on purpose: telling them apart helps only someone forging tickets. The server log keeps which one it was. |
+| 20103 | `JOIN_TICKET_OTHER_MEETING` | `ticket-invalid` | The join ticket was issued for another meeting code. |
+| 20104 | `SIGN_IN_TO_JOIN` | `sign-in-required` | The meeting is for signed-in people, and the request has no account. |
+| 20105 | `COMPANY_MEMBERS_ONLY` | `company-only` | The meeting is for its company's members, and you aren't one. |
+| 20106 | `PASSCODE_REQUIRED` | `passcode-required` | The meeting has a passcode, and none was given. |
+| 20107 | `PASSCODE_WRONG` | `passcode-wrong` | The passcode given doesn't match the meeting's. |
+| 20108 | `NAME_REQUIRED` | `invalid-request` | A join ticket was asked for without a display name (and there is no account name to use). |
+| 20201 | `NOT_ADMITTED` | `denied` | A host turned down your request to join from the waiting room. |
+| 20202 | `REJOIN_SENT_TO_WAITING_ROOM` | `denied` | On reconnect, the meeting put you in its waiting room instead of back in (for example it was locked). |
+| 20203 | `JOIN_CANCELLED` | `connection-failed` | You left (or the connection closed) while waiting to be let in. |
+| 21001 | `NOT_IN_MEETING` | `not-joined` | A request arrived before joining, or after leaving or being removed. |
+| 21002 | `HOSTS_AND_COHOSTS_ONLY` | `forbidden` | A host or co-host action from a participant. |
+| 21003 | `HOST_ONLY_END` | `forbidden` | Ending the meeting for everyone, by someone who isn't the host. |
+| 21004 | `HOST_ONLY_ROLES` | `forbidden` | Changing someone's role, by someone who isn't the host. |
+| 21101 | `CHAT_OFF` | `forbidden` | Chat is turned off in this meeting's settings, and someone sent a chat message. |
+| 21102 | `REACTIONS_OFF` | `forbidden` | Reactions are turned off in this meeting's settings, and someone sent one. |
+| 21201 | `PARTICIPANT_NOT_FOUND` | `not-found` | The person an action names isn't in the meeting (they left). |
+| 21202 | `WAITING_PERSON_GONE` | `not-found` | Admitting or denying someone who is no longer waiting: already let in or turned away (maybe by another host), or they left. |
+| 21203 | `CANNOT_REMOVE_SELF` | `invalid-request` | A host or co-host tries to remove themselves (that's leaving). |
+| 21204 | `COHOST_CANNOT_REMOVE_HOST` | `forbidden` | A co-host tries to remove the host. |
+| 21205 | `CANNOT_CHANGE_OWN_ROLE` | `invalid-request` | The host tries to change their own role (hand over host to someone else instead). |
+| 21301 | `SCREEN_SHARE_HOSTS_ONLY` | `forbidden` | Screen sharing is for hosts and co-hosts in this meeting, and a participant tried to share. |
+| 30001 | `CAMERA_BLOCKED_BY_BROWSER` | `media-permission-denied` | `NotAllowedError`: the site's camera permission is set to Block in the browser. |
+| 30002 | `CAMERA_BLOCKED_BY_SYSTEM` | `media-permission-denied` | `NotAllowedError` "by system": the operating system's privacy settings block the camera for the browser. |
+| 30003 | `CAMERA_PROMPT_DISMISSED` | `media-permission-denied` | `NotAllowedError` "dismissed": the permission prompt was closed without a choice. Asking again can work. |
+| 30004 | `CAMERA_NOT_ALLOWED_HERE` | `media-permission-denied` | `SecurityError`: the page isn't secure (https), or an iframe lacks `allow="camera"`. |
+| 30005 | `CAMERA_IN_USE` | `media-error` | `NotReadableError` / `TrackStartError`: another app holds the camera (common on Windows), or a driver fault. |
+| 30006 | `CAMERA_NOT_FOUND` | `media-device-not-found` | `NotFoundError` / `DevicesNotFoundError`: there is no camera at all. |
+| 30007 | `CAMERA_SELECTED_MISSING` | `media-device-not-found` | `OverconstrainedError` on `deviceId`: the chosen camera was unplugged. |
+| 30008 | `CAMERA_SETTINGS_UNSUPPORTED` | `media-device-not-found` | `OverconstrainedError` on another constraint: the camera can't do the requested size or frame rate. |
+| 30009 | `CAMERA_START_ABORTED` | `media-error` | `AbortError`: the browser stopped starting the camera. |
+| 30010 | `CAMERA_FAILED` | `media-error` | Any other camera failure. The browser's own error is the `cause`. |
+| 30101 | `MICROPHONE_BLOCKED_BY_BROWSER` | `media-permission-denied` | `NotAllowedError`: the site's microphone permission is set to Block in the browser. |
+| 30102 | `MICROPHONE_BLOCKED_BY_SYSTEM` | `media-permission-denied` | `NotAllowedError` "by system": the operating system's privacy settings block the microphone for the browser. |
+| 30103 | `MICROPHONE_PROMPT_DISMISSED` | `media-permission-denied` | `NotAllowedError` "dismissed": the permission prompt was closed without a choice. Asking again can work. |
+| 30104 | `MICROPHONE_NOT_ALLOWED_HERE` | `media-permission-denied` | `SecurityError`: the page isn't secure (https), or an iframe lacks `allow="microphone"`. |
+| 30105 | `MICROPHONE_IN_USE` | `media-error` | `NotReadableError` / `TrackStartError`: another app holds the microphone, or a driver fault. |
+| 30106 | `MICROPHONE_NOT_FOUND` | `media-device-not-found` | `NotFoundError` / `DevicesNotFoundError`: there is no microphone at all. |
+| 30107 | `MICROPHONE_SELECTED_MISSING` | `media-device-not-found` | `OverconstrainedError` on `deviceId`: the chosen microphone was unplugged. |
+| 30108 | `MICROPHONE_SETTINGS_UNSUPPORTED` | `media-device-not-found` | `OverconstrainedError` on another constraint: the microphone can't do the requested settings. |
+| 30109 | `MICROPHONE_START_ABORTED` | `media-error` | `AbortError`: the browser stopped starting the microphone. |
+| 30110 | `MICROPHONE_FAILED` | `media-error` | Any other microphone failure. The browser's own error is the `cause`. |
+| 30201 | `SCREEN_SHARE_CANCELLED` | `media-permission-denied` | `NotAllowedError` from `getDisplayMedia` without "system": the person closed the screen picker. |
+| 30202 | `SCREEN_SHARE_BLOCKED_BY_SYSTEM` | `media-permission-denied` | "Permission denied by system": the operating system blocks screen recording for the browser (macOS Screen Recording). |
+| 30203 | `SCREEN_SHARE_NOT_ALLOWED_HERE` | `media-permission-denied` | `SecurityError`: the page isn't secure, or an iframe lacks `allow="display-capture"`. |
+| 30204 | `SCREEN_SHARE_NOT_SUPPORTED` | `media-error` | There is no `getDisplayMedia` here (most mobile browsers, or React Native without screen capture). |
+| 30205 | `SCREEN_SHARE_UNREADABLE` | `media-error` | `NotReadableError`: the screen could not be read (a protected window, or an OS fault). |
+| 30206 | `SCREEN_SHARE_FAILED` | `media-error` | Any other screen sharing failure. The browser's own error is the `cause`. |
+| 30301 | `DEVICE_SWITCH_FAILED` | `media-error` | Swapping the camera or microphone track on the sending connection failed (`replaceTrack`). |
+| 31001 | `MEDIA_SERVER_UNREACHABLE` | `media-server-error` | The DMeet server couldn't open a session on the media server. |
+| 31002 | `MEDIA_ROOM_CREATE_FAILED` | `media-server-error` | The media server refused to create the meeting's media room. |
+| 31003 | `MEDIA_ROOM_JOIN_FAILED` | `media-server-error` | The media server refused to put you into the meeting's media room. |
+| 31004 | `PUBLISH_FAILED` | `media-server-error` | The media server refused your media offer (`publish`). |
+| 31005 | `PUBLISH_NO_ANSWER` | `media-server-error` | The media server accepted your offer but sent no answer. |
+| 31006 | `NO_SUBSCRIBER_OFFER` | `invalid-request` | `subscriber-answer` without a subscriber offer to answer. |
+| 31007 | `MEDIA_NOT_CONNECTED` | `not-joined` | A media request while you have no media connection on the server (it was lost, or is being rebuilt). |
+| 31101 | `START_SENDING_FAILED` | `media-error` | The browser couldn't make or apply the offer/answer for sending media. |
+| 40001 | `SERVER_UNREACHABLE` | `connection-failed` | The WebSocket to the DMeet server never opened. |
+| 40002 | `CONNECTION_CLOSED` | `connection-failed` | The WebSocket closed while requests were waiting for an answer. |
+| 40003 | `NOT_CONNECTED` | `connection-failed` | A request was made while the WebSocket was down. |
+| 40004 | `SERVER_TIMEOUT` | `timeout` | The DMeet server didn't answer within the request timeout (`requestTimeoutMs`). |
+| 40005 | `CLOSED_BY_APP` | `connection-failed` | The app closed the connection (leave, or a new connection) while requests were waiting. |
+| 40006 | `CONNECTION_LOST` | `connection-failed` | The connection dropped while reconnecting was off, or before there was a seat to come back to. |
+| 40007 | `RECONNECT_FAILED` | `connection-failed` | About 25 seconds of reconnect attempts all failed. |
+| 40101 | `API_UNREACHABLE` | `network-error` | `fetch` to the DMeet API threw: offline, DNS, CORS or the API is down. |
+| 40102 | `CREATE_STILL_RUNNING` | `conflict` | An `Idempotency-Key` retry arrived while the first request was still running. |
+| 41001 | `TOO_MANY_MEETING_REQUESTS` | `rate-limited` | The connection sent more requests than its limit allows. Flooding on gets the connection closed (1008). |
+| 41002 | `TOO_MANY_API_REQUESTS` | `rate-limited` | The DMeet API's request limit for this client or route was reached. |
+| 50001 | `MEETING_SERVER_INTERNAL` | `internal-error` | An unexpected failure on the DMeet server. The log line with the same ref has the details. |
+| 50002 | `API_INTERNAL` | `internal-error` | An unexpected failure in the DMeet API. The log line with the same ref has the details. |
+| 50003 | `MEETING_STORE_UNAVAILABLE` | `service-unavailable` | The DMeet server can't reach its meeting store (Valkey) and has no cached policy for this code. |
+| 50004 | `JOIN_TICKETS_NOT_CONFIGURED` | `ticket-invalid` | The DMeet server has no secret to check join tickets with (a configuration fault). |
+| 50005 | `MEETING_CODE_NOT_CREATED` | `internal-error` | The API couldn't find a free meeting code after several tries. |
+| 50006 | `SDK_UNEXPECTED` | `internal-error` | Something that isn't a DMeetError was thrown inside `join()` (a bug in the SDK or the platform). |
+| 90001 | `API_INVALID_INPUT` | `invalid-request` | The request body or query doesn't match the API's schema. `field` is where, `issue` the schema's text. |
+| 90002 | `API_BODY_NOT_JSON` | `invalid-request` | The request body isn't JSON, or is empty while the content type says JSON. |
+| 90003 | `API_BODY_TOO_LARGE` | `invalid-request` | The request body is larger than the API accepts. |
+| 90004 | `API_UNSUPPORTED_CONTENT_TYPE` | `invalid-request` | The request's content type isn't one the API reads. |
+| 90005 | `API_BAD_REQUEST` | `invalid-request` | Any other request the web framework refused before it reached a route. The raw reason is logged. |
+| 90006 | `API_UNKNOWN_ENDPOINT` | `not-found` | No API endpoint matches this method and path. |
+| 90007 | `PAGE_LINK_INVALID` | `invalid-request` | A list cursor (page link) that can't be decoded. |
+| 90101 | `WS_UNKNOWN_METHOD` | `invalid-request` | A WebSocket request names a method the protocol doesn't have. The name is in the server log. |
+| 90102 | `WS_INVALID_PARAMS` | `invalid-request` | A WebSocket request's params don't match the method's schema. `field` is where. |
+| 90103 | `WS_ALREADY_JOINED` | `already-joined` | `join` on a connection that already joined (or waits to join) a meeting. |
+| 91001 | `WEBRTC_NOT_SUPPORTED` | `webrtc-not-supported` | No WebRTC here: a page not served over https or localhost, or React Native without `webrtc` passed in. |
+| 91002 | `JOIN_ALREADY_CALLED` | `invalid-state` | `join()` was called on a Meeting that already joined or ended. Make a new one with `dmeet.meeting()`. |
+| 91003 | `DISPLAY_NAME_REQUIRED` | `invalid-request` | `join()` without a display name. |
+| 91004 | `UNKNOWN_VIDEO_QUALITY` | `invalid-request` | `setVideoQuality()` with a quality other than low, medium or high. |
+| 91005 | `NOT_CONNECTED_YET` | `invalid-state` | A request before the meeting connected, or after it ended. |
+| 91006 | `NOT_IN_MEETING_STATE` | `invalid-state` | A method that needs you in the meeting was called in another state (connecting, waiting, ended…). |
+| 91007 | `NOT_SENDING_SOURCE` | `invalid-state` | A track swap for a source that has no sending slot yet. |
+| 91008 | `SERVER_URL_INVALID` | `connection-failed` | `serverUrl` isn't a URL the platform's WebSocket accepts. The URL is in the `cause`. |
+
+<!-- error-ids:end -->
+
+Older code checks, still valid:
 
 | Code | Meaning |
 |---|---|
@@ -247,15 +386,6 @@ Every failure is a `DMeetError` with `code`, `message` and, when there is one, t
 | `ticket-required`, `ticket-invalid` | The meeting needs a join ticket, or the one given is wrong or expired |
 | `not-found`, `invalid-request`, `not-joined`, `already-joined` | Bad request |
 | `media-server-error`, `internal-error` | A server-side problem |
-
-```js
-try {
-  await meeting.join({ displayName });
-} catch (e) {
-  if (e.code === 'meeting-locked') alert('This meeting is locked.');
-  else alert(e.message);
-}
-```
 
 ## Reconnecting
 

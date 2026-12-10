@@ -5,7 +5,8 @@ import { auditLogs, orgMembers, organizations, users } from '@dmeet/db';
 import type { Deps } from '../app.js';
 import { audit } from '../lib/audit.js';
 import { cursorText, decodeCursor, keysetCursor, olderThan, toPage } from '../lib/page.js';
-import { notFound, parse } from '../lib/errors.js';
+import { COMPANY_NOT_FOUND } from '@dmeet/core/errors';
+import { ApiError, parse } from '../lib/errors.js';
 import { activeOrg, type OrgParams } from '../lib/org-scope.js';
 import { republishOrgMeetings } from '../lib/policy.js';
 
@@ -36,7 +37,7 @@ export async function orgRoutes(app: FastifyInstance, deps: Deps) {
   app.get<OrgParams>('/orgs/:orgId', async (req) => {
     const auth = activeOrg(req);
     const org = await db.query.organizations.findFirst({ where: eq(organizations.id, auth.orgId) });
-    if (!org) throw notFound('That company');
+    if (!org) throw new ApiError(COMPANY_NOT_FOUND);
     return orgDto(org, await memberCount(org.id));
   });
 
@@ -44,7 +45,7 @@ export async function orgRoutes(app: FastifyInstance, deps: Deps) {
     const auth = activeOrg(req, 'org.settings');
     const body = parse(updateOrgSchema, req.body);
     const org = await db.query.organizations.findFirst({ where: eq(organizations.id, auth.orgId) });
-    if (!org) throw notFound('That company');
+    if (!org) throw new ApiError(COMPANY_NOT_FOUND);
     const settings = body.meetingDefaults ? { ...org.settings, meetingDefaults: body.meetingDefaults } : org.settings;
     const [updated] = await db
       .update(organizations)

@@ -1,6 +1,7 @@
 import { and, eq, inArray, or } from 'drizzle-orm';
 import { MAX_INVITEES } from '@dmeet/contracts';
 import { meetingInvitees, orgMembers, organizations, users, type Db } from '@dmeet/db';
+import { TOO_MANY_INVITEES } from '@dmeet/core/errors';
 import { ApiError } from './errors.js';
 import type { Tx } from './personal-workspace.js';
 
@@ -11,7 +12,7 @@ import type { Tx } from './personal-workspace.js';
 export function normalizeInvitees(emails: readonly string[], exclude: readonly string[]): string[] {
   const skip = new Set(exclude.map((e) => e.trim().toLowerCase()));
   const list = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => e && !skip.has(e)))];
-  if (list.length > MAX_INVITEES) throw new ApiError('invalid-request', `Invite at most ${MAX_INVITEES} people.`);
+  if (list.length > MAX_INVITEES) throw new ApiError(TOO_MANY_INVITEES, { params: { max: MAX_INVITEES } });
   return list;
 }
 

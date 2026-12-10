@@ -14,3 +14,4 @@ export { SegmentedControl, type Segment } from './SegmentedControl';
 export { Popover } from './Popover';
 export { Menu, MenuItem, MenuSeparator } from './Menu';
 export { Dialog } from './Dialog';
+export { ErrorReference } from './ErrorReference';

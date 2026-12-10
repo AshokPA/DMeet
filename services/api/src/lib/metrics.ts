@@ -17,8 +17,8 @@ export const metrics = {
     buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
     registers: [registry],
   }),
-  /** Error answers by code (rate-limited, passcode-wrong, internal-error…). */
-  errors: new Counter({ name: 'dmeet_api_errors_total', help: 'Error answers by code', labelNames: ['code'] as const, registers: [registry] }),
+  /** Error answers by error id (about 60 API ids, so the number of series stays bounded). */
+  errors: new Counter({ name: 'dmeet_api_errors_total', help: 'Error answers by error id', labelNames: ['error_id'] as const, registers: [registry] }),
   /** Meeting policies or tombstones that couldn't be written to Valkey (the worker's resync repairs them). */
   policyPublishFailures: new Counter({ name: 'dmeet_api_policy_publish_failures_total', help: 'Meeting policies not written to Valkey', registers: [registry] }),
 };

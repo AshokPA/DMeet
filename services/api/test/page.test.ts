@@ -11,8 +11,8 @@ describe('cursor pagination', () => {
     assert.equal(decodeCursor(undefined, keysetCursor), null);
   });
 
-  it('turns a bad or tampered cursor into invalid-request', () => {
-    const invalid = (err: unknown) => err instanceof ApiError && err.code === 'invalid-request';
+  it('turns a bad or tampered cursor into invalid-request (90007)', () => {
+    const invalid = (err: unknown) => err instanceof ApiError && err.code === 'invalid-request' && err.errorId === 90007;
     assert.throws(() => decodeCursor('garbage', keysetCursor), invalid);
     assert.throws(() => decodeCursor(encodeCursor({ t: 'x', id: 'not-a-uuid' }), keysetCursor), invalid);
     assert.throws(() => decodeCursor(encodeCursor({ o: -1 }), z.object({ o: z.number().min(0) })), invalid);

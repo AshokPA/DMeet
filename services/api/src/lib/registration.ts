@@ -1,4 +1,6 @@
+import { COMPANY_NAME_NOT_ALLOWED, INVITATION_FOR_OTHER_EMAIL, INVITATION_NO_LONGER_VALID, INVITATION_REQUIRED, type ErrorParams } from '@dmeet/core/errors';
 import type { InvitationDto } from '@dmeet/contracts';
+import type { ApiErrorDef } from './errors.js';
 
 /**
  * The rules of invite-only registration (docs/designs/invite-only-registration.md), as pure functions
@@ -24,7 +26,8 @@ export function invitationExpiresAt(sentAt: Date, ttlHours: number): Date {
   return new Date(sentAt.getTime() + ttlHours * 3_600_000);
 }
 
-export type RegistrationDecision = { ok: true } | { ok: false; code: 'invitation-required' | 'not-found' | 'forbidden' | 'invalid-request'; message: string };
+/** Allowed, or the registry entry (and its values) to refuse with. */
+export type RegistrationDecision = { ok: true } | { ok: false; error: ApiErrorDef; params?: ErrorParams };
 
 /**
  * May this account be made (or this invitation accepted)? `hasToken` is whether the request named an
@@ -40,13 +43,13 @@ export function registrationDecision(input: {
 }): RegistrationDecision {
   const { invitation } = input;
   if (!input.hasToken) {
-    if (input.mode === 'invite') return { ok: false, code: 'invitation-required', message: 'Accounts are made from an invitation link. Ask your company admin for one.' };
-    if (input.companyName) return { ok: false, code: 'invalid-request', message: 'companyName: only a Super admin invitation sets the company name.' };
+    if (input.mode === 'invite') return { ok: false, error: INVITATION_REQUIRED };
+    if (input.companyName) return { ok: false, error: COMPANY_NAME_NOT_ALLOWED };
     return { ok: true };
   }
-  if (!invitation || invitationStatus(invitation, input.now) !== 'pending') return { ok: false, code: 'not-found', message: 'This invitation is no longer valid.' };
-  if (invitation.email.toLowerCase() !== input.email.trim().toLowerCase()) return { ok: false, code: 'forbidden', message: `This invitation is for ${invitation.email}.` };
-  if (input.companyName && !invitation.grantsOwner) return { ok: false, code: 'invalid-request', message: 'companyName: only a Super admin invitation sets the company name.' };
+  if (!invitation || invitationStatus(invitation, input.now) !== 'pending') return { ok: false, error: INVITATION_NO_LONGER_VALID };
+  if (invitation.email.toLowerCase() !== input.email.trim().toLowerCase()) return { ok: false, error: INVITATION_FOR_OTHER_EMAIL, params: { email: invitation.email } };
+  if (input.companyName && !invitation.grantsOwner) return { ok: false, error: COMPANY_NAME_NOT_ALLOWED };
   return { ok: true };
 }
 

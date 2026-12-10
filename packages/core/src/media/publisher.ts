@@ -1,5 +1,6 @@
 import { Emitter } from '../emitter.js';
-import { DMeetError } from '../errors.js';
+import { DEVICE_SWITCH_FAILED, NOT_SENDING_SOURCE, START_SENDING_FAILED } from '../error-ids.js';
+import { DMeetError, fail, type SdkErrorDef } from '../errors.js';
 import type { Logger } from '../logger.js';
 import type { IceServer, PublishedStream, TrackKind, TrackSource } from '../protocol.js';
 import type { SignalingClient } from '../signaling.js';
@@ -52,11 +53,11 @@ export class Publisher extends Emitter<PublisherEvents> {
   /** Swap the track for a source without renegotiating. null stops sending. */
   async replaceTrack(source: 'microphone' | 'camera', track: MediaStreamTrack | null): Promise<void> {
     const transceiver = this.transceivers.get(source);
-    if (!transceiver) throw new DMeetError('invalid-state', `Not sending ${source} media yet.`);
+    if (!transceiver) throw fail(NOT_SENDING_SOURCE, { params: { source } });
     try {
       await transceiver.sender.replaceTrack(track);
     } catch (err) {
-      throw asDMeetError(err, `Could not switch the ${source}`);
+      throw asDMeetError(err, DEVICE_SWITCH_FAILED);
     }
   }
 
@@ -148,7 +149,7 @@ export class Publisher extends Emitter<PublisherEvents> {
       } catch (err) {
         await this.rollback();
         undo?.();
-        throw asDMeetError(err, 'Could not start sending media');
+        throw asDMeetError(err, START_SENDING_FAILED);
       }
     };
     const result = this.queue.then(run);
@@ -209,7 +210,7 @@ export function simulcastEncodings(): { rid: string; scaleResolutionDownBy: numb
 }
 
 /** Browser WebRTC errors (InvalidStateError, OperationError…) become DMeetError, so every public SDK method rejects with DMeetError. */
-function asDMeetError(err: unknown, what: string): DMeetError {
+function asDMeetError(err: unknown, def: SdkErrorDef): DMeetError {
   if (err instanceof DMeetError) return err;
-  return new DMeetError('media-error', `${what}: ${(err as Error)?.message ?? String(err)}`, err);
+  return fail(def, { cause: err });
 }

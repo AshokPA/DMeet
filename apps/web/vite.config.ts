@@ -18,6 +18,7 @@ export default defineConfig({
       { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
       // Use the workspace packages' source for instant HMR while developing them.
       { find: /^@dmeet\/core$/, replacement: pkg('core/src/index.ts') },
+      { find: /^@dmeet\/core\/errors$/, replacement: pkg('core/src/error-ids.ts') },
       { find: /^@dmeet\/react$/, replacement: pkg('react/src/index.ts') },
     ],
   },

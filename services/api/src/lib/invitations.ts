@@ -5,6 +5,7 @@ import { orgInvitations, orgMembers, organizations } from '@dmeet/db';
 import { config } from '../config.js';
 import { builtInRole, roleOrEmployee, roleRef, type RoleRow } from './company.js';
 import { randomToken, sha256 } from './crypto.js';
+import { COMPANY_ALREADY_HAS_SUPER_ADMIN, INVITATION_NO_LONGER_VALID } from '@dmeet/core/errors';
 import { ApiError } from './errors.js';
 import type { Tx } from './personal-workspace.js';
 import { invitationExpiresAt, invitationStatus } from './registration.js';
@@ -81,7 +82,7 @@ export async function joinWithInvitation(tx: Tx, i: InvitationRow, userId: strin
     .set({ status: 'accepted', acceptedAt: new Date(), acceptedByUserId: userId })
     .where(and(eq(orgInvitations.id, i.id), eq(orgInvitations.status, 'pending'), sql`${orgInvitations.expiresAt} > now()`))
     .returning({ id: orgInvitations.id });
-  if (!claimed.length) throw new ApiError('not-found', 'This invitation is no longer valid.');
+  if (!claimed.length) throw new ApiError(INVITATION_NO_LONGER_VALID);
 
   let nameChanged = false;
   if (i.grantsOwner) {
@@ -93,7 +94,7 @@ export async function joinWithInvitation(tx: Tx, i: InvitationRow, userId: strin
       .set({ ownerUserId: userId, ...(nameChanged ? { name } : {}), updatedAt: new Date() })
       .where(and(eq(organizations.id, i.orgId), sql`${organizations.ownerUserId} is null`))
       .returning({ id: organizations.id });
-    if (!seated.length) throw new ApiError('conflict', 'This company already has a Super admin.');
+    if (!seated.length) throw new ApiError(COMPANY_ALREADY_HAS_SUPER_ADMIN);
   }
 
   const role = i.grantsOwner ? await builtInRole(tx, i.orgId, 'admin') : await roleOrEmployee(tx, i.orgId, i.roleId);

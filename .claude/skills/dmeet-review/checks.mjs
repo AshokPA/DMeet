@@ -22,15 +22,60 @@ const workspaces = () => {
 };
 
 const checks = {
-  /** F23: every error code the API, the protocol or the SDK can produce has a translated message. */
-  'error-codes'() {
+  /** F23: every error id in the registry has a translated message in both languages (and the legacy codes keep theirs). */
+  'error-registry'() {
+    const registry = read('packages/core/src/error-ids.ts');
+    const ids = [...registry.matchAll(/^export const [A-Z0-9_]+ = \{\s*id: (\d{5}),/gm)].map((m) => m[1]);
+    if (!ids.length) return console.log('packages/core/src/error-ids.ts: no error ids found');
+    for (const lang of ['en', 'ar']) {
+      const errors = json(`packages/i18n/src/locales/${lang}.json`).errors ?? {};
+      const missing = ids.filter((id) => typeof errors[id] !== 'string' || !errors[id].trim());
+      if (missing.length) console.log(`${lang}.json: no errors.<id> text for ${missing.join(', ')} (review F23)`);
+    }
     const known = new Set([...read('packages/i18n/src/errors.ts').matchAll(/^\s+'([a-z-]+)',/gm)].map((m) => m[1]));
     const api = read('packages/contracts/src/api.ts').match(/API_ERROR_CODES = \[([\s\S]*?)\]/)?.[1] ?? '';
     const proto = read('packages/core/src/protocol.ts').match(/export type ErrorCode =([\s\S]*?);/)?.[1] ?? '';
-    const sdk = read('packages/core/src/errors.ts').match(/export type DMeetErrorCode =([\s\S]*?);/)?.[1] ?? '';
-    const codes = new Set([...`${api}${proto}${sdk}`.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]));
+    const codes = new Set([...`${api}${proto}`.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]));
     const missing = [...codes].filter((c) => !known.has(c));
-    if (missing.length) console.log(`no translated message (shows "Something went wrong"): ${missing.join(', ')}  (review F23)`);
+    if (missing.length) console.log(`legacy codes without a fallback text: ${missing.join(', ')} (review F23)`);
+  },
+  /** Errors are thrown with a registry entry (its own error id), never a bare string code. */
+  'error-ids'() {
+    for (const f of [...walk('middleware/src', ['.ts']), ...walk('services/api/src', ['.ts'])]) {
+      read(f)
+        .split('\n')
+        .forEach((line, i) => {
+          if (/new (RequestError|ApiError)\(\s*['"`]/.test(line))
+            console.log(`${f.replace(/\\/g, '/')}:${i + 1}: throw with a registry entry from @dmeet/core/errors, not a string`);
+        });
+    }
+    for (const f of walk('packages/core/src', ['.ts'])) {
+      if (f.replace(/\\/g, '/').endsWith('src/errors.ts')) continue;
+      read(f)
+        .split('\n')
+        .forEach((line, i) => {
+          if (/new DMeetError\(/.test(line)) console.log(`${f.replace(/\\/g, '/')}:${i + 1}: use fail(ENTRY) from errors.ts, not new DMeetError(`);
+        });
+    }
+  },
+  /** Internal detail (an error's message) put into a thrown error's text: it belongs in `cause`. */
+  'error-messages'() {
+    for (const f of [...walk('middleware/src', ['.ts']), ...walk('services/api/src', ['.ts']), ...walk('packages/core/src', ['.ts'])]) {
+      read(f)
+        .split('\n')
+        .forEach((line, i) => {
+          if (/throw .*\$\{[^}]*message[^}]*\}/.test(line)) console.log(`${f.replace(/\\/g, '/')}:${i + 1}: an error message built from another error's message; put it in cause`);
+        });
+    }
+  },
+  /** The SDK browser build stays within its size budget over the recorded baseline. */
+  'sdk-size'() {
+    const file = 'packages/core/dist/dmeet.global.js';
+    if (!existsSync(file) || !existsSync('packages/core/size-baseline.json')) return;
+    const base = json('packages/core/size-baseline.json');
+    const size = statSync(file).size;
+    const grew = size - base['dmeet.global.js'];
+    if (grew > base.budgetBytes) console.log(`${file}: ${size} bytes, ${grew} over the ${base['dmeet.global.js']}-byte baseline (budget ${base.budgetBytes})`);
   },
   /** F13: server data is fetched through hooks in @dmeet/shared, not in app pages. */
   'shared-queries'() {

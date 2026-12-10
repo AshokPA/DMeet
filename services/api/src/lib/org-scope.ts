@@ -1,21 +1,22 @@
 import type { FastifyRequest } from 'fastify';
 import type { Permission } from '@dmeet/contracts';
 import { requireCompany, requireOrg, type OrgAuth } from './auth.js';
-import { forbidden } from './errors.js';
+import { SWITCH_COMPANY_FIRST } from '@dmeet/core/errors';
+import { ApiError } from './errors.js';
 
 export type OrgParams = { Params: { orgId: string } };
 
 /** `/orgs/:orgId/...` routes act on the active company (switch first with POST /session/org). */
 export function activeOrg(req: FastifyRequest<OrgParams>, permission?: Permission): OrgAuth {
   const auth = requireOrg(req, permission);
-  if (req.params.orgId !== auth.orgId) throw forbidden('Switch to that company first.');
+  if (req.params.orgId !== auth.orgId) throw new ApiError(SWITCH_COMPANY_FIRST);
   return auth;
 }
 
 /** Like `activeOrg`, and refuses a personal workspace: roles, people, domains and join requests are company things. */
 export function activeCompany(req: FastifyRequest<OrgParams>, permission?: Permission): OrgAuth {
   const auth = requireCompany(req, permission);
-  if (req.params.orgId !== auth.orgId) throw forbidden('Switch to that company first.');
+  if (req.params.orgId !== auth.orgId) throw new ApiError(SWITCH_COMPANY_FIRST);
   return auth;
 }
 

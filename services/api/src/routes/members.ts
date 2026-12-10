@@ -8,7 +8,8 @@ import { audit } from '../lib/audit.js';
 import { signAccessToken, type OrgAuth } from '../lib/auth.js';
 import { roleOrEmployee, roleRef, type RoleRow } from '../lib/company.js';
 import { verifyPassword } from '../lib/crypto.js';
-import { ApiError, forbidden, notFound, parse } from '../lib/errors.js';
+import * as E from '@dmeet/core/errors';
+import { ApiError, parse } from '../lib/errors.js';
 import { meResponse } from '../lib/me.js';
 import { activeCompany, perUserLimit, type OrgParams } from '../lib/org-scope.js';
 import { decodeCursor, toPage } from '../lib/page.js';
@@ -57,7 +58,7 @@ export function assertCanGrant(auth: OrgAuth, target: { userId: string | null; i
     currentRolePermissions: current ? rolePermissions(current) : [],
     newRolePermissions: rolePermissions(next),
   });
-  if (!ok) throw forbidden('You can only give roles with permissions you have yourself, and never to yourself or the Super admin.');
+  if (!ok) throw new ApiError(E.ROLE_GRANT_NOT_ALLOWED);
 }
 
 /** People and the Super admin seat of the active company (invitations: routes/invitations.ts). */
@@ -102,25 +103,25 @@ export async function memberRoutes(app: FastifyInstance, deps: Deps) {
   app.patch<MemberParams>('/orgs/:orgId/members/:memberId', async (req) => {
     const auth = activeCompany(req, 'members.manage');
     const body = parse(updateMemberSchema, req.body);
-    if (!/^[0-9a-f-]{36}$/.test(req.params.memberId)) throw notFound('That person');
+    if (!/^[0-9a-f-]{36}$/.test(req.params.memberId)) throw new ApiError(E.MEMBER_NOT_FOUND);
     const result = await db.transaction(async (tx) => {
       const [target] = await tx
         .select()
         .from(orgMembers)
         .where(and(eq(orgMembers.id, req.params.memberId), eq(orgMembers.orgId, auth.orgId)))
         .for('update');
-      if (!target) throw notFound('That person');
+      if (!target) throw new ApiError(E.MEMBER_NOT_FOUND);
       if (body.updatedAt) {
         const [same] = await tx
           .select({ id: orgMembers.id })
           .from(orgMembers)
           .where(and(eq(orgMembers.id, target.id), sameMemberVersion(body.updatedAt)));
-        if (!same) throw new ApiError('conflict', 'Someone else changed this person. Reload and try again.');
+        if (!same) throw new ApiError(E.MEMBER_CHANGED_MEANWHILE);
       }
       const isOwner = (await ownerOf(tx, auth.orgId)) === target.userId;
       const changesAccess = !!body.roleId || !!body.status;
-      if (changesAccess && target.userId === auth.user.id) throw forbidden('You cannot change your own role or status.');
-      if (changesAccess && isOwner) throw forbidden('Nobody can change the Super admin. They can transfer the seat first.');
+      if (changesAccess && target.userId === auth.user.id) throw new ApiError(E.CANNOT_CHANGE_OWN_ACCESS);
+      if (changesAccess && isOwner) throw new ApiError(E.SUPER_ADMIN_PROTECTED);
       const [current] = target.roleId ? await tx.select().from(orgRoles).where(eq(orgRoles.id, target.roleId)) : [];
       const next = body.roleId ? await roleOrEmployee(tx, auth.orgId, body.roleId) : null;
       // Deactivating follows the same rule as moving: nobody acts on someone who has more than they do.
@@ -166,10 +167,10 @@ export async function memberRoutes(app: FastifyInstance, deps: Deps) {
    */
   app.post<OrgParams>('/orgs/:orgId/owner/transfer', { config: perUserLimit(5, '1 minute') }, async (req) => {
     const auth = activeCompany(req);
-    if (!auth.isOwner) throw forbidden('Only the Super admin can transfer the seat.');
+    if (!auth.isOwner) throw new ApiError(E.ONLY_SUPER_ADMIN_TRANSFERS);
     const body = parse(transferOwnerSchema, req.body);
     const account = await db.query.authAccounts.findFirst({ where: and(eq(authAccounts.userId, auth.user.id), eq(authAccounts.provider, 'password')) });
-    if (!account?.passwordHash || !(await verifyPassword(account.passwordHash, body.password))) throw new ApiError('password-wrong', 'That password is not right.');
+    if (!account?.passwordHash || !(await verifyPassword(account.passwordHash, body.password))) throw new ApiError(E.PASSWORD_CONFIRM_WRONG);
     const to = await db.transaction(async (tx) => {
       const [target] = await tx
         .select({ m: orgMembers, r: orgRoles })
@@ -177,14 +178,14 @@ export async function memberRoutes(app: FastifyInstance, deps: Deps) {
         .innerJoin(orgRoles, eq(orgRoles.id, orgMembers.roleId))
         .where(and(eq(orgMembers.id, body.memberId), eq(orgMembers.orgId, auth.orgId)))
         .for('update', { of: orgMembers });
-      if (!target) throw notFound('That person');
-      if (target.m.userId === auth.user.id || target.m.status !== 'active' || target.r.key !== 'admin') throw forbidden('The Super admin seat can only go to an active Admin.');
+      if (!target) throw new ApiError(E.MEMBER_NOT_FOUND);
+      if (target.m.userId === auth.user.id || target.m.status !== 'active' || target.r.key !== 'admin') throw new ApiError(E.TRANSFER_TARGET_NOT_ACTIVE_ADMIN);
       const moved = await tx
         .update(organizations)
         .set({ ownerUserId: target.m.userId, updatedAt: new Date() })
         .where(and(eq(organizations.id, auth.orgId), eq(organizations.ownerUserId, auth.user.id)))
         .returning({ id: organizations.id });
-      if (!moved.length) throw new ApiError('conflict', 'The Super admin seat changed meanwhile. Reload and try again.');
+      if (!moved.length) throw new ApiError(E.SUPER_ADMIN_SEAT_CHANGED);
       // The legacy role column (read only by the previous release).
       await tx.update(orgMembers).set({ role: 'owner', updatedAt: new Date() }).where(eq(orgMembers.id, target.m.id));
       await tx.update(orgMembers).set({ role: 'admin', updatedAt: new Date() }).where(eq(orgMembers.id, auth.member.id));

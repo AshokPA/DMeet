@@ -32,6 +32,8 @@ async function browser(name, { theme = 'light', language = 'en' } = {}) {
       '--auto-select-desktop-capture-source=Entire screen',
     ],
   });
+  // The error reference's copy button is checked by reading the clipboard.
+  await b.defaultBrowserContext().overridePermissions(BASE, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
   const page = await b.newPage();
   await page.setViewport({ width: 1366, height: 768 });
   const errors = [];
@@ -456,15 +458,15 @@ const denied = await b.page.evaluate(async (id) => {
     codes.push(
       await attempt().then(
         () => 'ok',
-        (e) => e.code,
+        (e) => `${e.code} ${e.errorId}`,
       ),
     );
   }
   return codes;
 }, ids.Ashok);
 check(
-  'A participant cannot spotlight (the SDK and the server say forbidden)',
-  denied.every((code) => code === 'forbidden'),
+  'A participant cannot spotlight (the SDK and the server both say forbidden 21002)',
+  denied.length === 2 && denied.every((code) => code === 'forbidden 21002'),
   JSON.stringify(denied),
 );
 
@@ -576,20 +578,20 @@ check(
   (await b.page.evaluate(() =>
     window.meeting.startScreenShare().then(
       () => 'shared',
-      (e) => e.code,
+      (e) => `${e.code} ${e.errorId}`,
     ),
-  )) === 'forbidden',
+  )) === 'forbidden 21301',
 );
 // An app that skips that check: the DMeet server refuses too, and Priya's connection is left as it was.
 const serverRefusal = await b.page.evaluate(() => {
   Object.defineProperty(window.meeting, 'canShareScreen', { get: () => true, configurable: true });
   return window.meeting.startScreenShare().then(
     () => 'shared',
-    (e) => e.code,
+    (e) => `${e.code} ${e.errorId} ${e.ref ?? ''}`,
   );
 });
 await b.page.evaluate(() => delete window.meeting.canShareScreen);
-check('The DMeet server refuses Priya sharing her screen', serverRefusal === 'forbidden', serverRefusal);
+check('The DMeet server refuses Priya sharing her screen (21301, with a ref)', /^forbidden 21301 [0-9A-HJKMNP-TV-Z]{10}$/.test(serverRefusal), serverRefusal);
 check(
   'Priya still has her call controls after the refusal',
   await waitFor(b, () => !!document.querySelector('[data-testid="control-mic"]') && !!document.querySelector('[data-testid="control-screen"]')),
@@ -627,6 +629,70 @@ for (let i = 0; i < 8 && !endedPage; i++) {
   endedPage = await waitFor(b, () => document.querySelector('[data-testid="unavailable-title"]')?.dataset.reason === 'ended', null, 2500);
 }
 check('Reopening the link says "This meeting has ended"', endedPage);
+
+// ---------------------------------------------------------------- error ids: a refused chat shows "Error 21101 · Ref …"
+// A meeting with chat off: the server refuses the message, and the toast carries the id and the ref to copy.
+await a.page.goto(BASE);
+await a.page.waitForSelector('button[data-testid="new-meeting"]');
+await click(a, '[data-testid="new-meeting"]');
+await a.page.waitForSelector('[data-testid="new-instant-options"]');
+await click(a, '[data-testid="new-instant-options"]');
+await a.page.waitForSelector('[data-testid="option-chat"]');
+if ((await a.page.$eval('[data-testid="option-chat"]', (el) => el.getAttribute('aria-checked'))) !== 'false') await click(a, '[data-testid="option-chat"]');
+await click(a, '[data-testid="setup-submit"]');
+await waitFor(a, () => !!document.querySelector('[data-testid="join-button"]') && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(location.pathname));
+CODE = await meetingPath();
+await a.page.goto(`${BASE}/${CODE}?debug=true`);
+await a.page.waitForSelector('[data-testid="join-button"]');
+await click(a, '[data-testid="join-button"]');
+check('Ashok joined the meeting with chat off', await waitFor(a, () => !!document.querySelector('[data-testid="meeting-room"]')));
+const REF = /^[0-9A-HJKMNP-TV-Z]{10}$/;
+/** Sends a chat message from the panel and waits for the refusal toast with its reference line. */
+async function refusedChat(u) {
+  await click(u, '[data-testid="control-chat"]');
+  await u.page.waitForSelector('[data-testid="chat-input"]');
+  await u.page.type('[data-testid="chat-input"]', 'Is chat on?');
+  await u.page.keyboard.press('Enter');
+  const shown = await waitFor(u, () => {
+    const el = document.querySelector('[data-sonner-toast] [data-testid="error-ref"]');
+    return el?.getAttribute('data-error-id') === '21101' && /^[0-9A-HJKMNP-TV-Z]{10}$/.test(el.getAttribute('data-ref') ?? '');
+  });
+  return shown ? u.page.$eval('[data-sonner-toast] [data-testid="error-ref"]', (el) => el.getAttribute('data-ref')) : null;
+}
+const chatRef = await refusedChat(a);
+await sleep(500); // the toast has finished sliding in
+await shot(a, '13-error-ref-light');
+check('A refused chat shows a toast with Error 21101 and a ref', !!chatRef && REF.test(chatRef), String(chatRef));
+await a.page.$eval('[data-sonner-toast] [data-testid="error-ref-copy"]', (el) => el.click());
+check(
+  'Copy puts "Error 21101 · Ref …" on the clipboard',
+  await waitFor(a, (ref) => navigator.clipboard.readText().then((x) => x.startsWith(`Error 21101 · Ref ${ref} · `)), chatRef, 5000),
+);
+check('The copy button says it copied', await waitFor(a, () => /\S/.test(document.querySelector('[data-sonner-toast] [data-testid="error-ref"] [aria-live]')?.textContent ?? '')));
+problems = await axeProblems(a.page);
+check('Error toast (light): no serious accessibility problems', !problems, problems);
+// Dark and Arabic: the id and ref keep their order inside the right-to-left line. Lina is back on a wide screen, where chat is in the control bar.
+await lina.page.setViewport({ width: 1366, height: 768 });
+await lina.page.goto(`${BASE}/${CODE}?debug=true`);
+await lina.page.waitForSelector('[data-testid="display-name"]');
+// Her name is remembered from the first meeting.
+if (!(await lina.page.$eval('[data-testid="display-name"]', (el) => el.value))) await lina.page.type('[data-testid="display-name"]', 'Lina');
+await click(lina, '[data-testid="join-button"]');
+await waitFor(lina, () => !!document.querySelector('[data-testid="meeting-room"]'));
+const linaRef = await refusedChat(lina);
+await sleep(500);
+await shot(lina, '13-error-ref-dark-ar');
+check('Arabic: the refused chat toast shows Error 21101 and a ref', !!linaRef && linaRef !== chatRef, String(linaRef));
+check(
+  'Arabic: the reference line is translated, the id stays in Latin digits',
+  await lina.page.evaluate(() => {
+    const el = document.querySelector('[data-sonner-toast] [data-testid="error-ref"]');
+    return /[؀-ۿ]/.test(el?.textContent ?? '') && /21101/.test(el?.textContent ?? '');
+  }),
+);
+problems = await axeProblems(lina.page);
+check('Error toast (dark, Arabic): no serious accessibility problems', !problems, problems);
+await a.page.evaluate(() => window.meeting.endForAll());
 
 for (const u of [a, b, c, lina]) {
   const errs = u.errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED|Download the React DevTools/.test(e));

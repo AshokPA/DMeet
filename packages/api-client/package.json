@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@dmeet/contracts": "*"
+    "@dmeet/contracts": "*",
+    "@dmeet/core": "*"
   },
   "devDependencies": {
     "typescript": "^5.9.3"

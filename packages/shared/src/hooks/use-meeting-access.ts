@@ -53,6 +53,8 @@ export function useMeetingAccess(code: string) {
   }, [api, code, auth, attempt]);
 
   const preview = result && 'preview' in result ? result.preview : null;
+  /** Why the API couldn't be asked (status `unreachable`), for the error reference. */
+  const error = result && 'error' in result ? result.error : undefined;
   const prepare = useCallback(
     async ({ displayName, passcode }: { displayName: string; passcode?: string }): Promise<JoinAccess> => {
       const r = await api.joinTicket(code, { displayName, passcode: passcode?.trim() || undefined });
@@ -63,7 +65,7 @@ export function useMeetingAccess(code: string) {
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const status = auth === 'loading' ? 'loading' : accessStatus(result);
 
-  return { status, loading: status === 'loading', preview, signedIn: auth === 'signed-in', prepare, retry };
+  return { status, loading: status === 'loading', preview, error, signedIn: auth === 'signed-in', prepare, retry };
 }
 
 export type MeetingAccess = ReturnType<typeof useMeetingAccess>;

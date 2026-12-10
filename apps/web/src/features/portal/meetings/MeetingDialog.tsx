@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { MeetingDto, MeetingSettingsPatch } from '@dmeet/contracts';
-import { useCreateMeeting, useErrorMessage, useMeetingDefaults, useNotifier, useUpdateMeeting } from '@dmeet/shared';
+import { useCreateMeeting, useMeetingDefaults, useNotifier, useUpdateMeeting } from '@dmeet/shared';
 import { Button, Dialog, Select, TextArea, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { InviteesField } from '@/features/meeting-setup/InviteesField';
@@ -42,7 +42,6 @@ export function MeetingDialog({ open, onClose, meeting, onSaved }: MeetingDialog
 function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'open'>) {
   const { t } = useTranslation();
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
   const base = useMeetingDefaults();
   const start = meeting?.startAt ? new Date(meeting.startAt) : nextSlot();
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -152,7 +151,7 @@ function MeetingForm({ meeting, onClose, onSaved }: Omit<MeetingDialogProps, 'op
         {showOptions ? t('schedule.hideOptions') : t('schedule.showOptions')}
       </Button>
       {showOptions && <MeetingOptionsForm value={settings} base={base} onChange={setSettings} />}
-      {save.isError && <FormError>{errorMessage(save.error)}</FormError>}
+      {save.isError && <FormError error={save.error} />}
       <div className="flex justify-end gap-2 pt-2">
         <Button variant="ghost" onClick={onClose}>
           {t('common.cancel')}

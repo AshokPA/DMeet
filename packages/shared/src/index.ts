@@ -6,7 +6,7 @@
  */
 
 // Notifications: each platform provides the UI
-export { NotifierProvider, useNotifier, type Notifier, type NotifyOptions } from './notify/notifier';
+export { NotifierProvider, useNotifier, type Notifier, type NotifyOptions, type ErrorReference } from './notify/notifier';
 
 // Account and API (the platform passes the base URL)
 export { createApi, ApiProvider, useApi, useAuth, useCan, useIsOwner, type AppApi, type AuthState, type AuthStatus } from './auth/auth';
@@ -47,6 +47,7 @@ export { useVideoQualityHint } from './hooks/use-video-quality-hint';
 export { useStageLayout } from './hooks/use-stage-layout';
 export { useStageSpeaker } from './hooks/use-stage-speaker';
 export { useErrorMessage } from './hooks/use-error-message';
+export { useErrorDetails, errorReference, type ErrorDetails } from './hooks/use-error-details';
 export { useFormat } from './hooks/use-format';
 export { useNow } from './hooks/use-now';
 export { useDebouncedValue } from './hooks/use-debounced-value';

@@ -6,7 +6,8 @@ import type { Deps } from '../app.js';
 import { audit } from '../lib/audit.js';
 import { requirePermission } from '../lib/auth.js';
 import { builtInRole, createCompany } from '../lib/company.js';
-import { ApiError, notFound, parse } from '../lib/errors.js';
+import { COMPANY_ALREADY_HAS_PEOPLE, COMPANY_NOT_FOUND, INVITATION_NOT_FOUND, OWNER_LINK_SENT_MEANWHILE } from '@dmeet/core/errors';
+import { ApiError, parse } from '../lib/errors.js';
 import { idempotencyKey, idempotent } from '../lib/idempotency.js';
 import { createInvitation, invitationDto, queueInvitationEmail } from '../lib/invitations.js';
 import { perUserLimit, pgCode, UNIQUE_VIOLATION } from '../lib/org-scope.js';
@@ -18,7 +19,7 @@ type OrgRow = typeof organizations.$inferSelect;
 type CompanyParams = { Params: { orgId: string } };
 const isUuid = (v: string) => /^[0-9a-f-]{36}$/.test(v);
 const staffLimit = perUserLimit(30, '1 hour');
-const taken = () => new ApiError('conflict', 'This company already has people. Use set-company-owner.');
+const taken = () => new ApiError(COMPANY_ALREADY_HAS_PEOPLE);
 
 /**
  * Locks a company for a Super admin invitation change and checks that staff may still make one:
@@ -26,7 +27,7 @@ const taken = () => new ApiError('conflict', 'This company already has people. U
  */
 async function lockClaimable(tx: Tx, orgId: string): Promise<OrgRow> {
   const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId)).for('update');
-  if (!org || org.type !== 'company') throw notFound('That company');
+  if (!org || org.type !== 'company') throw new ApiError(COMPANY_NOT_FOUND);
   const [n] = await tx.select({ n: count() }).from(orgMembers).where(eq(orgMembers.orgId, orgId));
   if (!canStaffInviteOwner({ type: org.type, ownerUserId: org.ownerUserId, memberCount: n?.n ?? 0 })) throw taken();
   return org;
@@ -88,7 +89,7 @@ export async function platformRoutes(app: FastifyInstance, deps: Deps) {
       },
       async (id): Promise<PlatformCompanyCreatedDto> => {
         const row = await db.query.organizations.findFirst({ where: eq(organizations.id, id) });
-        if (!row) throw notFound('That company');
+        if (!row) throw new ApiError(COMPANY_NOT_FOUND);
         const [org] = await platformOrgs([row]);
         return { org: org!, link: null };
       },
@@ -100,7 +101,7 @@ export async function platformRoutes(app: FastifyInstance, deps: Deps) {
   app.post<CompanyParams>('/platform/companies/:orgId/owner-invitation', { config: staffLimit }, async (req, reply) => {
     const auth = requirePermission(req, 'platform.manage');
     const body = parse(ownerInvitationSchema, req.body);
-    if (!isUuid(req.params.orgId)) throw notFound('That company');
+    if (!isUuid(req.params.orgId)) throw new ApiError(COMPANY_NOT_FOUND);
     const result = await db
       .transaction(async (tx) => {
         const org = await lockClaimable(tx, req.params.orgId);
@@ -110,7 +111,7 @@ export async function platformRoutes(app: FastifyInstance, deps: Deps) {
       })
       .catch((err: unknown) => {
         // Two staff members sending at once: the partial unique index lets one win.
-        throw pgCode(err) === UNIQUE_VIOLATION ? new ApiError('conflict', 'Someone else just sent a new link. Reload and try again.') : err;
+        throw pgCode(err) === UNIQUE_VIOLATION ? new ApiError(OWNER_LINK_SENT_MEANWHILE) : err;
       });
     await queueInvitationEmail(deps.valkey, req, {
       to: body.email,
@@ -132,7 +133,7 @@ export async function platformRoutes(app: FastifyInstance, deps: Deps) {
   /** Withdraw the Super admin invitation of a company nobody has joined yet. */
   app.delete<CompanyParams>('/platform/companies/:orgId/owner-invitation', async (req, reply) => {
     const auth = requirePermission(req, 'platform.manage');
-    if (!isUuid(req.params.orgId)) throw notFound('That company');
+    if (!isUuid(req.params.orgId)) throw new ApiError(COMPANY_NOT_FOUND);
     const revoked = await db.transaction(async (tx) => {
       const org = await lockClaimable(tx, req.params.orgId);
       const [row] = await tx
@@ -140,7 +141,7 @@ export async function platformRoutes(app: FastifyInstance, deps: Deps) {
         .set({ status: 'revoked' })
         .where(and(eq(orgInvitations.orgId, org.id), eq(orgInvitations.grantsOwner, true), eq(orgInvitations.status, 'pending')))
         .returning();
-      if (!row) throw notFound('That invitation');
+      if (!row) throw new ApiError(INVITATION_NOT_FOUND);
       return row;
     });
     await audit(db, req, {

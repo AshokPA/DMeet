@@ -3,10 +3,11 @@ import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
-import { API_PREFIX, type ApiErrorBody } from '@dmeet/contracts';
+import { API_PREFIX, newRef, type ApiErrorBody } from '@dmeet/contracts';
+import * as E from '@dmeet/core/errors';
 import type { Db } from '@dmeet/db';
 import { resolveAuth } from './lib/auth.js';
-import { ApiError } from './lib/errors.js';
+import { ApiError, type ApiErrorDef } from './lib/errors.js';
 import { metrics } from './lib/metrics.js';
 import type { Valkey } from './lib/valkey.js';
 import { authRoutes } from './routes/auth.js';
@@ -34,7 +35,8 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
     // dodge the per-IP rate limits).
     trustProxy: '127.0.0.1,::1',
     bodyLimit: 256 * 1024,
-    genReqId: () => crypto.randomUUID(),
+    // The request id is also the error ref people quote to support (x-request-id, `ref` in error bodies).
+    genReqId: () => newRef(),
     disableRequestLogging: true,
   });
 
@@ -46,9 +48,8 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
     // go through rather than blocking sign-in.
     redis: deps.valkey.redis,
     skipOnError: true,
-    // The plugin throws what this returns: an error with its status, which the error handler below
-    // turns into the `rate-limited` body (a plain object here became a 500).
-    errorResponseBuilder: (_req, context) => Object.assign(new Error('Too many requests. Wait a minute and try again.'), { statusCode: context.statusCode }),
+    // The plugin throws what this returns; the error handler below sends it (a plain object here became a 500).
+    errorResponseBuilder: (_req, context) => Object.assign(new ApiError(E.TOO_MANY_API_REQUESTS, { status: context.statusCode }), { statusCode: context.statusCode }),
   });
 
   app.decorateRequest('auth', null);
@@ -68,23 +69,19 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   });
 
   app.setErrorHandler((err, req, reply) => {
-    const code =
-      err instanceof ApiError
-        ? err.code
-        : (err as { statusCode?: number }).statusCode === 429
-          ? 'rate-limited'
-          : ((err as { statusCode?: number }).statusCode ?? 500) < 500
-            ? 'invalid-request'
-            : 'internal-error';
-    metrics.errors.inc({ code });
-    if (err instanceof ApiError) return reply.code(err.status).send({ error: { code: err.code, message: err.message } } satisfies ApiErrorBody);
-    const status = (err as { statusCode?: number }).statusCode ?? 500;
-    if (status === 429) return reply.code(429).send({ error: { code: 'rate-limited', message: 'Too many requests. Wait a minute and try again.' } });
-    if (status < 500) return reply.code(status).send({ error: { code: 'invalid-request', message: (err as Error).message } } satisfies ApiErrorBody);
-    req.log.error({ err }, 'request failed');
-    return reply.code(500).send({ error: { code: 'internal-error', message: 'Something went wrong on the server.' } } satisfies ApiErrorBody);
+    const error = toApiError(err);
+    metrics.errors.inc({ error_id: String(error.errorId) });
+    const fields = { errorId: error.errorId, code: error.code, status: error.status };
+    // The ref (req.id) is on every log line of this request. Params aren't logged: some hold an email.
+    if (error.status >= 500) req.log.error({ ...fields, err: error.cause ?? err }, error.def.message);
+    else req.log.info({ ...fields, cause: error.cause === undefined ? undefined : String(error.cause) }, error.def.message);
+    return reply.code(error.status).send(errorBody(error, req.id));
   });
-  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: { code: 'not-found', message: 'No such endpoint.' } } satisfies ApiErrorBody));
+  app.setNotFoundHandler((req, reply) => {
+    const error = new ApiError(E.API_UNKNOWN_ENDPOINT);
+    metrics.errors.inc({ error_id: String(error.errorId) });
+    return reply.code(404).send(errorBody(error, req.id));
+  });
 
   await app.register(
     async (api) => {
@@ -115,4 +112,28 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
     { prefix: API_PREFIX },
   );
   return app;
+}
+
+/** The JSON body of an error answer. */
+function errorBody(error: ApiError, ref: string): ApiErrorBody {
+  return { error: { code: error.code, message: error.message, errorId: error.errorId, ref, ...(error.params ? { params: error.params } : {}) } };
+}
+
+/** Fastify's own refusals (bad JSON, too large…) by their code; the framework's text goes to the log, never to the client. */
+const FRAMEWORK_ERRORS: Record<string, ApiErrorDef> = {
+  FST_ERR_CTP_INVALID_JSON_BODY: E.API_BODY_NOT_JSON,
+  FST_ERR_CTP_EMPTY_JSON_BODY: E.API_BODY_NOT_JSON,
+  FST_ERR_CTP_BODY_TOO_LARGE: E.API_BODY_TOO_LARGE,
+  FST_ERR_CTP_INVALID_MEDIA_TYPE: E.API_UNSUPPORTED_CONTENT_TYPE,
+};
+
+/** Anything thrown in a request as an ApiError: expected ones as they are, the rest by status. */
+export function toApiError(err: unknown): ApiError {
+  if (err instanceof ApiError) return err;
+  const { statusCode, code } = (err ?? {}) as { statusCode?: number; code?: string };
+  if (statusCode === 429) return new ApiError(E.TOO_MANY_API_REQUESTS, { cause: err });
+  const known = code ? FRAMEWORK_ERRORS[code] : undefined;
+  if (known) return new ApiError(known, { cause: err });
+  if (statusCode !== undefined && statusCode >= 400 && statusCode < 500) return new ApiError(E.API_BAD_REQUEST, { cause: err, status: statusCode });
+  return new ApiError(E.API_INTERNAL, { cause: err });
 }

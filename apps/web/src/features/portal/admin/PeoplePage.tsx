@@ -7,7 +7,6 @@ import {
   useAuth,
   useCan,
   useDebouncedValue,
-  useErrorMessage,
   useFormat,
   useInvitations,
   useInvite,
@@ -256,7 +255,6 @@ function InviteLink({ link, onClose }: { link: string; onClose: () => void }) {
 
 function InviteDialog({ open, onClose, orgId }: { open: boolean; onClose: () => void; orgId: string }) {
   const { t } = useTranslation();
-  const errorMessage = useErrorMessage();
   const [email, setEmail] = useState('');
   const [roleId, setRoleId] = useState('');
   const invite = useInvite(orgId);
@@ -296,7 +294,7 @@ function InviteDialog({ open, onClose, orgId }: { open: boolean; onClose: () => 
             options={roles.map((r) => ({ value: r.id, label: roleLabel(r, t) }))}
             data-testid="invite-role"
           />
-          {invite.isError && <FormError>{errorMessage(invite.error)}</FormError>}
+          {invite.isError && <FormError error={invite.error} />}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={close}>
               {t('common.cancel')}

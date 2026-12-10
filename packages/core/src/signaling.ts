@@ -1,5 +1,6 @@
 import { Emitter } from './emitter.js';
-import { DMeetError } from './errors.js';
+import { CLOSED_BY_APP, CONNECTION_CLOSED, NOT_CONNECTED, SERVER_TIMEOUT, SERVER_UNREACHABLE, SERVER_URL_INVALID } from './error-ids.js';
+import { fail, fromWire, type DMeetError } from './errors.js';
 import type { Logger } from './logger.js';
 import { PROTOCOL, type EventMessage, type Method, type RequestMessage, type RequestParams, type RequestResult, type ServerMessage } from './protocol.js';
 
@@ -43,7 +44,7 @@ export class SignalingClient extends Emitter<SignalingEvents> {
       try {
         ws = new this.WebSocketImpl(this.url, PROTOCOL);
       } catch (err) {
-        reject(new DMeetError('connection-failed', `Invalid server URL: ${this.url}`, err));
+        reject(fail(SERVER_URL_INVALID, { cause: { url: this.url, error: err } }));
         return;
       }
       this.ws = ws;
@@ -54,13 +55,13 @@ export class SignalingClient extends Emitter<SignalingEvents> {
       };
       ws.onmessage = (ev: MessageEvent) => this.onMessage(String(ev.data));
       ws.onerror = () => {
-        if (!opened) reject(new DMeetError('connection-failed', `Could not connect to ${this.url}`));
+        if (!opened) reject(fail(SERVER_UNREACHABLE, { cause: { url: this.url } }));
       };
       ws.onclose = (ev: CloseEvent) => {
         if (this.ws === ws) this.ws = null;
-        this.failPending(new DMeetError('connection-failed', 'Connection to the server closed.'));
+        this.failPending(fail(CONNECTION_CLOSED));
         if (!opened) {
-          reject(new DMeetError('connection-failed', `Could not connect to ${this.url}`));
+          reject(fail(SERVER_UNREACHABLE, { cause: { url: this.url } }));
           return;
         }
         this.log.debug('signaling closed', ev.code, ev.reason);
@@ -72,14 +73,15 @@ export class SignalingClient extends Emitter<SignalingEvents> {
   request<M extends Method>(method: M, params: RequestParams<M>): Promise<RequestResult<M>> {
     const ws = this.ws;
     if (!ws || ws.readyState !== 1) {
-      return Promise.reject(new DMeetError('connection-failed', 'Not connected to the server.'));
+      return Promise.reject(fail(NOT_CONNECTED));
     }
     const id = this.nextId++;
     const message: RequestMessage<M> = { type: 'request', id, method, params };
     return new Promise<RequestResult<M>>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new DMeetError('timeout', `The server did not answer "${method}" in time.`));
+        this.log.debug('no answer in time', method);
+        reject(fail(SERVER_TIMEOUT, { cause: { method } }));
       }, this.requestTimeoutMs);
       this.pending.set(id, { resolve: resolve as (r: unknown) => void, reject, timer });
       this.log.debug('→', method, params);
@@ -89,9 +91,11 @@ export class SignalingClient extends Emitter<SignalingEvents> {
 
   close(): void {
     this.intentionalClose = true;
-    this.ws?.close(1000, 'client closed');
+    const ws = this.ws;
     this.ws = null;
-    this.failPending(new DMeetError('connection-failed', 'Connection closed.'));
+    // Before the socket's own close handler, which some platforms run at once: these requests were closed by the app.
+    this.failPending(fail(CLOSED_BY_APP));
+    ws?.close(1000, 'client closed');
   }
 
   private onMessage(text: string): void {
@@ -111,7 +115,7 @@ export class SignalingClient extends Emitter<SignalingEvents> {
         pending.resolve(msg.result);
       } else {
         this.log.debug('← error', msg.error);
-        pending.reject(new DMeetError(msg.error.code, msg.error.message));
+        pending.reject(fromWire(msg.error));
       }
     } else if (msg.type === 'event') {
       this.log.debug('← event', msg.event, msg.data);

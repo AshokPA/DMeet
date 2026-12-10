@@ -166,8 +166,16 @@ export type ErrorCode =
   | 'internal-error';
 
 export interface ProtocolError {
+  /** The older string code for the cause. Unchanged, so existing apps keep working. */
   code: ErrorCode;
+  /** Developer text in English, fixed per error id (with its params filled in). Apps show their own translation of `errorId`. */
   message: string;
+  /** Five-digit DMeet error id (see `@dmeet/core/errors`). Absent from servers older than SDK 0.2.0. */
+  errorId?: number;
+  /** Server reference for support: the same string is in the server's log line. Absent on rate-limit refusals. */
+  ref?: string;
+  /** Values for the id's message placeholders. */
+  params?: Record<string, string | number>;
 }
 
 // ------------------------------------------------------------------ telemetry (Meeting Insights)

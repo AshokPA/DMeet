@@ -31,16 +31,20 @@ These describe how the existing code is already written. Follow them so new code
 
 ## Errors
 
+Every error has a five-digit **error id** from the registry in `packages/core/src/error-ids.ts` (the first two digits are the category; table in `docs/errors.md`). Throw with a registry entry, never a string:
+
 | Layer | Throw | Caught by |
 |---|---|---|
-| SDK (`@dmeet/core`) | `DMeetError(code, message)`. Wrap browser and WebRTC errors (keep the original as `cause`) | the caller; every public method returns a Promise that rejects with `DMeetError` |
-| DMeet server | `RequestError(code, message)` | `ClientConnection.onMessage`, which sends an error response; anything else becomes `internal-error` and is logged |
-| API | `ApiError(code, message)`, or `parse(schema, body)` for input | Fastify's error handler: the `{ error: { code, message } }` body from `@dmeet/contracts` |
-| Web app | none for expected failures | `useRunAction` / the Notifier shows a translated toast; error codes map to i18n keys |
+| SDK (`@dmeet/core`) | `fail(ENTRY, { params, cause })` from `errors.ts`; device failures through `toMediaError(err, device)`. Keep the original as `cause` | the caller; every public method returns a Promise that rejects with `DMeetError` (`code`, `errorId`, `ref`, `params`) |
+| DMeet server | `new RequestError(ENTRY, { params, cause })` | `ClientConnection.onMessage`: sends the error with a new `ref` and logs one line with that ref, the id and the cause; anything else becomes 50001 and is logged at error level |
+| API | `new ApiError(ENTRY, { params, cause })`, or `parse(schema, body)` (90001) for input | Fastify's error handler: `{ error: { code, message, errorId, ref, params } }`; `ref` is the request id (`x-request-id`) |
+| Web app | none for expected failures | `useRunAction` / the Notifier / `<FormError error>`: the translated text plus the `ErrorReference` line ("Error 20107 · Ref …") |
 
-- **Codes:** kebab-case, from the list in contracts or the protocol. Add a new code there first.
-- **Every code gets a translated message.** That means a code in `API_ERROR_CODES` (contracts), `ErrorCode` (protocol) or `DMeetErrorCode` (SDK). Add it to `KNOWN` in `packages/i18n/src/errors.ts`, and add `errors.<code>` to `en.json` and `ar.json`. Otherwise people see "Something went wrong". `check.sh` fails on a missing one.
-- **Messages:** written for the person using the app (plain, says what to do next). The apps show the translated text for the code, not the server's message.
+- **One id per exact cause.** Two places that fail for different reasons get different ids, so support can tell them apart. The only merges are on purpose, for security (10005, 12001, 13002, 20102).
+- **Adding an id:** a new `export const` in `error-ids.ts` with JSDoc saying the cause, in its category and the next free number; `errors.<id>` in `en.json` and `ar.json` (same `{{params}}`); add it to `packages/core/test/error-ids.snapshot.json`; then `npx tsx packages/core/scripts/error-docs.ts` (the union, the README table, `docs/errors.md`). `npm run typecheck` and the registry test fail on anything missing.
+- **Never remove or reuse an id.** Mark it `retired: true` instead. Reserved: 60–69 chat, 70–79 calendar, 80–89 calls.
+- **Messages:** the registry `message` is for developers and never includes browser, media server or address details (those go in `cause`, which is logged, never sent). The text people see is `errors.<id>`, written for them (plain, says what to do next). Params never go in a log line.
+- **Legacy codes:** `code` (kebab-case, `ErrorCode` / `API_ERROR_CODES` / `DMeetErrorCode`) stays on every entry for older apps; their `errors.<code>` texts go one SDK minor version after 0.2.0.
 - **Never swallow an error silently.** At least `log.warn` it, with what failed.
 
 ## Logging

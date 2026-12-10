@@ -21,5 +21,5 @@ export {
   type Language,
   type TranslationSchema,
 } from './languages';
-export { errorMessageKey, type ErrorMessageKey } from './errors';
+export { describeError, errorMessageKey, type ErrorDescription, type ErrorMessageKey } from './errors';
 export { initI18n, loadLanguage, setLanguage, i18n } from './init';

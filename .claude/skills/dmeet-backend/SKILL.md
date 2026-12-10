@@ -16,7 +16,7 @@ The split of work:
 
 1. **Contract:** `packages/contracts/src/api.ts`.
    - Write the zod request schema with limits (`.max()`, number ranges) and the response DTO type.
-   - Add any new error code to the codes list.
+   - New failures get an error id in `packages/core/src/error-ids.ts` (with `status`; see Errors in `dmeet-standards`).
    - A new permission goes in `roles.ts` (`PERMISSIONS`, and which roles get it), with a case in `services/api/test/roles.test.ts`.
 2. **Database, if it needs one:**
    - Edit `packages/db/src/schema.ts`. Add an index for every column you filter or join on, and an `org_id` column on company data.
@@ -39,7 +39,7 @@ The split of work:
    - **Data hook:** a TanStack Query hook in `@dmeet/shared`, never in a web page, so React Native and Electron reuse it. Use a cache name from the shared `queryKeys` list; a mutation hook refreshes what it changed.
    - **Page:** if it's a page, a `portalPages()` entry in `@dmeet/shared`.
    - **UI:** per the `dmeet-frontend` skill.
-   - **Error codes:** a new one gets `errors.<code>` in both languages.
+   - **Error ids:** a new one gets `errors.<id>` in both languages.
 6. **Test:**
    - a unit test for any new rule;
    - an API test proving another company gets a 404;
@@ -55,7 +55,7 @@ Follow "Change the protocol in one place" in `CLAUDE.md`:
 5. the README
 6. the store mirror and the UI
 
-The server throws `RequestError(code, message)`. Anything a participant can send repeatedly should have a rate limit (review F2).
+The server throws `new RequestError(ENTRY)` with an entry from `@dmeet/core/errors` (its own error id; see Errors in `dmeet-standards`); the API throws `new ApiError(ENTRY)`. Anything a participant can send repeatedly should have a rate limit (review F2).
 
 ## Facts the DMeet server needs from the database
 

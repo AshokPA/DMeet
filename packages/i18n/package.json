@@ -9,10 +9,12 @@
     "./locales/*.json": "./src/locales/*.json"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit && node scripts/check-keys.mjs"
+    "typecheck": "tsc --noEmit && tsx scripts/check-keys.mjs"
   },
   "devDependencies": {
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "@dmeet/core": "*",
+    "tsx": "^4.23.15"
   },
   "peerDependencies": {
     "i18next": ">=25",

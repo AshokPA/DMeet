@@ -1,7 +1,9 @@
 import { Emitter } from './emitter.js';
-import { DMeetError, type DMeetErrorCode } from './errors.js';
+import * as E from './error-ids.js';
+import { DMeetError, fail, type DMeetErrorCode } from './errors.js';
 import type { Logger } from './logger.js';
 import { captureCamera, captureMicrophone, captureScreen, captureUserMedia, type AudioOptions, type ScreenShareOptions, type VideoOptions } from './media/capture.js';
+import { deviceOfErrorId } from './media/media-errors.js';
 import { Publisher } from './media/publisher.js';
 import { Subscriber, type RemoteTrack } from './media/subscriber.js';
 import { Telemetry, type TelemetryOptions } from './media/telemetry.js';
@@ -237,9 +239,9 @@ export class Meeting extends Emitter<MeetingEvents> {
    */
   async join(options: JoinOptions): Promise<void> {
     if (this.state !== 'idle') {
-      throw new DMeetError('invalid-state', `join() can only be called once (state is "${this.state}").`);
+      throw fail(E.JOIN_ALREADY_CALLED, { params: { state: this.state } });
     }
-    if (!options.displayName?.trim()) throw new DMeetError('invalid-request', 'displayName is required.');
+    if (!options.displayName?.trim()) throw fail(E.DISPLAY_NAME_REQUIRED);
     this.joinOptions = options;
     this.audioOptions = typeof options.audio === 'object' ? options.audio : {};
     this.videoOptions = typeof options.video === 'object' ? options.video : {};
@@ -279,7 +281,7 @@ export class Meeting extends Emitter<MeetingEvents> {
       const joined = result.status === 'joined' ? result : await this.waitForAdmission(result.reason ?? 'lobby');
       await this.onJoined(joined);
     } catch (err) {
-      const error = err instanceof DMeetError ? err : new DMeetError('internal-error', String((err as Error)?.message ?? err), err);
+      const error = err instanceof DMeetError ? err : fail(E.SDK_UNEXPECTED, { cause: err });
       this.finish(error.code === 'denied' ? 'denied' : 'join-failed', error);
       throw error;
     }
@@ -336,7 +338,7 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.assertJoined();
     if (this.screenTracks) return;
     // Refuse before the screen picker opens; the server checks again.
-    if (!this.canShareScreen) throw new DMeetError('forbidden', 'Only hosts can share their screen in this meeting.');
+    if (!this.canShareScreen) throw fail(E.SCREEN_SHARE_HOSTS_ONLY);
     const tracks = await captureScreen(this.ctx.impl(), options);
     this.screenTracks = tracks;
     tracks.video.addEventListener('ended', () => void this.stopScreenShare().catch(() => undefined));
@@ -416,7 +418,7 @@ export class Meeting extends Emitter<MeetingEvents> {
    */
   async setVideoQuality(participantId: string, quality: VideoQuality): Promise<void> {
     this.assertJoined();
-    if (quality !== 'low' && quality !== 'medium' && quality !== 'high') throw new DMeetError('invalid-request', `Unknown video quality "${String(quality)}".`);
+    if (quality !== 'low' && quality !== 'medium' && quality !== 'high') throw fail(E.UNKNOWN_VIDEO_QUALITY, { cause: quality });
     if (participantId === '*') {
       const previous = this.defaultWish;
       this.defaultWish = quality;
@@ -428,7 +430,7 @@ export class Meeting extends Emitter<MeetingEvents> {
       }
       return;
     }
-    if (!this.remotes.has(participantId)) throw new DMeetError('not-found', 'That person is not in the meeting.');
+    if (!this.remotes.has(participantId)) throw fail(E.PARTICIPANT_NOT_FOUND);
     this.videoWishes.set(participantId, quality);
     await this.sendVideoQuality(participantId);
   }
@@ -527,14 +529,14 @@ export class Meeting extends Emitter<MeetingEvents> {
   /** Host only. Make someone co-host or participant, or hand over host (you become co-host). */
   async setRole(participantId: string, role: Role): Promise<void> {
     this.assertJoined();
-    if (this.local!.role !== 'host') throw new DMeetError('forbidden', 'Only the host can change roles.');
+    if (this.local!.role !== 'host') throw fail(E.HOST_ONLY_ROLES);
     await this.request('set-role', { participantId, role });
   }
 
   /** Host only. End the meeting for everyone. */
   async endForAll(): Promise<void> {
     this.assertJoined();
-    if (this.local!.role !== 'host') throw new DMeetError('forbidden', 'Only the host can end the meeting.');
+    if (this.local!.role !== 'host') throw fail(E.HOST_ONLY_END);
     await this.request('end-meeting', {});
     this.finish('ended-by-host');
   }
@@ -672,7 +674,7 @@ export class Meeting extends Emitter<MeetingEvents> {
 
   private async onConnectionLost(): Promise<void> {
     if (this.state !== 'joined' || !this.ctx.reconnect || !this.resumeToken) {
-      if (this.state !== 'ended') this.finish('connection-lost', new DMeetError('connection-failed', 'Connection lost.'));
+      if (this.state !== 'ended') this.finish('connection-lost', fail(E.CONNECTION_LOST));
       return;
     }
     this.setState('reconnecting');
@@ -686,7 +688,7 @@ export class Meeting extends Emitter<MeetingEvents> {
       try {
         await this.connectSignaling();
         const result = await this.request('join', this.joinParams());
-        if (result.status !== 'joined') throw new DMeetError('denied', 'Could not rejoin.');
+        if (result.status !== 'joined') throw fail(E.REJOIN_SENT_TO_WAITING_ROOM);
         await this.onJoined(result);
         this.ctx.log.info('reconnected');
         return;
@@ -701,7 +703,7 @@ export class Meeting extends Emitter<MeetingEvents> {
       }
     }
     if (this.currentState() === 'reconnecting') {
-      this.finish('connection-lost', refused ?? new DMeetError('connection-failed', 'Could not reconnect to the meeting.'));
+      this.finish('connection-lost', refused ?? fail(E.RECONNECT_FAILED));
     }
   }
 
@@ -803,7 +805,7 @@ export class Meeting extends Emitter<MeetingEvents> {
         this.admission = null;
         break;
       case 'denied':
-        this.admission?.reject(new DMeetError('denied', 'The host did not let you in.'));
+        this.admission?.reject(fail(E.NOT_ADMITTED));
         this.admission = null;
         break;
       case 'removed':
@@ -853,7 +855,7 @@ export class Meeting extends Emitter<MeetingEvents> {
 
   private async moderate<M extends Method>(method: M, params: RequestParams<M>): Promise<void> {
     this.assertJoined();
-    if (!this.canModerate) throw new DMeetError('forbidden', 'Only hosts and co-hosts can do this.');
+    if (!this.canModerate) throw fail(E.HOSTS_AND_COHOSTS_ONLY);
     await this.request(method, params);
   }
 
@@ -866,8 +868,8 @@ export class Meeting extends Emitter<MeetingEvents> {
   /** Device problems go to Meeting Insights too. */
   private reportMediaError(err: DMeetError): void {
     const name = (err.cause as { name?: string } | undefined)?.name ?? null;
-    const device = /screen/i.test(err.message) ? 'screen' : /camera/i.test(err.message) ? 'camera' : /microphone/i.test(err.message) ? 'microphone' : null;
-    this.telemetry?.event('client.media_error', { code: err.code, name, device, message: err.message.slice(0, 300) });
+    const device = deviceOfErrorId(err.errorId);
+    this.telemetry?.event('client.media_error', { errorId: err.errorId ?? null, code: err.code, name, device, message: err.message.slice(0, 300) });
   }
 
   private async restartCamera(): Promise<void> {
@@ -944,13 +946,13 @@ export class Meeting extends Emitter<MeetingEvents> {
   }
 
   private request<M extends Method>(method: M, params: RequestParams<M>): Promise<RequestResult<M>> {
-    if (!this.signaling) return Promise.reject(new DMeetError('invalid-state', 'Not connected.'));
+    if (!this.signaling) return Promise.reject(fail(E.NOT_CONNECTED_YET));
     return this.signaling.request(method, params);
   }
 
   private assertJoined(): void {
     if (this.state !== 'joined' || !this.local || !this.publisher) {
-      throw new DMeetError('invalid-state', `Not in the meeting (state is "${this.state}").`);
+      throw fail(E.NOT_IN_MEETING_STATE, { params: { state: this.state } });
     }
   }
 
@@ -982,7 +984,7 @@ export class Meeting extends Emitter<MeetingEvents> {
   private finish(reason: EndReason, error?: DMeetError): void {
     if (this.state === 'ended') return;
     this.telemetry?.stop();
-    this.admission?.reject(new DMeetError('connection-failed', 'Join cancelled.'));
+    this.admission?.reject(fail(E.JOIN_CANCELLED));
     this.admission = null;
     this.closeMedia();
     this.signaling?.close();

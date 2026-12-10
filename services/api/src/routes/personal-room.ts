@@ -6,7 +6,8 @@ import type { Deps } from '../app.js';
 import { audit } from '../lib/audit.js';
 import { requireAuth, type AuthContext } from '../lib/auth.js';
 import { meetingCode } from '../lib/crypto.js';
-import { ApiError, notFound, parse } from '../lib/errors.js';
+import { MEETING_CODE_NOT_CREATED, PERSONAL_ROOM_NOT_FOUND } from '@dmeet/core/errors';
+import { ApiError, parse } from '../lib/errors.js';
 import { toDtos } from '../lib/meeting-dto.js';
 import { conflict, editMetadata, insertWithCode, sameVersion, saveMeetingChanges } from '../lib/meeting-update.js';
 import { ensurePersonalWorkspace, type Tx } from '../lib/personal-workspace.js';
@@ -29,7 +30,7 @@ export async function personalRoomRoutes(app: FastifyInstance, deps: Deps) {
 
   async function loadRoom(auth: AuthContext) {
     const room = await findRoom(db, auth.user.id);
-    if (!room) throw notFound('Your personal room');
+    if (!room) throw new ApiError(PERSONAL_ROOM_NOT_FOUND);
     return { auth, room };
   }
 
@@ -53,7 +54,7 @@ export async function personalRoomRoutes(app: FastifyInstance, deps: Deps) {
         settings: PERSONAL_ROOM_DEFAULTS,
       });
       const room = row ?? (await findRoom(tx, auth.user.id));
-      if (!room) throw new ApiError('internal-error', 'Could not create a meeting code.');
+      if (!room) throw new ApiError(MEETING_CODE_NOT_CREATED);
       return { room, created: !!row };
     });
     if (created) {

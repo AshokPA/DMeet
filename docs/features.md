@@ -197,6 +197,7 @@ Hosts and co-hosts can do everything here; making someone host and ending for al
 - [x] Builds for ES modules, CommonJS, a script tag (`window.DMeetSDK`) and type definitions
 - [x] Every public method returns a Promise that rejects with a `DMeetError` (code and message)
 - [x] Error codes with translated messages in English and Arabic
+- [x] Numeric error ids with a copyable reference: every error has a five-digit id and its own English and Arabic text, and server errors a ref that matches the server log ([list](errors.md))
 - [x] Events for people joining, leaving and changing, chat, reactions, speaking, waiting room and more
 - [x] List devices and check WebRTC support (`DMeet.isSupported()`)
 - [x] Options: custom STUN/TURN servers, log level, your own logger, request timeout, reconnect, telemetry, simulcast

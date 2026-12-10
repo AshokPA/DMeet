@@ -27,6 +27,9 @@
       "@dmeet/core": [
         "../../packages/core/src/index.ts"
       ],
+      "@dmeet/core/errors": [
+        "../../packages/core/src/error-ids.ts"
+      ],
       "@dmeet/react": [
         "../../packages/react/src/index.ts"
       ]

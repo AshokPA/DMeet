@@ -17,6 +17,9 @@
       ],
       "@dmeet/react": [
         "../react/src/index.ts"
+      ],
+      "@dmeet/core/errors": [
+        "../core/src/error-ids.ts"
       ]
     }
   },

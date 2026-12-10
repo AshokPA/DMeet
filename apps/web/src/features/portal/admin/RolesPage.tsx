@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Lock, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { COMPANY_PERMISSIONS, isSubset, type RoleDto } from '@dmeet/contracts';
-import { roleLabel, useAuth, useDeleteRole, useErrorMessage, useNotifier, useRoles } from '@dmeet/shared';
+import { roleLabel, useAuth, useDeleteRole, useNotifier, useRoles } from '@dmeet/shared';
 import { Badge, Button, Card, Dialog, IconButton, Select, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { PageHeader } from '../PortalLayout';
@@ -87,7 +87,6 @@ function RoleCard({ role: r, index, onEdit, onDelete }: { role: RoleDto; index: 
 function DeleteRoleDialog({ role, roles, orgId, onClose }: { role: RoleDto | null; roles: RoleDto[]; orgId: string; onClose: () => void }) {
   const { t } = useTranslation();
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
   const me = useAuth((s) => s.me)!;
   const [moveTo, setMoveTo] = useState('');
   const remove = useDeleteRole(orgId, {
@@ -124,7 +123,7 @@ function DeleteRoleDialog({ role, roles, orgId, onClose }: { role: RoleDto | nul
               data-testid="role-reassign"
             />
           )}
-          {remove.isError && <FormError>{errorMessage(remove.error)}</FormError>}
+          {remove.isError && <FormError error={remove.error} />}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={close}>
               {t('common.cancel')}

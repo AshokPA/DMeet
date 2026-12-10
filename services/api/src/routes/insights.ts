@@ -15,7 +15,8 @@ import {
 import { meetingHosts, meetings, organizations, participantConnections, qualitySamples, rtcEvents, rtcSessions, sessionIncidents, sessionParticipants, type Db } from '@dmeet/db';
 import type { Deps } from '../app.js';
 import { requireAuth, type AuthContext } from '../lib/auth.js';
-import { forbidden, notFound, parse } from '../lib/errors.js';
+import { COMPANY_NOT_CHOSEN, INSIGHTS_NOT_IN_ROLE, SESSION_NOT_FOUND } from '@dmeet/core/errors';
+import { ApiError, parse } from '../lib/errors.js';
 import { cursorText, decodeCursor, keysetCursor, olderThan, toPage } from '../lib/page.js';
 
 /** Session detail caps: the page shows at most this many raw events and chart points. */
@@ -83,10 +84,10 @@ export async function insightsRoutes(app: FastifyInstance, { db }: Deps) {
     const platform = auth.permissions.includes('platform.view');
     let scope;
     if (platform && (q.all || !auth.orgId)) scope = undefined;
-    else if (!auth.orgId) throw forbidden('Choose a company first.');
+    else if (!auth.orgId) throw new ApiError(COMPANY_NOT_CHOSEN);
     else if (auth.permissions.includes('insights.view_all')) scope = eq(rtcSessions.orgId, auth.orgId);
     else if (auth.permissions.includes('insights.view_own')) scope = and(eq(rtcSessions.orgId, auth.orgId), inArray(rtcSessions.meetingId, ownMeetingIds(db, auth.user.id)));
-    else throw forbidden('Your role does not include Insights.');
+    else throw new ApiError(INSIGHTS_NOT_IN_ROLE);
     const cursor = decodeCursor(q.cursor, keysetCursor);
     const rows = await db
       .select({ s: rtcSessions, t: cursorText(rtcSessions.startedAt) })
@@ -108,9 +109,10 @@ export async function insightsRoutes(app: FastifyInstance, { db }: Deps) {
 
   async function loadSession(req: FastifyRequest<{ Params: { id: string } }>) {
     const auth = requireAuth(req);
-    if (!/^[0-9a-f-]{36}$/.test(req.params.id)) throw notFound('That session');
+    if (!/^[0-9a-f-]{36}$/.test(req.params.id)) throw new ApiError(SESSION_NOT_FOUND);
     const s = await db.query.rtcSessions.findFirst({ where: eq(rtcSessions.id, req.params.id) });
-    if (!s || !(await canView(db, auth, s))) throw notFound('That session');
+    // Missing and not yours are one answer, so a guessed id doesn't reveal that a session exists.
+    if (!s || !(await canView(db, auth, s))) throw new ApiError(SESSION_NOT_FOUND, { cause: s ? 'not visible' : 'missing' });
     return s;
   }
 

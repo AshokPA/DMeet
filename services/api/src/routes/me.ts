@@ -5,7 +5,8 @@ import { authSessions, users } from '@dmeet/db';
 import type { Deps } from '../app.js';
 import { audit } from '../lib/audit.js';
 import { requireAuth, signAccessToken } from '../lib/auth.js';
-import { ApiError, notFound, parse } from '../lib/errors.js';
+import { DEVICE_SESSION_NOT_FOUND, NOT_MEMBER_OF_COMPANY } from '@dmeet/core/errors';
+import { ApiError, parse } from '../lib/errors.js';
 import { meResponse, memberships } from '../lib/me.js';
 
 export async function meRoutes(app: FastifyInstance, { db }: Deps) {
@@ -30,7 +31,7 @@ export async function meRoutes(app: FastifyInstance, { db }: Deps) {
     const auth = requireAuth(req);
     const { orgId } = parse(switchOrgSchema, req.body);
     const list = await memberships(db, auth.user.id);
-    if (!list.some((m) => m.orgId === orgId)) throw new ApiError('forbidden', 'You are not a member of that company.');
+    if (!list.some((m) => m.orgId === orgId)) throw new ApiError(NOT_MEMBER_OF_COMPANY);
     await db.update(authSessions).set({ activeOrgId: orgId }).where(eq(authSessions.id, auth.sessionId));
     const [user] = await db.update(users).set({ lastActiveOrgId: orgId }).where(eq(users.id, auth.user.id)).returning();
     const token = await signAccessToken(auth.user.id, auth.sessionId, orgId);
@@ -62,7 +63,7 @@ export async function meRoutes(app: FastifyInstance, { db }: Deps) {
       .set({ revokedAt: new Date(), revokeReason: 'signed_out_remotely' })
       .where(and(eq(authSessions.id, req.params.id), eq(authSessions.userId, auth.user.id)))
       .returning({ id: authSessions.id });
-    if (!row) throw notFound('That device');
+    if (!row) throw new ApiError(DEVICE_SESSION_NOT_FOUND);
     await audit(db, req, { orgId: auth.orgId, actorUserId: auth.user.id, action: 'session.revoked', targetType: 'session', targetId: row.id });
     return reply.code(204).send();
   });

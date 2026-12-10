@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { permissionAreas, type CompanyPermission, type RoleDto } from '@dmeet/contracts';
-import { roleLabel, useAuth, useCreateRole, useErrorMessage, useNotifier, useUpdateRole } from '@dmeet/shared';
+import { roleLabel, useAuth, useCreateRole, useNotifier, useUpdateRole } from '@dmeet/shared';
 import { Button, Dialog, Switch, TextArea, TextField, Tooltip, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 
@@ -32,7 +32,6 @@ export function RoleDialog({ open, role, orgId, onClose }: RoleDialogProps) {
 function RoleForm({ role, orgId, onClose }: Omit<RoleDialogProps, 'open'>) {
   const { t } = useTranslation();
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
   const me = useAuth((s) => s.me)!;
   const builtIn = !!role?.key;
   const [name, setName] = useState(role ? roleLabel(role, t) : '');
@@ -113,7 +112,7 @@ function RoleForm({ role, orgId, onClose }: Omit<RoleDialogProps, 'open'>) {
           </div>
         </section>
       ))}
-      {save.isError && <FormError>{errorMessage(save.error)}</FormError>}
+      {save.isError && <FormError error={save.error} />}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>
           {t('common.cancel')}

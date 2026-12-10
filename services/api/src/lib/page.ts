@@ -1,6 +1,7 @@
 import { sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { z, type ZodType } from 'zod';
 import type { Page } from '@dmeet/contracts';
+import { PAGE_LINK_INVALID } from '@dmeet/core/errors';
 import { ApiError } from './errors.js';
 
 /**
@@ -17,8 +18,8 @@ export function decodeCursor<T>(raw: string | undefined, schema: ZodType<T>): T 
   if (!raw) return null;
   try {
     return schema.parse(JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')));
-  } catch {
-    throw new ApiError('invalid-request', 'That page link is not valid any more. Reload the list.');
+  } catch (err) {
+    throw new ApiError(PAGE_LINK_INVALID, { cause: err });
   }
 }
 

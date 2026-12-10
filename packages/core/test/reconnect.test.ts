@@ -7,7 +7,7 @@ import type { JoinedResult, ParticipantInfo } from '../src/protocol.js';
 
 type Sent = { id: number; method: string; params: Record<string, unknown> };
 /** How the server answers each join, in order; the last answer repeats. 'ok' joins. */
-let joinAnswers: ('ok' | { code: string; message: string })[] = [];
+let joinAnswers: ('ok' | { code: string; message: string; errorId?: number; ref?: string })[] = [];
 let joins = 0;
 
 class FakeSocket {
@@ -112,15 +112,23 @@ const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('reconnecting after the connection drops', () => {
   it('stops at once when the meeting no longer exists', async () => {
-    joinAnswers = ['ok', { code: 'meeting-not-found', message: 'There is no meeting with this code.' }];
+    joinAnswers = ['ok', { code: 'meeting-ended', message: 'This meeting has ended.', errorId: 20002, ref: 'AB12CD34EF' }];
     const meeting = await inMeeting();
     let endError: string | undefined;
-    meeting.on('ended', ({ error }) => (endError = error?.code));
+    let endId: number | undefined;
+    let endRef: string | undefined;
+    meeting.on('ended', ({ error }) => {
+      endError = error?.code;
+      endId = error?.errorId;
+      endRef = error?.ref;
+    });
     FakeSocket.last!.close(1006, 'network change');
     for (let i = 0; i < 40 && meeting.state !== 'ended'; i++) await tick(50);
     assert.equal(meeting.state, 'ended');
     assert.equal(joins, 2, 'one try, no retries');
-    assert.equal(endError, 'meeting-not-found', 'the refusal is the end error');
+    assert.equal(endError, 'meeting-ended', 'the refusal is the end error');
+    assert.equal(endId, 20002);
+    assert.equal(endRef, 'AB12CD34EF');
   });
 
   it("keeps trying while the server can't check the meeting yet, then gets back in", async () => {

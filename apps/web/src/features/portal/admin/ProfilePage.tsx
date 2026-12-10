@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MonitorSmartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { membershipLabel, useAuth, useErrorMessage, useFormat, useNotifier, usePreferences, useRevokeDevice, useRunAction, useSignedInDevices, useUpdateMe } from '@dmeet/shared';
+import { membershipLabel, useAuth, useFormat, useNotifier, usePreferences, useRevokeDevice, useRunAction, useSignedInDevices, useUpdateMe } from '@dmeet/shared';
 import { Badge, Button, Card, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { PageHeader } from '../PortalLayout';
@@ -11,7 +11,6 @@ export function ProfilePage() {
   const { t } = useTranslation();
   const me = useAuth((s) => s.me)!;
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
   const run = useRunAction();
   const { dateTime } = useFormat();
   const setDisplayName = usePreferences((s) => s.setDisplayName);
@@ -40,7 +39,7 @@ export function ProfilePage() {
           >
             <TextField label={t('profile.name')} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
             <TextField label={t('profile.email')} value={me.user.email} readOnly dir="ltr" />
-            {save.isError && <FormError>{errorMessage(save.error)}</FormError>}
+            {save.isError && <FormError error={save.error} />}
             <Button type="submit" loading={save.isPending} disabled={!name.trim() || name.trim() === me.user.displayName}>
               {t('portal.save')}
             </Button>

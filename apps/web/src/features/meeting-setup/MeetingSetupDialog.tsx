@@ -3,16 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { Check, Link2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { MeetingDto, MeetingSettingsPatch } from '@dmeet/contracts';
-import {
-  useAuth,
-  useCreateMeeting,
-  useCreatesInPersonalWorkspace,
-  useErrorMessage,
-  useMeetingDefaults,
-  useNotifier,
-  useStartInstantMeeting,
-  useUpdatePersonalRoom,
-} from '@dmeet/shared';
+import { useAuth, useCreateMeeting, useCreatesInPersonalWorkspace, useMeetingDefaults, useNotifier, useStartInstantMeeting, useUpdatePersonalRoom } from '@dmeet/shared';
 import { Button, Dialog, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { useCopy } from '@/hooks/use-copy';
@@ -50,7 +41,6 @@ function SetupForm({ mode, room, onClose }: { mode: MeetingSetupMode; room?: Mee
   const { t } = useTranslation();
   const navigate = useNavigate();
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
   const name = useAuth((s) => s.me?.user.displayName ?? '');
   const inWorkspace = useCreatesInPersonalWorkspace();
   const defaults = useMeetingDefaults({ personalWorkspace: inWorkspace });
@@ -112,7 +102,7 @@ function SetupForm({ mode, room, onClose }: { mode: MeetingSetupMode; room?: Mee
       )}
       <PasscodeField value={passcode} onChange={setPasscode} error={error ? t('schedule.passcodeInvalid') : undefined} />
       <MeetingOptionsForm value={settings} base={base} onChange={setSettings} personalRoom={mode === 'personal_room'} />
-      {action.isError && <FormError>{errorMessage(action.error)}</FormError>}
+      {action.isError && <FormError error={action.error} />}
       <div className="flex justify-end gap-2 pt-2">
         <Button variant="ghost" onClick={onClose}>
           {t('common.cancel')}

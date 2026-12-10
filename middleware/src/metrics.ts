@@ -53,6 +53,8 @@ export const metrics = {
   requests: new Counter({ name: 'dmeet_realtime_requests_total', help: 'Client requests', labelNames: ['method', 'outcome'] as const, registers: [registry] }),
   /** Requests refused by the per-connection rate limit. */
   rateLimited: new Counter({ name: 'dmeet_realtime_rate_limited_total', help: 'Requests refused by the rate limit', labelNames: ['method'] as const, registers: [registry] }),
+  /** Error answers by error id (about 50 values, so the number of series stays bounded). */
+  errors: new Counter({ name: 'dmeet_realtime_errors_total', help: 'Error answers by error id', labelNames: ['error_id'] as const, registers: [registry] }),
   /** Connections closed for ignoring the rate limit. */
   abusiveClosed: new Counter({ name: 'dmeet_realtime_abusive_connections_closed_total', help: 'Connections closed for flooding', registers: [registry] }),
 };

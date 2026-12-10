@@ -32,7 +32,7 @@ export function MeetingGate({ meetingId, debug }: { meetingId: string; debug: bo
       </Suspense>
     );
   if (status === 'not-found') return <MeetingUnavailable reason="not-found" />;
-  if (status === 'unreachable') return <MeetingUnavailable reason="unreachable" onRetry={access.retry} />;
+  if (status === 'unreachable') return <MeetingUnavailable reason="unreachable" onRetry={access.retry} error={access.error} />;
   if (preview?.status === 'ended') return <MeetingUnavailable reason="ended" />;
   if (preview?.status === 'cancelled') return <MeetingUnavailable reason="cancelled" />;
   return <Loading />;

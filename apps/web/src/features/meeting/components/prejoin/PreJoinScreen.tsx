@@ -2,10 +2,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import { ArrowRight, Check, KeyRound, Link2, LogIn } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useAuth, useErrorMessage, useNotifier, type MeetingAccess } from '@dmeet/shared';
+import { useAuth, useErrorDetails, useNotifier, type MeetingAccess } from '@dmeet/shared';
 import { DMeet, type JoinOptions } from '@dmeet/core';
 import { useMeeting } from '@dmeet/react';
-import { Badge, Button, buttonStyles, TextField, Typography } from '@/components/ui';
+import { Badge, Button, buttonStyles, ErrorReference, TextField, Typography } from '@/components/ui';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { DeviceSelect } from '@/components/settings/DeviceSelect';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
@@ -28,7 +28,7 @@ export interface PreJoinScreenProps {
 export function PreJoinScreen({ access, joining, error, onJoin }: PreJoinScreenProps) {
   const { t } = useTranslation();
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
+  const errorDetails = useErrorDetails();
   const meeting = useMeeting();
   const prefs = usePreferences();
   const me = useAuth((s) => s.me);
@@ -112,9 +112,12 @@ export function PreJoinScreen({ access, joining, error, onJoin }: PreJoinScreenP
             onOpenSettings={() => setSettingsOpen(true)}
           />
           {!!camera.error && (
-            <Typography variant="caption" tone="danger" role="alert" className="block">
-              {t('prejoin.previewError')}
-            </Typography>
+            <div role="alert" data-testid="preview-error">
+              <Typography variant="caption" tone="danger" className="block">
+                {errorDetails(camera.error).message}
+              </Typography>
+              <ErrorReference reference={errorDetails(camera.error).reference} />
+            </div>
           )}
           <div className="hidden gap-3 sm:grid sm:grid-cols-2">
             <DeviceSelect kind="microphone" hideLabel value={prefs.microphoneId} onValueChange={(id) => prefs.setDevice('microphoneId', id)} />
@@ -192,13 +195,15 @@ export function PreJoinScreen({ access, joining, error, onJoin }: PreJoinScreenP
               </div>
             )}
             {!!accessError && (
-              <div role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger-soft-fg" data-testid="access-error">
-                {errorMessage(accessError)}
+              <div role="alert" className="space-y-1 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger-soft-fg" data-testid="access-error">
+                <div>{errorDetails(accessError).message}</div>
+                <ErrorReference reference={errorDetails(accessError).reference} onDanger />
               </div>
             )}
             {!!error && (
-              <div role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger-soft-fg">
-                {errorMessage(error)}
+              <div role="alert" className="space-y-1 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger-soft-fg" data-testid="join-error">
+                <div>{errorDetails(error).message}</div>
+                <ErrorReference reference={errorDetails(error).reference} onDanger />
               </div>
             )}
             {!supported && (

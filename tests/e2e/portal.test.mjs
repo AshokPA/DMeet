@@ -37,7 +37,8 @@ const check = (name, ok, detail = '') => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const $ = (id) => `[data-testid="${id}"]`;
 /** 200, or "<status> <code>" for an error answer. */
-const status = (p) => p.then(() => 200).catch((e) => `${e.status} ${e.code}`);
+/** '403 invitation-required 10102': the status, the legacy code and the error id of a refusal. */
+const status = (p) => p.then(() => 200).catch((e) => `${e.status} ${e.code} ${e.errorId}`);
 const tokenOf = (link) => link.split('/').pop();
 const local = (link) => link.replace(/^https?:\/\/[^/]+/, BASE);
 
@@ -115,9 +116,9 @@ try {
     users.splice(users.indexOf(v), 1);
   }
   check(
-    'Registering without a token is refused (403 invitation-required)',
+    'Registering without a token is refused (403 invitation-required 10102)',
     (await status(call('POST', '/auth/register', { body: { displayName: 'No Invite', email: `noinvite-${RUN}@example.test`, password: 'no-invite-pass' } }))) ===
-      '403 invitation-required',
+      '403 invitation-required 10102',
   );
   check('POST /orgs is gone (404)', (await status(call('POST', '/orgs', { body: { name: 'Nope Inc' } }))).startsWith('404'));
 
@@ -220,8 +221,25 @@ try {
   check('Guest is asked for the passcode', await has(guest, $('meeting-passcode-input')));
   await type(guest, $('display-name'), 'Gina Guest');
   await type(guest, $('meeting-passcode-input'), 'wrong1');
+  // The ref under the error is the API's x-request-id of the refused /join-ticket answer.
+  let ticketRequestId = null;
+  guest.page.on('response', (r) => {
+    if (r.url().includes('/join-ticket') && r.status() >= 400) ticketRequestId = r.headers()['x-request-id'] ?? null;
+  });
   await guest.page.click($('join-button'));
   check('Wrong passcode is refused', await waitFor(guest, () => /passcode is not right/.test(document.querySelector('[data-testid="access-error"]')?.textContent ?? '')));
+  check(
+    'The passcode error shows Error 20107 with the request ref',
+    await waitFor(guest, () => {
+      const el = document.querySelector('[data-testid="access-error"] [data-testid="error-ref"]');
+      return el?.getAttribute('data-error-id') === '20107' && /^[0-9A-HJKMNP-TV-Z]{10}$/.test(el.getAttribute('data-ref') ?? '');
+    }),
+  );
+  {
+    const shown = await guest.page.$eval('[data-testid="access-error"] [data-testid="error-ref"]', (el) => el.getAttribute('data-ref')).catch(() => null);
+    check('The shown ref is the x-request-id of the refused request', !!shown && shown === ticketRequestId, `${shown} vs ${ticketRequestId}`);
+  }
+  await shot(guest, 'passcode-error-ref');
   // The refused passcode is a 403 the browser logs; that's expected here.
   await guest.browser.close();
   users.splice(users.indexOf(guest), 1);
@@ -439,18 +457,18 @@ try {
   }
   check('Platform shows the Super admin, and staff can no longer re-invite', claimed?.ownerName === OWNER.name && claimed.claimable === false, JSON.stringify(claimed));
   check(
-    'Staff resending after the claim get 409',
-    (await status(call('POST', `/platform/companies/${orgId}/owner-invitation`, { body: { email: OUTSIDER.email }, ...asStaff }))).startsWith('409'),
+    'Staff resending after the claim get 409 (14001)',
+    (await status(call('POST', `/platform/companies/${orgId}/owner-invitation`, { body: { email: OUTSIDER.email }, ...asStaff }))) === '409 conflict 14001',
   );
   {
     const probe = await call('POST', `/orgs/${orgId}/invitations`, { body: { email: `probe-${RUN}@example.test` }, token: ownerAuth.accessToken });
     check(
-      'A member invitation with a company name is refused (400 invalid-request)',
+      'A member invitation with a company name is refused (400 invalid-request 10103)',
       (await status(
         call('POST', '/auth/register', {
           body: { displayName: 'Probe', email: `probe-${RUN}@example.test`, password: 'probe-pass-123', inviteToken: tokenOf(probe.link), companyName: 'Hijack Inc' },
         }),
-      )) === '400 invalid-request',
+      )) === '400 invalid-request 10103',
     );
     check('A member invitation lasts 48 hours', Math.abs(Date.parse(probe.expiresAt) - Date.parse(probe.createdAt) - 48 * 3_600_000) < 5000);
   }
@@ -592,13 +610,12 @@ try {
   const ownerMember = (await call('GET', `/orgs/${orgId}/members?q=${encodeURIComponent('Olivia')}`, asOwner)).items.find((m) => m.isOwner);
   check(
     "An Admin can't change the Super admin's role (403)",
-    (await status(call('PATCH', `/orgs/${orgId}/members/${ownerMember.id}`, { body: { roleId: employeeRole.id }, token: memberAdmin.accessToken }))).startsWith('403'),
+    (await status(call('PATCH', `/orgs/${orgId}/members/${ownerMember.id}`, { body: { roleId: employeeRole.id }, token: memberAdmin.accessToken }))) === '403 forbidden 11104',
   );
   check(
     'Only the Super admin can transfer the seat (403)',
-    (await status(call('POST', `/orgs/${orgId}/owner/transfer`, { body: { memberId: memberRow.id, password: MEMBER.password }, token: memberAdmin.accessToken }))).startsWith(
-      '403',
-    ),
+    (await status(call('POST', `/orgs/${orgId}/owner/transfer`, { body: { memberId: memberRow.id, password: MEMBER.password }, token: memberAdmin.accessToken }))) ===
+      '403 forbidden 11106',
   );
 
   // Someone holding "Team lead" (no roles.manage) can't make roles; the role can't go while held.
@@ -610,9 +627,9 @@ try {
   check('The Team lead joined with that role', leadAuth.me.memberships.find((m) => m.orgId === orgId)?.roleRef?.id === lead.id);
   check(
     'A Team lead gets 403 creating a role',
-    (await status(call('POST', `/orgs/${orgId}/roles`, { body: { name: 'Sneaky', permissions: [] }, token: leadToken }))).startsWith('403'),
+    (await status(call('POST', `/orgs/${orgId}/roles`, { body: { name: 'Sneaky', permissions: [] }, token: leadToken }))) === '403 forbidden 11003',
   );
-  check('Deleting a role people hold is refused (role-in-use)', (await status(call('DELETE', `/orgs/${orgId}/roles/${lead.id}`, asOwner))).endsWith('role-in-use'));
+  check('Deleting a role people hold is refused (role-in-use)', (await status(call('DELETE', `/orgs/${orgId}/roles/${lead.id}`, asOwner))) === '409 role-in-use 11209');
   await owner.page.goto(`${BASE}/app/roles`);
   await owner.page.waitForSelector(`[data-role-name="Team lead"] ${$('role-delete')}`);
   await owner.page.click(`[data-role-name="Team lead"] ${$('role-delete')}`);
@@ -626,17 +643,17 @@ try {
   // ------------------------------------------------------------ DMeet staff permissions
   check(
     'A company Admin creating a company gets 403',
-    (await status(call('POST', '/platform/companies', { body: { name: 'Sneaky Co', ownerEmail: OUTSIDER.email }, token: memberAdmin.accessToken }))).startsWith('403'),
+    (await status(call('POST', '/platform/companies', { body: { name: 'Sneaky Co', ownerEmail: OUTSIDER.email }, token: memberAdmin.accessToken }))) === '403 forbidden 11003',
   );
   check(
-    'Staff re-inviting the Super admin of a company with people get 409',
-    (await status(call('POST', `/platform/companies/${orgId}/owner-invitation`, { body: { email: OUTSIDER.email }, ...asStaff }))).startsWith('409'),
+    'Staff re-inviting the Super admin of a company with people get 409 (14001)',
+    (await status(call('POST', `/platform/companies/${orgId}/owner-invitation`, { body: { email: OUTSIDER.email }, ...asStaff }))) === '409 conflict 14001',
   );
   {
     const personal = memberAdmin.me.memberships.find((m) => m.orgType === 'personal').orgId;
     check(
       'Staff re-inviting in a personal workspace get 404',
-      (await status(call('POST', `/platform/companies/${personal}/owner-invitation`, { body: { email: OUTSIDER.email }, ...asStaff }))).startsWith('404'),
+      (await status(call('POST', `/platform/companies/${personal}/owner-invitation`, { body: { email: OUTSIDER.email }, ...asStaff }))) === '404 not-found 11006',
     );
   }
   // grant-admin and --revoke on a throwaway account (made with the CLI, as it has no invitation).
@@ -715,7 +732,7 @@ try {
   // ------------------------------------------------------------ handing over the Super admin seat
   check(
     'A wrong password is refused (password-wrong)',
-    (await status(call('POST', `/orgs/${orgId}/owner/transfer`, { body: { memberId: memberRow.id, password: 'not-my-password' }, ...asOwner }))).endsWith('password-wrong'),
+    (await status(call('POST', `/orgs/${orgId}/owner/transfer`, { body: { memberId: memberRow.id, password: 'not-my-password' }, ...asOwner }))) === '403 password-wrong 10104',
   );
   await owner.page.goto(`${BASE}/app/company`);
   await owner.page.waitForSelector($('transfer-owner'));

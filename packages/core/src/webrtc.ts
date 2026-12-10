@@ -1,4 +1,5 @@
-import { DMeetError } from './errors.js';
+import { WEBRTC_NOT_SUPPORTED } from './error-ids.js';
+import { fail } from './errors.js';
 
 /**
  * The WebRTC APIs the SDK uses. Browsers provide them globally.
@@ -24,11 +25,7 @@ export function resolveWebRTC(overrides: Partial<WebRTCImplementation> = {}): We
     .filter(([, v]) => !v)
     .map(([k]) => k);
   if (missing.length) {
-    throw new DMeetError(
-      'webrtc-not-supported',
-      `WebRTC is not available here (missing ${missing.join(', ')}). ` +
-        'In a browser, serve the page over https or localhost. On React Native, pass `webrtc` from react-native-webrtc.',
-    );
+    throw fail(WEBRTC_NOT_SUPPORTED, { params: { missing: missing.join(', ') } });
   }
   return impl as WebRTCImplementation;
 }

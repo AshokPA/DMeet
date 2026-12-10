@@ -3,7 +3,7 @@ import { defineConfig } from 'tsup';
 export default defineConfig([
   // npm package: ES modules + CommonJS + type definitions
   {
-    entry: { index: 'src/index.ts', protocol: 'src/protocol.ts' },
+    entry: { index: 'src/index.ts', protocol: 'src/protocol.ts', errors: 'src/error-ids.ts' },
     format: ['esm', 'cjs'],
     dts: true,
     sourcemap: true,

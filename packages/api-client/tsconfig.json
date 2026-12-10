@@ -8,7 +8,12 @@
     ],
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "isolatedModules": true
+    "isolatedModules": true,
+    "paths": {
+      "@dmeet/core/errors": [
+        "../core/src/error-ids.ts"
+      ]
+    }
   },
   "include": [
     "src"

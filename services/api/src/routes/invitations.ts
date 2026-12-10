@@ -8,7 +8,8 @@ import { audit } from '../lib/audit.js';
 import { requireAuth, signAccessToken, type OrgAuth } from '../lib/auth.js';
 import { roleOrEmployee, roleRef } from '../lib/company.js';
 import { sha256 } from '../lib/crypto.js';
-import { ApiError, notFound, parse } from '../lib/errors.js';
+import { ALREADY_A_MEMBER, INVITATION_NOT_FOUND } from '@dmeet/core/errors';
+import { ApiError, parse } from '../lib/errors.js';
 import { createInvitation, invitationDto, joinWithInvitation, queueInvitationEmail, type InvitationRow } from '../lib/invitations.js';
 import { meResponse } from '../lib/me.js';
 import { activeCompany, perUserLimit, type OrgParams } from '../lib/org-scope.js';
@@ -29,7 +30,7 @@ async function assertNotMember(tx: DbOrTx, orgId: string, email: string) {
     .from(orgMembers)
     .innerJoin(users, eq(users.id, orgMembers.userId))
     .where(and(eq(orgMembers.orgId, orgId), eq(users.email, email)));
-  if (existing?.status === 'active') throw new ApiError('conflict', `${email} is already a member.`);
+  if (existing?.status === 'active') throw new ApiError(ALREADY_A_MEMBER, { params: { email } });
 }
 
 /** Member invitations of the active company (send, list, resend, revoke) and the invitation link itself (preview, accept). */
@@ -90,14 +91,14 @@ export async function invitationRoutes(app: FastifyInstance, deps: Deps) {
   /** A new link for a pending (or lapsed) invitation: a fresh 48 hours, and the old link stops working. */
   app.post<IdParams>('/orgs/:orgId/invitations/:id/resend', { config: inviteLimit }, async (req, reply) => {
     const auth = activeCompany(req, 'members.manage');
-    if (!isUuid(req.params.id)) throw notFound('That invitation');
+    if (!isUuid(req.params.id)) throw new ApiError(INVITATION_NOT_FOUND);
     const result = await db.transaction(async (tx) => {
       const [old] = await tx
         .select()
         .from(orgInvitations)
         .where(and(eq(orgInvitations.id, req.params.id), eq(orgInvitations.orgId, auth.orgId), eq(orgInvitations.grantsOwner, false), eq(orgInvitations.status, 'pending')))
         .for('update');
-      if (!old) throw notFound('That invitation');
+      if (!old) throw new ApiError(INVITATION_NOT_FOUND);
       const role = await roleOrEmployee(tx, auth.orgId, old.roleId);
       assertCanGrant(auth, { userId: null, isOwner: false }, null, role);
       await assertNotMember(tx, auth.orgId, old.email);
@@ -118,13 +119,13 @@ export async function invitationRoutes(app: FastifyInstance, deps: Deps) {
 
   app.delete<IdParams>('/orgs/:orgId/invitations/:id', async (req, reply) => {
     const auth = activeCompany(req, 'members.manage');
-    if (!isUuid(req.params.id)) throw notFound('That invitation');
+    if (!isUuid(req.params.id)) throw new ApiError(INVITATION_NOT_FOUND);
     const [row] = await db
       .update(orgInvitations)
       .set({ status: 'revoked' })
       .where(and(eq(orgInvitations.id, req.params.id), eq(orgInvitations.orgId, auth.orgId), eq(orgInvitations.status, 'pending'), eq(orgInvitations.grantsOwner, false)))
       .returning({ id: orgInvitations.id });
-    if (!row) throw notFound('That invitation');
+    if (!row) throw new ApiError(INVITATION_NOT_FOUND);
     await audit(db, req, { orgId: auth.orgId, actorUserId: auth.user.id, action: 'invitation.revoked', targetType: 'invitation', targetId: row.id });
     return reply.code(204).send();
   });
@@ -151,7 +152,7 @@ export async function invitationRoutes(app: FastifyInstance, deps: Deps) {
     const body = parse(acceptInvitationSchema, req.body);
     const { i } = await findInvitation(req.params.token);
     const decision = registrationDecision({ mode: config.registrationMode, hasToken: true, invitation: i, email: auth.user.email, companyName: body.companyName });
-    if (!decision.ok) throw new ApiError(decision.code, decision.code === 'forbidden' ? `${decision.message} Sign in with that email.` : decision.message);
+    if (!decision.ok) throw new ApiError(decision.error, { params: decision.params });
     const joined = await db.transaction(async (tx) => {
       const joined = await joinWithInvitation(tx, i, auth.user.id, { companyName: body.companyName });
       await tx.update(authSessions).set({ activeOrgId: i.orgId }).where(eq(authSessions.id, auth.sessionId));
@@ -179,7 +180,7 @@ export async function invitationRoutes(app: FastifyInstance, deps: Deps) {
       .innerJoin(organizations, eq(organizations.id, orgInvitations.orgId))
       .leftJoin(orgRoles, eq(orgRoles.id, orgInvitations.roleId))
       .where(eq(orgInvitations.tokenHash, sha256(token)));
-    if (!rows[0]) throw notFound('That invitation');
+    if (!rows[0]) throw new ApiError(INVITATION_NOT_FOUND);
     return rows[0];
   }
 

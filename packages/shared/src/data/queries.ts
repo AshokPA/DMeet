@@ -239,7 +239,7 @@ export function useUpdateMeeting(id: string, cb: Callbacks<MeetingDto> = {}) {
     },
     onError: (err) => {
       // Someone else saved first: fetch their version, so the next try starts from it.
-      if ((err as { code?: string }).code === 'conflict') void queryClient.invalidateQueries({ queryKey: queryKeys.meeting(id) });
+      if ((err as { errorId?: number }).errorId === 12002) void queryClient.invalidateQueries({ queryKey: queryKeys.meeting(id) });
     },
   });
 }

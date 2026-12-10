@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Building2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PLATFORM_MEETING_DEFAULTS, type MeetingSettingsPatch } from '@dmeet/contracts';
-import { useAuth, useErrorMessage, useIsOwner, useNotifier, useOrg, useUpdateOrg } from '@dmeet/shared';
+import { useAuth, useIsOwner, useNotifier, useOrg, useUpdateOrg } from '@dmeet/shared';
 import { Button, Card, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { PageHeader } from '../PortalLayout';
@@ -19,7 +19,6 @@ export function CompanyPage() {
 function CompanySettings({ orgId }: { orgId: string }) {
   const { t } = useTranslation();
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
   const org = useOrg(orgId);
   const isOwner = useIsOwner();
   const [name, setName] = useState('');
@@ -54,7 +53,7 @@ function CompanySettings({ orgId }: { orgId: string }) {
             </div>
             <MeetingOptionsForm value={defaults} base={PLATFORM_MEETING_DEFAULTS} onChange={setDefaults} />
           </Card>
-          {save.isError && <FormError>{errorMessage(save.error)}</FormError>}
+          {save.isError && <FormError error={save.error} />}
           <div>
             <Button type="submit" loading={save.isPending} disabled={name.trim().length < 2} data-testid="company-save">
               {t('portal.save')}

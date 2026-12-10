@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Building2, Check, Copy, RotateCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { PlatformOrgDto } from '@dmeet/contracts';
-import { useCreateCompany, useErrorMessage, useNotifier, useRevokeOwnerInvitation, useSendOwnerInvitation } from '@dmeet/shared';
+import { useCreateCompany, useNotifier, useRevokeOwnerInvitation, useSendOwnerInvitation } from '@dmeet/shared';
 import { Button, Dialog, TextField } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { useCopy } from '@/hooks/use-copy';
@@ -38,7 +38,6 @@ function OwnerLink({ link, onClose }: { link: string; onClose: () => void }) {
 export function NewCompanyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const create = useCreateCompany({ onSuccess: () => notifier.success(t('platform.created')) });
@@ -70,7 +69,7 @@ export function NewCompanyDialog({ open, onClose }: { open: boolean; onClose: ()
             dir="ltr"
             data-testid="platform-owner-email"
           />
-          {create.isError && <FormError>{errorMessage(create.error)}</FormError>}
+          {create.isError && <FormError error={create.error} />}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={close}>
               {t('common.cancel')}
@@ -98,7 +97,6 @@ export function OwnerInviteDialog({ org, onClose }: { org: PlatformOrgDto | null
 function OwnerInviteForm({ org, onClose }: { org: PlatformOrgDto; onClose: () => void }) {
   const { t } = useTranslation();
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
   const [email, setEmail] = useState(org.ownerInvitation?.email ?? '');
   const send = useSendOwnerInvitation({ onSuccess: () => notifier.success(t('platform.sent')) });
   const withdraw = useRevokeOwnerInvitation({
@@ -126,7 +124,7 @@ function OwnerInviteForm({ org, onClose }: { org: PlatformOrgDto; onClose: () =>
         autoFocus
         data-testid="platform-resend-email"
       />
-      {failed && <FormError>{errorMessage(failed)}</FormError>}
+      {failed && <FormError error={failed} />}
       <div className="flex flex-wrap justify-end gap-2">
         {org.ownerInvitation && (
           <Button variant="danger-soft" loading={withdraw.isPending} onClick={() => withdraw.mutate(org.id)} className="me-auto" data-testid="platform-withdraw-owner">

@@ -1,5 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import { IDEMPOTENCY_HEADER } from '@dmeet/contracts';
+import { CREATE_STILL_RUNNING } from '@dmeet/core/errors';
 import { ApiError } from './errors.js';
 import type { Valkey } from './valkey.js';
 
@@ -21,7 +22,7 @@ export async function idempotent<T>(valkey: Valkey, key: string | null, create: 
     const first = await valkey.redis.set(key, 'pending', 'EX', IDEMPOTENCY_TTL_SEC, 'NX');
     if (first !== 'OK') {
       const earlier = await valkey.redis.get(key);
-      if (!earlier || earlier === 'pending') throw new ApiError('conflict', 'This is still being created. Try again in a moment.');
+      if (!earlier || earlier === 'pending') throw new ApiError(CREATE_STILL_RUNNING);
       return replay(earlier);
     }
   }

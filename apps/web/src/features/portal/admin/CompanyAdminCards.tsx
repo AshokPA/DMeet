@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Crown, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useAuth, useErrorMessage, useMembers, useNotifier, useTransferOwnership } from '@dmeet/shared';
+import { useAuth, useMembers, useNotifier, useTransferOwnership } from '@dmeet/shared';
 import { Button, Card, Dialog, Select, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 
@@ -42,7 +42,6 @@ export function OwnerCard({ orgId, orgName }: { orgId: string; orgName: string }
 function TransferForm({ orgId, onClose }: { orgId: string; onClose: () => void }) {
   const { t } = useTranslation();
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
   const me = useAuth((s) => s.me)!;
   // Admins are few: the first page of the directory holds them in any real company; search narrows it.
   const members = useMembers(orgId);
@@ -79,7 +78,7 @@ function TransferForm({ orgId, onClose }: { orgId: string; onClose: () => void }
         onChange={(e) => setPassword(e.target.value)}
         data-testid="transfer-password"
       />
-      {transfer.isError && <FormError>{errorMessage(transfer.error)}</FormError>}
+      {transfer.isError && <FormError error={transfer.error} />}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>
           {t('common.cancel')}

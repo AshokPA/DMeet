@@ -2,7 +2,8 @@ import { and, eq } from 'drizzle-orm';
 import { EMPLOYEE_DEFAULT_PERMISSIONS, type BuiltInRoleKey, type RoleRefDto } from '@dmeet/contracts';
 import { orgMembers, orgRoles, organizations } from '@dmeet/db';
 import { slugify } from './crypto.js';
-import { notFound } from './errors.js';
+import { ROLE_NOT_FOUND } from '@dmeet/core/errors';
+import { ApiError } from './errors.js';
 import type { DbOrTx, Tx } from './personal-workspace.js';
 
 export type RoleRow = typeof orgRoles.$inferSelect;
@@ -35,7 +36,7 @@ export async function builtInRole(tx: DbOrTx, orgId: string, key: BuiltInRoleKey
     .select()
     .from(orgRoles)
     .where(and(eq(orgRoles.orgId, orgId), eq(orgRoles.key, key)));
-  if (!role) throw notFound('That role');
+  if (!role) throw new ApiError(ROLE_NOT_FOUND);
   return role;
 }
 
@@ -46,7 +47,7 @@ export async function roleOrEmployee(tx: DbOrTx, orgId: string, roleId: string |
     .select()
     .from(orgRoles)
     .where(and(eq(orgRoles.id, roleId), eq(orgRoles.orgId, orgId)));
-  if (!role) throw notFound('That role');
+  if (!role) throw new ApiError(ROLE_NOT_FOUND);
   return role;
 }
 

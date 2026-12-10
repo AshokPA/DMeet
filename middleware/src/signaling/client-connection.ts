@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { WebSocket } from 'ws';
 import type { EventMessage, EventName, Events, ResponseMessage } from '@dmeet/core/protocol';
+import { MEETING_SERVER_INTERNAL, TOO_MANY_MEETING_REQUESTS } from '@dmeet/core/errors';
+import { newRef } from '@dmeet/contracts';
 import { RequestError } from '../errors.js';
 import type { Meeting } from '../meetings/meeting.js';
 import type { Participant } from '../meetings/participant.js';
@@ -112,7 +114,8 @@ export class ClientConnection {
     }
     const { id, method } = msg;
     if (!this.allow(method)) {
-      this.respond({ type: 'response', id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down and try again.' } });
+      // No ref and no log line: a flood must not grow the logs (the metrics count it).
+      this.respond({ type: 'response', id, ok: false, error: RATE_LIMITED.toWire() });
       return;
     }
     const started = Date.now();
@@ -122,11 +125,16 @@ export class ClientConnection {
       this.respond({ type: 'response', id, ok: true, result } as ResponseMessage);
       if (method !== 'trickle') this.log.debug({ method, ms: Date.now() - started }, 'request ok');
     } catch (err) {
-      const error = err instanceof RequestError ? { code: err.code, message: err.message } : { code: 'internal-error' as const, message: 'Something went wrong on the server.' };
+      const error = err instanceof RequestError ? err : new RequestError(MEETING_SERVER_INTERNAL, { cause: err });
+      // The ref goes to the client and into this log line, so support can find one from the other.
+      const ref = newRef();
       metrics.requests.inc({ method: metricMethod(method), outcome: error.code });
-      if (!(err instanceof RequestError)) this.log.error({ err, method }, 'request failed');
-      else this.log.info({ method, code: err.code }, err.message);
-      this.respond({ type: 'response', id, ok: false, error });
+      metrics.errors.inc({ error_id: String(error.errorId) });
+      const fields = { method: method.slice(0, 64), errorId: error.errorId, code: error.code, ref };
+      // Params aren't logged (they can hold names); the cause is internal detail for support only.
+      if (!(err instanceof RequestError)) this.log.error({ ...fields, err }, 'request failed');
+      else this.log.info({ ...fields, ...(error.cause === undefined ? {} : { cause: String(error.cause) }) }, error.def.message);
+      this.respond({ type: 'response', id, ok: false, error: error.toWire(ref) });
     }
   }
 
@@ -169,6 +177,9 @@ export class ClientConnection {
     this.waitingIn = null;
   }
 }
+
+/** The answer to a request the rate limit refused. */
+const RATE_LIMITED = new RequestError(TOO_MANY_MEETING_REQUESTS);
 
 /** Known method names only, so a client sending made-up names can't create endless metric series. */
 function metricMethod(method: string): string {

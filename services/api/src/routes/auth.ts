@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { audit } from '../lib/audit.js';
 import { clearRefreshCookie, createSession, REFRESH_COOKIE, rotateRefreshToken, setRefreshCookie, signAccessToken } from '../lib/auth.js';
 import { fakeVerify, hashPassword, sha256, verifyPassword } from '../lib/crypto.js';
+import { ACCOUNT_DEACTIVATED, ACCOUNT_EXISTS, ACCOUNT_NOT_ACTIVE, WRONG_EMAIL_OR_PASSWORD } from '@dmeet/core/errors';
 import { ApiError, parse } from '../lib/errors.js';
 import { joinWithInvitation } from '../lib/invitations.js';
 import { meResponse, memberships, pickOrg } from '../lib/me.js';
@@ -15,7 +16,7 @@ import { ensurePersonalWorkspace } from '../lib/personal-workspace.js';
 import { registrationDecision } from '../lib/registration.js';
 
 const authLimit = { rateLimit: { max: 10, timeWindow: '1 minute' } };
-const accountExists = () => new ApiError('conflict', 'An account with this email already exists. Sign in instead.');
+const accountExists = () => new ApiError(ACCOUNT_EXISTS);
 
 export async function authRoutes(app: FastifyInstance, { db }: Deps) {
   /** Public: whether an account can be made without an invitation (the sign-up page shows "invitation needed"). */
@@ -34,7 +35,7 @@ export async function authRoutes(app: FastifyInstance, { db }: Deps) {
     const body = parse(registerSchema, req.body);
     const invitation = body.inviteToken ? ((await db.query.orgInvitations.findFirst({ where: eq(orgInvitations.tokenHash, sha256(body.inviteToken)) })) ?? null) : null;
     const decision = registrationDecision({ mode: config.registrationMode, hasToken: !!body.inviteToken, invitation, email: body.email, companyName: body.companyName });
-    if (!decision.ok) throw new ApiError(decision.code, decision.message);
+    if (!decision.ok) throw new ApiError(decision.error, { params: decision.params });
     // Only after the invitation checks out, so this can't be used to find out which emails have accounts.
     const exists = await db.query.users.findFirst({ where: eq(users.email, body.email), columns: { id: true } });
     if (exists) throw accountExists();
@@ -74,8 +75,9 @@ export async function authRoutes(app: FastifyInstance, { db }: Deps) {
     const user = await db.query.users.findFirst({ where: eq(users.email, body.email) });
     const account = user ? await db.query.authAccounts.findFirst({ where: and(eq(authAccounts.userId, user.id), eq(authAccounts.provider, 'password')) }) : null;
     const ok = account?.passwordHash ? await verifyPassword(account.passwordHash, body.password) : await fakeVerify();
-    if (!user || !ok) throw new ApiError('unauthorized', 'The email or password is not right.');
-    if (user.status !== 'active') throw new ApiError('forbidden', 'This account is deactivated.');
+    // One answer for both, so nobody can find out which emails have an account; the log says which.
+    if (!user || !ok) throw new ApiError(WRONG_EMAIL_OR_PASSWORD, { cause: user ? 'wrong password' : 'unknown email' });
+    if (user.status !== 'active') throw new ApiError(ACCOUNT_DEACTIVATED);
 
     const orgId = pickOrg(await memberships(db, user.id), user.lastActiveOrgId);
     const [updated] = await db.update(users).set({ lastLoginAt: new Date(), lastActiveOrgId: orgId }).where(eq(users.id, user.id)).returning();
@@ -92,7 +94,7 @@ export async function authRoutes(app: FastifyInstance, { db }: Deps) {
     if (!req.cookies[REFRESH_COOKIE]) return reply.code(204).send();
     const { session, refreshToken } = await rotateRefreshToken(db, req.cookies[REFRESH_COOKIE]);
     const user = await db.query.users.findFirst({ where: eq(users.id, session.userId) });
-    if (!user || user.status !== 'active') throw new ApiError('unauthorized', 'Please sign in again.');
+    if (!user || user.status !== 'active') throw new ApiError(ACCOUNT_NOT_ACTIVE);
     if (refreshToken) setRefreshCookie(reply, refreshToken);
     const orgId = pickOrg(await memberships(db, user.id), session.activeOrgId);
     const token = await signAccessToken(user.id, session.id, orgId);

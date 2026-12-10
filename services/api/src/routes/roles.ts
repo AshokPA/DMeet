@@ -17,7 +17,8 @@ import type { Deps } from '../app.js';
 import { audit } from '../lib/audit.js';
 import type { OrgAuth } from '../lib/auth.js';
 import { builtInRole, type RoleRow } from '../lib/company.js';
-import { ApiError, forbidden, notFound, parse } from '../lib/errors.js';
+import * as E from '@dmeet/core/errors';
+import { ApiError, parse } from '../lib/errors.js';
 import { idempotencyKey, idempotent } from '../lib/idempotency.js';
 import { activeCompany, FOREIGN_KEY_VIOLATION, perUserLimit, pgCode, UNIQUE_VIOLATION, type OrgParams } from '../lib/org-scope.js';
 import type { DbOrTx, Tx } from '../lib/personal-workspace.js';
@@ -25,7 +26,7 @@ import type { DbOrTx, Tx } from '../lib/personal-workspace.js';
 type RoleParams = { Params: { orgId: string; roleId: string } };
 const writeLimit = perUserLimit(30, '1 minute');
 const sameRoleVersion = (updatedAt: string) => sql`date_trunc('milliseconds', ${orgRoles.updatedAt}) = ${updatedAt}::timestamptz`;
-const nameTaken = () => new ApiError('conflict', 'A role with this name already exists, or the name is reserved.');
+const nameTaken = () => new ApiError(E.ROLE_NAME_TAKEN);
 /** Built-in first (Admin, Employee), then custom roles by name. */
 const order = (r: RoleRow) => (r.key === 'admin' ? '0' : r.key === 'employee' ? '1' : `2${r.name.toLowerCase()}`);
 
@@ -53,13 +54,13 @@ async function memberCounts(db: DbOrTx, orgId: string) {
 }
 
 async function lockRole(tx: Tx, orgId: string, roleId: string): Promise<RoleRow> {
-  if (!/^[0-9a-f-]{36}$/.test(roleId)) throw notFound('That role');
+  if (!/^[0-9a-f-]{36}$/.test(roleId)) throw new ApiError(E.ROLE_NOT_FOUND);
   const [role] = await tx
     .select()
     .from(orgRoles)
     .where(and(eq(orgRoles.id, roleId), eq(orgRoles.orgId, orgId)))
     .for('update');
-  if (!role) throw notFound('That role');
+  if (!role) throw new ApiError(E.ROLE_NOT_FOUND);
   return role;
 }
 
@@ -75,7 +76,7 @@ export async function roleRoutes(app: FastifyInstance, deps: Deps) {
 
   app.get<OrgParams>('/orgs/:orgId/roles', async (req) => {
     const auth = activeCompany(req);
-    if (!(['members.view', 'members.manage', 'roles.manage'] as const).some((p) => auth.permissions.includes(p))) throw forbidden('Your role does not allow this.');
+    if (!(['members.view', 'members.manage', 'roles.manage'] as const).some((p) => auth.permissions.includes(p))) throw new ApiError(E.PERMISSION_MISSING);
     const [roles, counts] = await Promise.all([db.select().from(orgRoles).where(eq(orgRoles.orgId, auth.orgId)), memberCounts(db, auth.orgId)]);
     return roles.sort((a, b) => order(a).localeCompare(order(b))).map((r) => roleDto(auth, r, counts.get(r.id) ?? 0));
   });
@@ -85,13 +86,13 @@ export async function roleRoutes(app: FastifyInstance, deps: Deps) {
     const body = parse(createRoleSchema, req.body);
     if (isReservedRoleName(body.name)) throw nameTaken();
     if (!canEditRole({ actorIsOwner: auth.isOwner, actorPermissions: auth.permissions, roleKey: null, currentPermissions: [], nextPermissions: body.permissions }))
-      throw forbidden('A role can only hold permissions you have yourself.');
+      throw new ApiError(E.ROLE_PERMISSIONS_EXCEED_YOURS);
     const replay = async (id: string) => {
       const [r] = await db
         .select()
         .from(orgRoles)
         .where(and(eq(orgRoles.id, id), eq(orgRoles.orgId, auth.orgId)));
-      if (!r) throw notFound('That role');
+      if (!r) throw new ApiError(E.ROLE_NOT_FOUND);
       return roleDto(auth, r, 0);
     };
     const dto = await idempotent(
@@ -104,7 +105,7 @@ export async function roleRoutes(app: FastifyInstance, deps: Deps) {
               .select({ n: count() })
               .from(orgRoles)
               .where(and(eq(orgRoles.orgId, auth.orgId), isNull(orgRoles.key)));
-            if ((custom?.n ?? 0) >= MAX_CUSTOM_ROLES) throw new ApiError('limit-reached', `A company can have at most ${MAX_CUSTOM_ROLES} custom roles.`);
+            if ((custom?.n ?? 0) >= MAX_CUSTOM_ROLES) throw new ApiError(E.CUSTOM_ROLE_LIMIT, { params: { max: MAX_CUSTOM_ROLES } });
             const [row] = await tx
               .insert(orgRoles)
               .values({ orgId: auth.orgId, key: null, name: body.name, description: body.description ?? null, permissions: body.permissions, createdByUserId: auth.user.id })
@@ -140,13 +141,13 @@ export async function roleRoutes(app: FastifyInstance, deps: Deps) {
           .select({ id: orgRoles.id })
           .from(orgRoles)
           .where(and(eq(orgRoles.id, role.id), sameRoleVersion(body.updatedAt)));
-        if (!same) throw new ApiError('conflict', 'Someone else changed this role. Reload and try again.');
+        if (!same) throw new ApiError(E.ROLE_CHANGED_MEANWHILE);
         const current = rolePermissions(role);
         const next = body.permissions ?? current;
         if (!canEditRole({ actorIsOwner: auth.isOwner, actorPermissions: auth.permissions, roleKey: role.key, currentPermissions: current, nextPermissions: next }))
-          throw forbidden(role.key === 'admin' ? 'The Admin role always has every permission.' : 'A role can only hold permissions you have yourself.');
+          throw new ApiError(role.key === 'admin' ? E.ADMIN_ROLE_FIXED : E.ROLE_PERMISSIONS_EXCEED_YOURS);
         const renames = (body.name !== undefined && body.name !== role.name) || (body.description !== undefined && body.description !== role.description);
-        if (role.key && renames) throw forbidden('Built-in roles keep their name.');
+        if (role.key && renames) throw new ApiError(E.BUILT_IN_ROLE_NAME_FIXED);
         if (body.name !== undefined && body.name !== role.name && isReservedRoleName(body.name)) throw nameTaken();
         const [updated] = await tx
           .update(orgRoles)
@@ -186,17 +187,17 @@ export async function roleRoutes(app: FastifyInstance, deps: Deps) {
       .transaction(async (tx) => {
         const role = await lockRole(tx, auth.orgId, req.params.roleId);
         const current = rolePermissions(role);
-        if (role.key) throw forbidden('Built-in roles can’t be deleted.');
+        if (role.key) throw new ApiError(E.BUILT_IN_ROLE_UNDELETABLE);
         if (!canEditRole({ actorIsOwner: auth.isOwner, actorPermissions: auth.permissions, roleKey: role.key, currentPermissions: current, nextPermissions: current }))
-          throw forbidden('You can only delete roles whose permissions you have yourself.');
+          throw new ApiError(E.ROLE_DELETE_EXCEEDS_YOURS);
         const [held] = await tx.select({ n: count() }).from(orgMembers).where(eq(orgMembers.roleId, role.id));
         const people = held?.n ?? 0;
         const target = reassignTo ? await lockRole(tx, auth.orgId, reassignTo) : null;
-        if (target?.id === role.id) throw new ApiError('invalid-request', 'Choose a different role to move people to.');
+        if (target?.id === role.id) throw new ApiError(E.ROLE_REASSIGN_SAME_ROLE);
         if (people) {
-          if (!target) throw new ApiError('role-in-use', `${people} people have this role. Choose a role to move them to first.`);
-          if (!auth.permissions.includes('members.manage')) throw forbidden('Moving people to another role needs permission to manage people.');
-          if (!auth.isOwner && !isSubset(rolePermissions(target), auth.permissions)) throw forbidden('You can only move people to a role whose permissions you have yourself.');
+          if (!target) throw new ApiError(E.ROLE_IN_USE, { params: { count: people } });
+          if (!auth.permissions.includes('members.manage')) throw new ApiError(E.ROLE_REASSIGN_NEEDS_MANAGE);
+          if (!auth.isOwner && !isSubset(rolePermissions(target), auth.permissions)) throw new ApiError(E.ROLE_REASSIGN_TARGET_EXCEEDS_YOURS);
           await tx
             .update(orgMembers)
             .set({ roleId: target.id, role: legacyRole(false, target.key), updatedAt: new Date() })
@@ -213,7 +214,7 @@ export async function roleRoutes(app: FastifyInstance, deps: Deps) {
       })
       .catch((err: unknown) => {
         // Someone was given this role while it was being deleted: ON DELETE RESTRICT stops it.
-        throw pgCode(err) === FOREIGN_KEY_VIOLATION ? new ApiError('role-in-use', 'Someone was just given this role. Try again.') : err;
+        throw pgCode(err) === FOREIGN_KEY_VIOLATION ? new ApiError(E.ROLE_JUST_ASSIGNED) : err;
       });
     await audit(db, req, {
       orgId: auth.orgId,

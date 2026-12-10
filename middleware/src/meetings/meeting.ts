@@ -19,6 +19,7 @@ import type {
 import { uuidv7, type MeetingPolicy, type ParticipantJoinedData, type RtcEventType, type SessionEndReason } from '@dmeet/contracts';
 import { config } from '../config.js';
 import { iceServersFor } from '../signaling/turn.js';
+import * as E from '@dmeet/core/errors';
 import { RequestError } from '../errors.js';
 import type { MediaConnection, MediaHandle, Jsep, PluginData } from '../media/client.js';
 import { ROOM_PLUGIN } from '../media/wire.js';
@@ -192,7 +193,7 @@ export class Meeting {
         this.ensureSessionRecorded();
         this.emit('participant.join_failed', {
           severity: 'warning',
-          data: { code: err.code, message: err.message, name: params.displayName, userId: identity.userId, userAgent: client.userAgent },
+          data: { code: err.code, errorId: err.errorId, message: err.message, name: params.displayName, userId: identity.userId, userAgent: client.userAgent },
         });
       }
       throw err;
@@ -200,7 +201,7 @@ export class Meeting {
   }
 
   private async tryJoin(client: ClientConnection, params: JoinParams, identity: Identity): Promise<JoinResult> {
-    if (this.ended) throw new RequestError('meeting-ended', 'This meeting has ended.');
+    if (this.ended) throw new RequestError(E.MEETING_ENDED);
 
     // Someone whose socket dropped a moment ago comes back in place, media and all when their client kept it.
     const away = this.findAway(params.resumeToken, identity.userId);
@@ -217,9 +218,9 @@ export class Meeting {
       return this.enter(resumed, client, params, true);
     }
 
-    if (this.locked) throw new RequestError('meeting-locked', 'This meeting is locked.');
+    if (this.locked) throw new RequestError(E.MEETING_LOCKED);
     if (this.policy && this.participants.size + this.waiting.size >= this.policy.settings.maxParticipants) {
-      throw new RequestError('meeting-full', 'This meeting is full.');
+      throw new RequestError(E.MEETING_FULL);
     }
 
     // The same signed-in user keeps their participant id in this session (unless they're in on another device right now).
@@ -258,7 +259,7 @@ export class Meeting {
 
     await this.ensureRoom();
     const session = await this.deps.media.createSession().catch((err: Error) => {
-      throw new RequestError('media-server-error', `Media server unavailable: ${err.message}`);
+      throw new RequestError(E.MEDIA_SERVER_UNREACHABLE, { cause: err.message });
     });
     try {
       const publisher = await session.attach(ROOM_PLUGIN);
@@ -285,12 +286,12 @@ export class Meeting {
       });
     } catch (err) {
       await session.destroy();
-      throw new RequestError('media-server-error', `Could not join the media room: ${(err as Error).message}`);
+      throw new RequestError(E.MEDIA_ROOM_JOIN_FAILED, { cause: (err as Error).message });
     }
     if (this.ended || client.isClosed) {
       await session.destroy();
       p.media = null;
-      throw new RequestError('meeting-ended', 'This meeting has ended.');
+      throw new RequestError(E.MEETING_ENDED_WHILE_JOINING);
     }
 
     p.client = client;
@@ -546,9 +547,9 @@ export class Meeting {
       ));
     } catch (err) {
       this.emit('media.publish_failed', { participantId: p.id, connectionId: p.connectionId ?? undefined, severity: 'error', data: { message: (err as Error).message } });
-      throw new RequestError('media-server-error', `Publishing failed: ${(err as Error).message}`);
+      throw new RequestError(E.PUBLISH_FAILED, { cause: (err as Error).message });
     }
-    if (!answer) throw new RequestError('media-server-error', 'The media server sent no answer.');
+    if (!answer) throw new RequestError(E.PUBLISH_NO_ANSWER);
     p.streams = streams;
     p.simulcast = /^a=simulcast:/m.test(sdp);
     this.broadcast('participant-updated', p.info());
@@ -572,7 +573,7 @@ export class Meeting {
 
   async subscriberAnswer(p: Participant, sdp: string): Promise<void> {
     const media = this.requireMedia(p);
-    if (!media.subscriber) throw new RequestError('invalid-request', 'There is no subscriber offer to answer.');
+    if (!media.subscriber) throw new RequestError(E.NO_SUBSCRIBER_OFFER);
     try {
       await media.subscriber.message({ request: 'start' }, { type: 'answer', sdp });
       p.sub.offered = null;
@@ -870,8 +871,8 @@ export class Meeting {
   }
 
   sendChat(p: Participant, text: string, toId: string | null): ChatMessage {
-    if (this.policy && !this.policy.settings.chat) throw new RequestError('forbidden', 'Chat is turned off in this meeting.');
-    if (toId && !this.participants.has(toId)) throw new RequestError('not-found', 'That person is not in the meeting.');
+    if (this.policy && !this.policy.settings.chat) throw new RequestError(E.CHAT_OFF);
+    if (toId && !this.participants.has(toId)) throw new RequestError(E.PARTICIPANT_NOT_FOUND);
     const message: ChatMessage = {
       id: randomUUID(),
       fromId: p.id,
@@ -893,7 +894,7 @@ export class Meeting {
   }
 
   sendReaction(p: Participant, emoji: string): void {
-    if (this.policy && !this.policy.settings.reactions) throw new RequestError('forbidden', 'Reactions are turned off in this meeting.');
+    if (this.policy && !this.policy.settings.reactions) throw new RequestError(E.REACTIONS_OFF);
     this.broadcast('reaction', { participantId: p.id, emoji }, p);
   }
 
@@ -928,8 +929,8 @@ export class Meeting {
 
   async removeByHost(by: Participant, targetId: string): Promise<void> {
     const t = this.target(targetId);
-    if (t === by) throw new RequestError('invalid-request', 'Use leave() to leave the meeting.');
-    if (t.role === 'host' && by.role !== 'host') throw new RequestError('forbidden', 'Co-hosts cannot remove the host.');
+    if (t === by) throw new RequestError(E.CANNOT_REMOVE_SELF);
+    if (t.role === 'host' && by.role !== 'host') throw new RequestError(E.COHOST_CANNOT_REMOVE_HOST);
     if (t.media) {
       await this.control({ request: 'kick', id: t.media.feedId }).catch((err) => this.log.warn({ err: (err as Error).message }, 'kick failed'));
     }
@@ -979,7 +980,7 @@ export class Meeting {
 
   async admit(by: Participant, participantId: string): Promise<void> {
     const entry = this.waiting.get(participantId);
-    if (!entry) throw new RequestError('not-found', 'That person is no longer waiting.');
+    if (!entry) throw new RequestError(E.WAITING_PERSON_GONE);
     this.waiting.delete(participantId);
     this.emit('participant.admitted', { participantId: by.id, targetParticipantId: participantId });
     this.notifyWaitingRoom();
@@ -995,7 +996,7 @@ export class Meeting {
 
   deny(by: Participant, participantId: string): void {
     const entry = this.waiting.get(participantId);
-    if (!entry) throw new RequestError('not-found', 'That person is no longer waiting.');
+    if (!entry) throw new RequestError(E.WAITING_PERSON_GONE);
     this.waiting.delete(participantId);
     this.emit('participant.denied', { participantId: by.id, targetParticipantId: participantId });
     entry.client.send('denied', {});
@@ -1009,9 +1010,9 @@ export class Meeting {
   }
 
   setRole(by: Participant, targetId: string, role: Role): void {
-    if (by.role !== 'host') throw new RequestError('forbidden', 'Only the host can change roles.');
+    if (by.role !== 'host') throw new RequestError(E.HOST_ONLY_ROLES);
     const t = this.target(targetId);
-    if (t === by) throw new RequestError('invalid-request', 'Hand over host to someone else instead.');
+    if (t === by) throw new RequestError(E.CANNOT_CHANGE_OWN_ROLE);
     if (role === 'host') {
       t.role = 'host';
       by.role = 'cohost';
@@ -1094,7 +1095,7 @@ export class Meeting {
       .then(() => this.log.info({ mediaRoom: this.mediaRoom }, 'media room created'))
       .catch((err: Error) => {
         this.roomReady = null;
-        throw new RequestError('media-server-error', `Could not create the media room: ${err.message}`);
+        throw new RequestError(E.MEDIA_ROOM_CREATE_FAILED, { cause: err.message });
       });
     return this.roomReady;
   }
@@ -1122,18 +1123,18 @@ export class Meeting {
 
   private target(id: string): Participant {
     const p = this.participants.get(id);
-    if (!p) throw new RequestError('not-found', 'That person is not in the meeting.');
+    if (!p) throw new RequestError(E.PARTICIPANT_NOT_FOUND);
     return p;
   }
 
   private requireMedia(p: Participant) {
-    if (!p.media) throw new RequestError('not-joined', 'Not connected to the media room.');
+    if (!p.media) throw new RequestError(E.MEDIA_NOT_CONNECTED);
     return p.media;
   }
 
   private assertCanShare(p: Participant): void {
     if (this.policy?.settings.screenShare === 'hosts' && !isModerator(p.role)) {
-      throw new RequestError('forbidden', 'Only hosts can share their screen in this meeting.');
+      throw new RequestError(E.SCREEN_SHARE_HOSTS_ONLY);
     }
   }
 

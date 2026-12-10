@@ -44,11 +44,12 @@ async function ticket(): Promise<string> {
     .sign(new TextEncoder().encode(config.joinTicketSecret));
 }
 
-const refused = (p: Promise<unknown>, code: string) => assert.rejects(p, (err: unknown) => err instanceof RequestError && err.code === code);
+const refused = (p: Promise<unknown>, code: string, errorId: number) =>
+  assert.rejects(p, (err: unknown) => err instanceof RequestError && err.code === code && err.errorId === errorId);
 
 describe('admission: only meetings the DMeet API made', () => {
   it('refuses a made-up code', async () => {
-    await refused(admit(undefined, join(), valkey(null)), 'meeting-not-found');
+    await refused(admit(undefined, join(), valkey(null)), 'meeting-not-found', 20001);
   });
 
   it('a refused join creates nothing on the server', async () => {
@@ -63,7 +64,7 @@ describe('admission: only meetings the DMeet API made', () => {
   });
 
   it('fails closed when Valkey is down and the meeting is not live here', async () => {
-    await refused(admit(undefined, join(), down), 'service-unavailable');
+    await refused(admit(undefined, join(), down), 'service-unavailable', 50003);
   });
 
   it('a meeting live here survives a Valkey outage or wipe', async () => {
@@ -88,26 +89,32 @@ describe('admission: only meetings the DMeet API made', () => {
 
   it('a closed code beats a valid ticket', async () => {
     const token = await ticket();
-    await refused(admit(undefined, join({ token }), valkey({ gone: 'ended', meetingId: 'm-1' })), 'meeting-ended');
-    await refused(admit(undefined, join({ token }), valkey({ gone: 'cancelled', meetingId: 'm-1' })), 'meeting-ended');
-    await refused(admit(live(POLICY), join({ token }), valkey({ gone: 'revoked', meetingId: 'm-1' })), 'meeting-not-found');
+    await refused(admit(undefined, join({ token }), valkey({ gone: 'ended', meetingId: 'm-1' })), 'meeting-ended', 20002);
+    await refused(admit(undefined, join({ token }), valkey({ gone: 'cancelled', meetingId: 'm-1' })), 'meeting-ended', 20003);
+    await refused(admit(live(POLICY), join({ token }), valkey({ gone: 'revoked', meetingId: 'm-1' })), 'meeting-not-found', 20001);
   });
 
   it('someone holding a seat comes back, even after the code closed', async () => {
     const { policy } = await admit(live(POLICY, ['seat-1']), join({ resumeToken: 'seat-1' }), valkey({ gone: 'revoked', meetingId: 'm-1' }));
     assert.deepEqual(policy, POLICY);
     // An unknown resume token is a new admission.
-    await refused(admit(live(POLICY, ['seat-1']), join({ resumeToken: 'other' }), valkey({ gone: 'revoked', meetingId: 'm-1' })), 'meeting-not-found');
+    await refused(admit(live(POLICY, ['seat-1']), join({ resumeToken: 'other' }), valkey({ gone: 'revoked', meetingId: 'm-1' })), 'meeting-not-found', 20001);
   });
 
   it('reads the old cancelled policy as a tombstone', async () => {
     const record = parsePolicyRecord(JSON.stringify({ ...POLICY, cancelled: true }));
     assert.deepEqual(record, { gone: 'cancelled', meetingId: 'm-1' });
-    await refused(admit(undefined, join(), valkey(record)), 'meeting-ended');
+    await refused(admit(undefined, join(), valkey(record)), 'meeting-ended', 20003);
     assert.deepEqual(parsePolicyRecord(JSON.stringify({ ...POLICY, cancelled: false })), { ...POLICY, cancelled: false });
   });
 
   it('still asks for a ticket when the meeting needs one', async () => {
-    await refused(admit(undefined, join(), valkey({ ...POLICY, ticketRequired: true })), 'ticket-required');
+    await refused(admit(undefined, join(), valkey({ ...POLICY, ticketRequired: true })), 'ticket-required', 20101);
+  });
+
+  it('refuses a ticket for another meeting, and a forged one, with their own ids', async () => {
+    const token = await ticket();
+    await refused(admit(undefined, { ...join({ token }), meetingId: 'xyz-wxyz-xyz' }, valkey(POLICY)), 'ticket-invalid', 20103);
+    await refused(admit(undefined, join({ token: `${token}x` }), valkey(POLICY)), 'ticket-invalid', 20102);
   });
 });

@@ -8,6 +8,8 @@ import { usePreferences } from '../src/stores/preferences';
 import { useRoomUi } from '../src/stores/room-ui';
 import { setPersistStorage } from '../src/stores/storage';
 import { portalPages } from '../src/lib/portal-access';
+import { describeError } from '@dmeet/i18n';
+import { errorReference } from '../src/hooks/use-error-details';
 import { membershipLabel, roleLabel } from '../src/lib/role-label';
 import { permissionsFor, type MeResponse, type Permission } from '@dmeet/contracts';
 
@@ -176,5 +178,31 @@ describe('membershipLabel', () => {
     assert.equal(membershipLabel({ orgType: 'company', isOwner: true, roleRef: { key: 'admin', name: 'Admin' } }, t), 't:roles.owner');
     assert.equal(membershipLabel({ orgType: 'company', isOwner: false, roleRef: { key: null, name: 'Guest' } }, t), 'Guest');
     assert.equal(membershipLabel({ orgType: 'personal', isOwner: true, roleRef: null }, t), '');
+  });
+});
+
+describe('describeError', () => {
+  it('tries the id, then its category, then the legacy code, then the generic text', () => {
+    const d = describeError({ code: 'meeting-locked', errorId: 20005, ref: '7KQ2M9XD4P' });
+    assert.deepEqual(d.keys, ['errors.20005', 'errors.category.20', 'errors.meeting-locked', 'errors.generic']);
+    assert.equal(d.errorId, 20005);
+    assert.equal(d.ref, '7KQ2M9XD4P');
+  });
+
+  it('falls back to the code for an older server, and to the generic text for anything else', () => {
+    assert.deepEqual(describeError({ code: 'meeting-locked' }).keys, ['errors.meeting-locked', 'errors.generic']);
+    assert.deepEqual(describeError(new Error('boom')).keys, ['errors.generic']);
+    assert.deepEqual(describeError(null).keys, ['errors.generic']);
+    assert.deepEqual(describeError({ errorId: 'nope', code: 'made-up' }).keys, ['errors.generic']);
+  });
+
+  it('passes plain params through and drops the rest', () => {
+    const d = describeError({ errorId: 11104, params: { count: 3, nested: { a: 1 } } });
+    assert.deepEqual(d.params, { count: 3 });
+  });
+
+  it('gives a reference only when there is an id or a ref', () => {
+    assert.deepEqual(errorReference({ errorId: 30005 }), { errorId: 30005, ref: undefined });
+    assert.equal(errorReference(new Error('x')), undefined);
   });
 });

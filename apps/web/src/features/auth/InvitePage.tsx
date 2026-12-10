@@ -3,7 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { Check, Crown, LogIn, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { InvitationPreviewDto } from '@dmeet/contracts';
-import { ApiError, roleLabel, useApi, useAuth, useErrorMessage, useFormat, useInvitation, useNotifier } from '@dmeet/shared';
+import { ApiError, roleLabel, useApi, useAuth, useFormat, useInvitation, useNotifier } from '@dmeet/shared';
 import { Badge, Button, buttonStyles, Spinner, TextField, Typography } from '@/components/ui';
 import { AuthLayout, FormError } from './AuthLayout';
 
@@ -48,13 +48,12 @@ export function InvitePage({ token }: { token: string }) {
   const { api, logout } = useApi();
   const navigate = useNavigate();
   const notifier = useNotifier();
-  const errorMessage = useErrorMessage();
   const { relative } = useFormat();
   const { status, me } = useAuth();
   const preview = useInvitation(token, { retry: false });
   const [company, setCompany] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
 
   if (preview.isPending || status === 'loading') {
     return (
@@ -70,7 +69,7 @@ export function InvitePage({ token }: { token: string }) {
   const companyName = (company ?? inv.orgName).trim();
   const accept = async () => {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await api.acceptInvitation(token, inv.grantsOwner && companyName !== inv.orgName ? { companyName } : {});
       notifier.success(t('auth.invite.joined', { org: inv.grantsOwner ? companyName : inv.orgName }));
@@ -78,7 +77,7 @@ export function InvitePage({ token }: { token: string }) {
     } catch (err) {
       // Expired or replaced while the page was open: the refetch shows why.
       if (err instanceof ApiError && err.code === 'not-found') void preview.refetch();
-      setError(errorMessage(err));
+      setError(err);
     } finally {
       setBusy(false);
     }
@@ -108,7 +107,7 @@ export function InvitePage({ token }: { token: string }) {
           {t('auth.invite.expires', { relative: relative(inv.expiresAt) })}
         </Typography>
       </div>
-      {error && <FormError>{error}</FormError>}
+      {error !== null && <FormError error={error} />}
       {status === 'signed-in' && !wrongAccount && (
         <div className="space-y-4">
           {inv.grantsOwner && (

@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { UpdateMeetingRequest } from '@dmeet/contracts';
 import { meetingHosts, meetings, type Db } from '@dmeet/db';
 import { encrypt, meetingCode } from './crypto.js';
+import { MEETING_CHANGED_MEANWHILE } from '@dmeet/core/errors';
 import { ApiError } from './errors.js';
 import type { Tx } from './personal-workspace.js';
 import type { MeetingRow } from './policy.js';
@@ -12,7 +13,7 @@ import type { MeetingRow } from './policy.js';
  */
 export const sameVersion = (updatedAt: string) => sql`date_trunc('milliseconds', ${meetings.updatedAt}) = ${updatedAt}::timestamptz`;
 
-export const conflict = () => new ApiError('conflict', 'Someone else changed this meeting. Reload it and try again.');
+export const conflict = () => new ApiError(MEETING_CHANGED_MEANWHILE);
 
 /**
  * Saves an edit (PATCH /meetings/:id and PATCH /me/personal-room). With `updatedAt`, a change someone

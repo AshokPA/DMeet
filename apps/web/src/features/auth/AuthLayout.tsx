@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { Aurora } from '@/components/layout/Aurora';
-import { Card, Typography } from '@/components/ui';
+import { useErrorDetails } from '@dmeet/shared';
+import { Card, ErrorReference, Typography } from '@/components/ui';
 
 /** Centered card for sign-in, sign-up and invitation pages. */
 export function AuthLayout({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode }) {
@@ -25,10 +26,13 @@ export function AuthLayout({ title, subtitle, children, footer }: { title: strin
   );
 }
 
-export function FormError({ children }: { children: ReactNode }) {
+export function FormError({ children, error }: { children?: ReactNode; error?: unknown }) {
+  const errorDetails = useErrorDetails();
+  const details = error === undefined ? undefined : errorDetails(error);
   return (
-    <div role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger-soft-fg" data-testid="form-error">
-      {children}
+    <div role="alert" className="space-y-1 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger-soft-fg" data-testid="form-error">
+      <div>{children ?? details?.message}</div>
+      <ErrorReference reference={details?.reference} onDanger />
     </div>
   );
 }

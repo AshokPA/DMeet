@@ -1,8 +1,8 @@
 import { Link } from '@tanstack/react-router';
 import { CalendarX2, CircleSlash, SearchX, WifiOff, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@dmeet/shared';
-import { Button, buttonStyles, Typography } from '@/components/ui';
+import { errorReference, useAuth } from '@dmeet/shared';
+import { Button, buttonStyles, ErrorReference, Typography } from '@/components/ui';
 import { StatusLayout } from './StatusLayout';
 
 export type UnavailableReason = 'not-found' | 'ended' | 'cancelled' | 'unreachable';
@@ -10,7 +10,7 @@ export type UnavailableReason = 'not-found' | 'ended' | 'cancelled' | 'unreachab
 const ICONS: Record<UnavailableReason, LucideIcon> = { 'not-found': SearchX, ended: CalendarX2, cancelled: CircleSlash, unreachable: WifiOff };
 
 /** A meeting link that can't be joined: no such meeting, over, cancelled, or the API can't be reached. */
-export function MeetingUnavailable({ reason, onRetry }: { reason: UnavailableReason; onRetry?: () => void }) {
+export function MeetingUnavailable({ reason, onRetry, error }: { reason: UnavailableReason; onRetry?: () => void; error?: unknown }) {
   const { t } = useTranslation();
   const signedIn = useAuth((s) => s.status === 'signed-in');
   const copy = {
@@ -30,6 +30,8 @@ export function MeetingUnavailable({ reason, onRetry }: { reason: UnavailableRea
           {copy.title}
         </Typography>
         <Typography variant="description">{copy.text}</Typography>
+        {/* "Can't reach DMeet" may be the API failing, not the network: support finds it by the ref. */}
+        <ErrorReference reference={errorReference(error)} className="justify-center" />
       </div>
       <div className="flex flex-wrap justify-center gap-3">
         {onRetry && (

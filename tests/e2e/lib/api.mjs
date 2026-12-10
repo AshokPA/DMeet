@@ -23,7 +23,13 @@ export async function call(method, path, { body, token } = {}, tries = 3) {
   }
   const json = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok)
-    throw Object.assign(new Error(`${method} ${path}: ${res.status} ${json?.error?.code ?? ''} ${json?.error?.message ?? ''}`), { status: res.status, code: json?.error?.code });
+    throw Object.assign(new Error(`${method} ${path}: ${res.status} ${json?.error?.code ?? ''} ${json?.error?.message ?? ''}`), {
+      status: res.status,
+      code: json?.error?.code,
+      errorId: json?.error?.errorId,
+      ref: json?.error?.ref,
+      requestId: res.headers.get('x-request-id'),
+    });
   return json;
 }
 

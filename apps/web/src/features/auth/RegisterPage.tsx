@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useRouter } from '@tanstack/react-router';
 import { Crown, KeyRound, LogIn, MailCheck, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, roleLabel, useApi, useErrorMessage, useInvitation, useRegistrationOptions } from '@dmeet/shared';
+import { ApiError, roleLabel, useApi, useInvitation, useRegistrationOptions } from '@dmeet/shared';
 import { Badge, Button, buttonStyles, Spinner, TextField, Typography } from '@/components/ui';
 import { safeRedirect } from '@/lib/redirect';
 import { AuthLayout, FormError } from './AuthLayout';
@@ -63,7 +63,6 @@ function RegisterForm({ redirect, invite }: { redirect?: string; invite?: string
   const { t } = useTranslation();
   const { api } = useApi();
   const router = useRouter();
-  const errorMessage = useErrorMessage();
   const invitation = useInvitation(invite, { retry: false });
   const inv = invitation.data?.status === 'pending' ? invitation.data : null;
   const owner = !!inv?.grantsOwner;
@@ -73,7 +72,7 @@ function RegisterForm({ redirect, invite }: { redirect?: string; invite?: string
   // The Super admin confirms (or edits) the name DMeet staff entered.
   const [company, setCompany] = useState(inv?.orgName ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
@@ -87,7 +86,7 @@ function RegisterForm({ redirect, invite }: { redirect?: string; invite?: string
     setErrors(next);
     if (Object.keys(next).length) return;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await api.register({
         displayName: name.trim(),
@@ -101,7 +100,7 @@ function RegisterForm({ redirect, invite }: { redirect?: string; invite?: string
     } catch (err) {
       // The link expired or was replaced while the form was open: show why.
       if (err instanceof ApiError && err.code === 'not-found' && invite) void invitation.refetch();
-      setError(err instanceof ApiError && err.code === 'conflict' ? t('auth.accountExists') : errorMessage(err));
+      setError(err);
     } finally {
       setBusy(false);
     }
@@ -178,7 +177,7 @@ function RegisterForm({ redirect, invite }: { redirect?: string; invite?: string
           error={errors.password}
           data-testid="register-password"
         />
-        {error && <FormError>{error}</FormError>}
+        {error !== null && <FormError error={error} />}
         <Button type="submit" size="lg" fullWidth startIcon={UserPlus} loading={busy} data-testid="register-submit">
           {t('auth.signUp')}
         </Button>

@@ -7,34 +7,37 @@ const hours = (h: number) => new Date(now.getTime() + h * 3_600_000);
 const invite = (i: Partial<InvitationFacts> = {}): InvitationFacts => ({ status: 'pending', email: 'Max@Acme.test', expiresAt: hours(24), grantsOwner: false, ...i });
 const decide = (input: Partial<Parameters<typeof registrationDecision>[0]>) =>
   registrationDecision({ mode: 'invite', hasToken: true, invitation: invite(), email: 'max@acme.test', now, ...input });
-const code = (d: ReturnType<typeof registrationDecision>) => (d.ok ? 'ok' : d.code);
+/** 'ok', or the refusal's legacy code and error id ("not-found 11302"). */
+const code = (d: ReturnType<typeof registrationDecision>) => (d.ok ? 'ok' : `${d.error.apiCode ?? d.error.code} ${d.error.id}`);
 
 describe('registrationDecision', () => {
   it('invite mode refuses an account without a token; open mode allows one (personal workspace only)', () => {
-    assert.equal(code(decide({ hasToken: false, invitation: null })), 'invitation-required');
+    assert.equal(code(decide({ hasToken: false, invitation: null })), 'invitation-required 10102');
     assert.equal(code(decide({ mode: 'open', hasToken: false, invitation: null })), 'ok');
-    assert.equal(code(decide({ mode: 'open', hasToken: false, invitation: null, companyName: 'Acme' })), 'invalid-request');
+    assert.equal(code(decide({ mode: 'open', hasToken: false, invitation: null, companyName: 'Acme' })), 'invalid-request 10103');
   });
 
-  it('an unknown, revoked, accepted or expired token is not-found', () => {
-    assert.equal(code(decide({ invitation: null })), 'not-found');
-    assert.equal(code(decide({ invitation: invite({ status: 'revoked' }) })), 'not-found');
-    assert.equal(code(decide({ invitation: invite({ status: 'accepted' }) })), 'not-found');
-    assert.equal(code(decide({ invitation: invite({ expiresAt: hours(-1) }) })), 'not-found');
+  it('an unknown, revoked, accepted or expired token is not-found (11302)', () => {
+    assert.equal(code(decide({ invitation: null })), 'not-found 11302');
+    assert.equal(code(decide({ invitation: invite({ status: 'revoked' }) })), 'not-found 11302');
+    assert.equal(code(decide({ invitation: invite({ status: 'accepted' }) })), 'not-found 11302');
+    assert.equal(code(decide({ invitation: invite({ expiresAt: hours(-1) }) })), 'not-found 11302');
   });
 
   it('an invitation exactly at expiresAt is already expired', () => {
-    assert.equal(code(decide({ invitation: invite({ expiresAt: now }) })), 'not-found');
+    assert.equal(code(decide({ invitation: invite({ expiresAt: now }) })), 'not-found 11302');
     assert.equal(code(decide({ invitation: invite({ expiresAt: new Date(now.getTime() + 1) }) })), 'ok');
   });
 
   it('the email must match, ignoring case', () => {
     assert.equal(code(decide({ email: 'MAX@acme.TEST' })), 'ok');
-    assert.equal(code(decide({ email: 'someone@acme.test' })), 'forbidden');
+    assert.equal(code(decide({ email: 'someone@acme.test' })), 'forbidden 11303');
+    const other = decide({ email: 'someone@acme.test' });
+    assert.deepEqual(other.ok ? null : other.params, { email: 'Max@Acme.test' });
   });
 
   it('companyName only with a Super admin invitation', () => {
-    assert.equal(code(decide({ companyName: 'Acme' })), 'invalid-request');
+    assert.equal(code(decide({ companyName: 'Acme' })), 'invalid-request 10103');
     assert.equal(code(decide({ invitation: invite({ grantsOwner: true }), companyName: 'Acme' })), 'ok');
     assert.equal(code(decide({ invitation: invite({ grantsOwner: true }) })), 'ok');
   });
