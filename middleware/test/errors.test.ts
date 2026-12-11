@@ -4,6 +4,8 @@ import { describe, it } from 'node:test';
 import pino from 'pino';
 import { WebSocket } from 'ws';
 import { REF_PATTERN } from '@dmeet/contracts';
+import { COHOST_CANNOT_STOP_HOST_SHARE, REMOVED_FROM_MEETING, UNMUTE_NOT_ALLOWED } from '@dmeet/core/errors';
+import { RequestError } from '../src/errors.js';
 import type { MeetingRegistry } from '../src/meetings/registry.js';
 import { ClientConnection } from '../src/signaling/client-connection.js';
 
@@ -92,6 +94,20 @@ describe('error answers on the WebSocket', () => {
     const line = c.lines.find((l) => l.ref === answer.error?.ref);
     assert.ok(line);
     assert.equal(line.level, 50);
+  });
+
+  it('sends the host-control refusals (20007, 21103, 21302) with their id, code and a ref', async () => {
+    for (const def of [REMOVED_FROM_MEETING, UNMUTE_NOT_ALLOWED, COHOST_CANNOT_STOP_HOST_SHARE]) {
+      const c = connect({
+        get: () => {
+          throw new RequestError(def);
+        },
+      });
+      const answer = await c.request('join', JOIN);
+      assert.equal(answer.error?.errorId, def.id);
+      assert.equal(answer.error?.code, def.code);
+      assert.match(answer.error?.ref ?? '', REF_PATTERN);
+    }
   });
 
   it('refuses a flood with 41001, without a ref or a log line', async () => {

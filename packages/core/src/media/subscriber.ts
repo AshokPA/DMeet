@@ -49,7 +49,10 @@ export class Subscriber extends Emitter<SubscriberEvents> {
       this.emit('tracks', this.currentTracks());
     };
     const result = this.queue.then(run);
-    this.queue = result.catch((err) => this.log.error('subscriber negotiation failed', err));
+    // A negotiation cut short by leaving (removed, ended, left) isn't an error.
+    this.queue = result.catch((err) => {
+      if (!this.closed) this.log.error('subscriber negotiation failed', err);
+    });
     return result;
   }
 

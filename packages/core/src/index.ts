@@ -9,6 +9,18 @@ export type { WebRTCImplementation } from './webrtc.js';
 export type { Logger, LogLevel } from './logger.js';
 export type { Listener } from './emitter.js';
 export type { TelemetryOptions } from './media/telemetry.js';
-export type { Role, TrackSource, ChatMessage, MeetingInfo, WaitingParticipant, IceServer, VideoQuality } from './protocol.js';
+export type {
+  Role,
+  TrackSource,
+  ChatMessage,
+  MeetingInfo,
+  MeetingFeatures,
+  BlockedParticipant,
+  ScreenShareStopReason,
+  WaitingParticipant,
+  IceServer,
+  VideoQuality,
+} from './protocol.js';
+export { DEFAULT_FEATURES, resolveFeatures, mayUnmute, mayChat, mayReact, mayShareScreen } from './protocol.js';
 
 export { VERSION } from './version.js';

@@ -7,7 +7,7 @@ import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { axeProblems } from './a11y.mjs';
-import { DEV_ACCOUNT, devAccount } from './lib/api.mjs';
+import { DEV_ACCOUNT, devAccount, ensureAccount } from './lib/api.mjs';
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('./shots', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
@@ -646,8 +646,18 @@ for (let i = 0; i < 8 && !endedPage; i++) {
 }
 check('Reopening the link says "This meeting has ended"', endedPage);
 
-// ---------------------------------------------------------------- error ids: a refused chat shows "Error 21101 · Ref …"
-// A meeting with chat off: the server refuses the message, and the toast carries the id and the ref to copy.
+// ---------------------------------------------------------------- host controls (meeting with chat off)
+// Chat off from the options: participants see a notice instead of the composer, hosts can still write.
+// Priya signs in here, so Ashok can keep her out after removing her (guests can't be kept out).
+const PRIYA = { email: 'e2e-priya@dmeet.test', name: 'Priya', password: 'e2e-priya-password-1' };
+await ensureAccount(PRIYA);
+await b.page.goto(`${BASE}/login?redirect=%2F`);
+await b.page.waitForSelector('[data-testid="login-email"]');
+await b.page.type('[data-testid="login-email"]', PRIYA.email);
+await b.page.type('[data-testid="login-password"]', PRIYA.password);
+await click(b, '[data-testid="login-submit"]');
+check('Priya signs in', await waitFor(b, () => !location.pathname.startsWith('/login')));
+
 await a.page.goto(BASE);
 await a.page.waitForSelector('button[data-testid="new-meeting"]');
 await click(a, '[data-testid="new-meeting"]');
@@ -655,6 +665,7 @@ await a.page.waitForSelector('[data-testid="new-instant-options"]');
 await click(a, '[data-testid="new-instant-options"]');
 await a.page.waitForSelector('[data-testid="option-chat"]');
 if ((await a.page.$eval('[data-testid="option-chat"]', (el) => el.getAttribute('aria-checked'))) !== 'false') await click(a, '[data-testid="option-chat"]');
+await a.page.select('[data-testid="option-screenShare"]', 'everyone');
 await click(a, '[data-testid="setup-submit"]');
 await waitFor(a, () => !!document.querySelector('[data-testid="join-button"]') && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(location.pathname));
 CODE = await meetingPath();
@@ -662,52 +673,237 @@ await a.page.goto(`${BASE}/${CODE}?debug=true`);
 await a.page.waitForSelector('[data-testid="join-button"]');
 await click(a, '[data-testid="join-button"]');
 check('Ashok joined the meeting with chat off', await waitFor(a, () => !!document.querySelector('[data-testid="meeting-room"]')));
+/** Joins whoever is on the pre-join; a remembered or signed-in name is kept. */
+async function rejoin(u) {
+  await u.page.goto(`${BASE}/${CODE}?debug=true`);
+  await u.page.waitForSelector('[data-testid="display-name"]');
+  if (!(await u.page.$eval('[data-testid="display-name"]', (el) => el.value))) await u.page.type('[data-testid="display-name"]', u.name);
+  await click(u, '[data-testid="join-button"]');
+  return waitFor(u, () => !!document.querySelector('[data-testid="meeting-room"]'));
+}
+check('Priya (signed in) joins', await rejoin(b));
+check('Ravi joins', await rejoin(c));
+await lina.page.setViewport({ width: 1366, height: 768 });
+check('Lina joins on a wide screen (Arabic, dark)', await rejoin(lina));
+const idOf = (name) => a.page.evaluate((n) => window.meeting.participants.find((p) => p.displayName === n)?.id, name);
+await waitFor(a, () => window.meeting.participants.length >= 3);
+const hc = { Priya: await idOf('Priya'), Ravi: await idOf('Ravi'), Lina: await idOf('Lina') };
+const row = (id) => `[data-testid="participant-row"][data-participant="${id}"]`;
+const openPeople = async () => {
+  if (!(await a.page.$('[data-testid="participant-row"]'))) await click(a, '[data-testid="control-people"]');
+  await a.page.waitForSelector('[data-testid="mute-all"]');
+};
+const toastWith = (u, text) => waitFor(u, (x) => [...document.querySelectorAll('[data-sonner-toast]')].some((t) => t.textContent.includes(x)), text);
+
+// Chat off: a notice for participants, the composer for the host.
+await click(c, '[data-testid="control-chat"]');
+check(
+  'Ravi sees the chat-off notice instead of the composer',
+  await waitFor(c, () => !!document.querySelector('[data-testid="chat-off-notice"]') && !document.querySelector('[data-testid="chat-input"]')),
+);
+await click(c, '[data-testid="control-chat"]');
+await click(a, '[data-testid="control-chat"]');
+await a.page.waitForSelector('[data-testid="chat-input"]');
+await a.page.type('[data-testid="chat-input"]', 'Hosts can still write');
+await a.page.keyboard.press('Enter');
+check(
+  'The host can still send with chat off',
+  await waitFor(
+    a,
+    () =>
+      document.querySelector('[data-testid="meeting-room"]').textContent.includes('Hosts can still write') &&
+      !document.querySelector('[data-sonner-toast] [data-testid="error-ref"]'),
+  ),
+);
+await click(a, '[data-testid="control-chat"]');
+
+// Lower all hands.
+await b.page.evaluate(() => window.meeting.raiseHand());
+await c.page.evaluate(() => window.meeting.raiseHand());
+await openPeople();
+check('"Lower all hands" shows the count', await waitFor(a, () => /2/.test(document.querySelector('[data-testid="lower-all-hands"]')?.textContent ?? '')));
+await click(a, '[data-testid="lower-all-hands"]');
+check(
+  'Lower all hands lowers both hands',
+  await waitFor(a, () => window.meeting.participants.every((p) => !p.handRaised) && !document.querySelector('[data-testid="lower-all-hands"]')),
+);
+
+// Mute all, without letting people unmute (hard mute).
+await click(a, '[data-testid="mute-all"]');
+await a.page.waitForSelector('[data-testid="mute-all-dialog"]');
+await sleep(400);
+await shot(a, '13a-mute-all-dialog');
+problems = await axeProblems(a.page);
+check('Mute all dialog: no serious accessibility problems', !problems, problems);
+await click(a, '[data-testid="mute-all-allow-unmute"]');
+await click(a, '[data-testid="mute-all-confirm"]');
+for (const u of [b, c, lina]) {
+  check(
+    `${u.name} is muted and locked`,
+    await waitFor(u, () => !window.meeting.isMicEnabled && !window.meeting.canUnmute && !!document.querySelector('[data-testid="mic-locked"]')),
+  );
+}
+check('Ashok (host) can still unmute', await a.page.evaluate(() => window.meeting.canUnmute));
+
+// Ravi tries anyway: the server refuses, and the toast carries "Error 21103 · Ref …" to copy.
 const REF = /^[0-9A-HJKMNP-TV-Z]{10}$/;
-/** Sends a chat message from the panel and waits for the refusal toast with its reference line. */
-async function refusedChat(u) {
-  await click(u, '[data-testid="control-chat"]');
-  await u.page.waitForSelector('[data-testid="chat-input"]');
-  await u.page.type('[data-testid="chat-input"]', 'Is chat on?');
-  await u.page.keyboard.press('Enter');
+async function refusedUnmute(u) {
+  await click(u, '[data-testid="control-mic"]');
   const shown = await waitFor(u, () => {
     const el = document.querySelector('[data-sonner-toast] [data-testid="error-ref"]');
-    return el?.getAttribute('data-error-id') === '21101' && /^[0-9A-HJKMNP-TV-Z]{10}$/.test(el.getAttribute('data-ref') ?? '');
+    return el?.getAttribute('data-error-id') === '21103' && /^[0-9A-HJKMNP-TV-Z]{10}$/.test(el.getAttribute('data-ref') ?? '');
   });
   return shown ? u.page.$eval('[data-sonner-toast] [data-testid="error-ref"]', (el) => el.getAttribute('data-ref')) : null;
 }
-const chatRef = await refusedChat(a);
+const unmuteRef = await refusedUnmute(c);
 await sleep(500); // the toast has finished sliding in
-await shot(a, '13-error-ref-light');
-check('A refused chat shows a toast with Error 21101 and a ref', !!chatRef && REF.test(chatRef), String(chatRef));
-await a.page.$eval('[data-sonner-toast] [data-testid="error-ref-copy"]', (el) => el.click());
+await shot(c, '13-error-ref-light');
+check('A refused unmute shows a toast with Error 21103 and a ref', !!unmuteRef && REF.test(unmuteRef), String(unmuteRef));
+check('Ravi’s mic stays off after the refusal', await c.page.evaluate(() => !window.meeting.isMicEnabled));
+await c.page.$eval('[data-sonner-toast] [data-testid="error-ref-copy"]', (el) => el.click());
 check(
-  'Copy puts "Error 21101 · Ref …" on the clipboard',
-  await waitFor(a, (ref) => navigator.clipboard.readText().then((x) => x.startsWith(`Error 21101 · Ref ${ref} · `)), chatRef, 5000),
+  'Copy puts "Error 21103 · Ref …" on the clipboard',
+  await waitFor(c, (ref) => navigator.clipboard.readText().then((x) => x.startsWith(`Error 21103 · Ref ${ref} · `)), unmuteRef, 5000),
 );
-check('The copy button says it copied', await waitFor(a, () => /\S/.test(document.querySelector('[data-sonner-toast] [data-testid="error-ref"] [aria-live]')?.textContent ?? '')));
-problems = await axeProblems(a.page);
+check('The copy button says it copied', await waitFor(c, () => /\S/.test(document.querySelector('[data-sonner-toast] [data-testid="error-ref"] [aria-live]')?.textContent ?? '')));
+problems = await axeProblems(c.page);
 check('Error toast (light): no serious accessibility problems', !problems, problems);
-// Dark and Arabic: the id and ref keep their order inside the right-to-left line. Lina is back on a wide screen, where chat is in the control bar.
-await lina.page.setViewport({ width: 1366, height: 768 });
-await lina.page.goto(`${BASE}/${CODE}?debug=true`);
-await lina.page.waitForSelector('[data-testid="display-name"]');
-// Her name is remembered from the first meeting.
-if (!(await lina.page.$eval('[data-testid="display-name"]', (el) => el.value))) await lina.page.type('[data-testid="display-name"]', 'Lina');
-await click(lina, '[data-testid="join-button"]');
-await waitFor(lina, () => !!document.querySelector('[data-testid="meeting-room"]'));
-const linaRef = await refusedChat(lina);
+// Dark and Arabic: the id and ref keep their order inside the right-to-left line.
+const linaRef = await refusedUnmute(lina);
 await sleep(500);
 await shot(lina, '13-error-ref-dark-ar');
-check('Arabic: the refused chat toast shows Error 21101 and a ref', !!linaRef && linaRef !== chatRef, String(linaRef));
+check('Arabic: the refused unmute toast shows Error 21103 and a ref', !!linaRef && linaRef !== unmuteRef, String(linaRef));
 check(
   'Arabic: the reference line is translated, the id stays in Latin digits',
   await lina.page.evaluate(() => {
     const el = document.querySelector('[data-sonner-toast] [data-testid="error-ref"]');
-    return /[؀-ۿ]/.test(el?.textContent ?? '') && /21101/.test(el?.textContent ?? '');
+    return /[؀-ۿ]/.test(el?.textContent ?? '') && /21103/.test(el?.textContent ?? '');
   }),
 );
 problems = await axeProblems(lina.page);
 check('Error toast (dark, Arabic): no serious accessibility problems', !problems, problems);
+
+// A dropped connection doesn't lift the hard mute.
+const raviSockets2 = await c.page.evaluate(() => {
+  window.__sockets.at(-1).close();
+  return window.__sockets.length;
+});
+check('Ravi reconnects after a network change', await waitFor(c, (n) => window.meeting.state === 'joined' && window.__sockets.length > n, raviSockets2, 20000));
+check('Ravi is still locked after reconnecting', await c.page.evaluate(() => !window.meeting.canUnmute && !window.meeting.isMicEnabled));
+
+// Ask to unmute: Priya's toast action unmutes her once.
+await a.page.waitForSelector(`${row(hc.Priya)} button[aria-label="Ask to unmute"]`);
+await click(a, `${row(hc.Priya)} button[aria-label="Ask to unmute"]`);
+check('Priya is allowed to unmute after the ask', await waitFor(b, () => window.meeting.canUnmute));
+const unmuteAction = await waitFor(b, () => [...document.querySelectorAll('[data-sonner-toast] button')].some((x) => x.textContent.trim() === 'Unmute'));
+if (unmuteAction) await b.page.evaluate(() => [...document.querySelectorAll('[data-sonner-toast] button')].find((x) => x.textContent.trim() === 'Unmute').click());
+check('The toast’s Unmute turns Priya’s mic on', unmuteAction && (await waitFor(b, () => window.meeting.isMicEnabled)));
+check('Ravi still can’t unmute', await c.page.evaluate(() => !window.meeting.canUnmute));
+
+// Let people unmute again.
+await click(a, '[data-testid="feature-selfUnmute"]');
+check('Ravi can unmute again', await waitFor(c, () => window.meeting.canUnmute && !document.querySelector('[data-testid="mic-locked"]')));
+check('Ravi is told he can unmute again', await toastWith(c, 'You can unmute yourself again'));
+
+// Chat on, reactions off.
+await click(a, '[data-testid="feature-chat"]');
+check('Chat turns on for Ravi', await waitFor(c, () => window.meeting.canChat));
+await click(c, '[data-testid="control-chat"]');
+check('Ravi gets the composer back', await waitFor(c, () => !!document.querySelector('[data-testid="chat-input"]')));
+await click(c, '[data-testid="control-chat"]');
+await click(a, '[data-testid="feature-reactions"]');
+check('Reactions off: Ravi’s reaction button is turned off', await waitFor(c, () => document.querySelector('[data-testid="control-react"]')?.disabled === true));
+check(
+  'The SDK refuses a reaction with reactions off',
+  (await c.page.evaluate(() =>
+    window.meeting.sendReaction('👍').then(
+      () => 'sent',
+      (e) => `${e.code} ${e.errorId}`,
+    ),
+  )) === 'forbidden 21102',
+);
+await click(a, '[data-testid="feature-reactions"]');
+check('Reactions back on', await waitFor(c, () => document.querySelector('[data-testid="control-react"]')?.disabled === false));
+
+// A participant can't change what people can do.
+check(
+  'The DMeet server refuses set-features from a participant',
+  /^forbidden 21002/.test(
+    await c.page.evaluate(() =>
+      window.meeting.setFeatures({ chat: false }).then(
+        () => 'changed',
+        (e) => `${e.code} ${e.errorId}`,
+      ),
+    ),
+  ),
+);
+
+// Stop someone's screen share, then limit sharing to hosts.
+const raviShare = await c.page.evaluate(() =>
+  window.meeting.startScreenShare().then(
+    () => 'ok',
+    (e) => e.message,
+  ),
+);
+check('Ravi shares his screen', raviShare === 'ok', raviShare);
+if (raviShare === 'ok') {
+  await waitFor(a, () => !!document.querySelector('[data-testid="tile-screen"]'));
+  await click(a, `${row(hc.Ravi)} [data-testid="row-menu"]`);
+  await a.page.waitForSelector('[data-testid="row-stop-share"]');
+  await click(a, '[data-testid="row-stop-share"]');
+  check('Stop share: the share ends for everyone', await waitFor(b, () => !document.querySelector('[data-testid="tile-screen"]'), null, 5000));
+  check('Ravi is told a host stopped his share', (await waitFor(c, () => !window.meeting.isScreenSharing)) && (await toastWith(c, 'stopped your screen share')));
+  const reshare = await c.page.evaluate(() =>
+    window.meeting.startScreenShare().then(
+      () => 'ok',
+      (e) => e.message,
+    ),
+  );
+  check('Ravi can share again after a host stopped it', reshare === 'ok', reshare);
+  check('Priya sees Ravi’s new share', await waitFor(b, () => !!document.querySelector('[data-testid="tile-screen"]')));
+  await openPeople();
+  await click(a, '[data-testid="feature-screenShare"]');
+  check('Only hosts may share now: Ravi’s share stops', await waitFor(c, () => !window.meeting.isScreenSharing && !window.meeting.canShareScreen));
+  check('Ravi is told only hosts can share now', await toastWith(c, 'Only hosts can share now'));
+}
+
+// Remove Priya and keep her out; then let her back in.
+await openPeople();
+await click(a, `${row(hc.Priya)} [data-testid="row-menu"]`);
+await a.page.waitForSelector('[role="menuitem"]');
+await a.page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent.includes('Remove from meeting')).click());
+await a.page.waitForSelector('[data-testid="remove-dialog"]');
+check('Remove: "Don’t let them rejoin" is on by default', (await a.page.$eval('[data-testid="remove-block"]', (el) => el.getAttribute('aria-checked'))) === 'true');
+await sleep(400);
+await shot(a, '13b-remove-dialog');
+await click(a, '[data-testid="remove-confirm"]');
+check('Priya is told she can’t rejoin', await waitFor(b, () => !!document.querySelector('[data-testid="ended-title"]') && /can.t rejoin/.test(document.body.textContent)));
+check(
+  'Ashok sees Priya under Removed',
+  await waitFor(a, (id) => !!document.querySelector(`[data-testid="blocked-list"] [data-testid="blocked-row"][data-participant="${id}"]`), hc.Priya),
+);
+await sleep(400);
+await shot(a, '13c-people-blocked');
+problems = await axeProblems(a.page);
+check('People panel with host controls: no serious accessibility problems', !problems, problems);
+await b.page.goto(`${BASE}/${CODE}?debug=true`);
+await b.page.waitForSelector('[data-testid="join-button"]');
+await click(b, '[data-testid="join-button"]');
+check('Priya can’t rejoin (20007)', await waitFor(b, () => /can.t rejoin/.test(document.body.textContent) && !document.querySelector('[data-testid="meeting-room"]')));
+await click(a, `[data-testid="blocked-row"][data-participant="${hc.Priya}"] [data-testid="blocked-allow"]`);
+check('Let back in: Priya leaves the Removed list', await waitFor(a, () => !document.querySelector('[data-testid="blocked-row"]')));
+check('Priya rejoins after being let back in', await rejoin(b));
+
+// A guest can't be kept out: Ashok is offered to lock the meeting.
+await openPeople();
+await waitFor(a, (id) => !!document.querySelector(`[data-testid="participant-row"][data-participant="${id}"] [data-testid="row-menu"]`), hc.Ravi);
+await click(a, `${row(hc.Ravi)} [data-testid="row-menu"]`);
+await a.page.waitForSelector('[role="menuitem"]');
+await a.page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent.includes('Remove from meeting')).click());
+await a.page.waitForSelector('[data-testid="remove-confirm"]');
+await click(a, '[data-testid="remove-confirm"]');
+check('Ravi (a guest) is removed', await waitFor(c, () => !!document.querySelector('[data-testid="ended-title"]')));
+check('Ashok is offered to lock the meeting', await toastWith(a, 'lock the meeting to keep them out'));
 await a.page.evaluate(() => window.meeting.endForAll());
 
 for (const u of [a, b, c, lina]) {

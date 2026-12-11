@@ -2,6 +2,36 @@
 
 This package follows [semantic versioning](https://semver.org): a change that can break an app that uses it gets a new major version. Each release lists what changed for people who integrate the SDK.
 
+## 0.3.0 (unreleased)
+
+More host controls. Needs a DMeet server with this release for the new methods; see "With older versions" below.
+
+### Added
+
+- **Stop someone's screen share:** `meeting.stopParticipantScreenShare(id)` (hosts and co-hosts; co-hosts can't stop the host's, 21302). The person gets `screenShareStoppedByHost` (`{ by, reason: 'host' | 'hosts-only' }`) after the SDK has stopped sending their screen. The server also stops forwarding it, so it ends for viewers even if an app ignores the event. They can share again unless sharing is hosts-only.
+- **Removed people can't rejoin:** `removeParticipant(id, { block })` now resolves with `{ blocked }`. `block` defaults to `true`: a signed-in person is kept out of this live session on every device (error 20007, `denied`, which stops the reconnect loop), and their `ended` event carries that error. Guests have no account to block, and the meeting's organizer is never blocked: `blocked` is `false` for them. `unblockParticipant(id)`, `meeting.blockedParticipants` and the `blockedParticipantsUpdated` event (hosts and co-hosts). Type `BlockedParticipant`.
+- **Change options during the call:** `setFeatures({ chat, reactions, screenShare, selfUnmute })` changes what participants may do, for this session; fields left out keep their values. `meeting.features` (with defaults for older servers) and the `featuresChanged` event (`{ features, previous }`, also after a reconnect). `canChat`, `canReact` and `canUnmute` join `canShareScreen`. Switching sharing to hosts-only stops participants' running shares. Type `MeetingFeatures` (new field `selfUnmute`).
+- **Hard mute:** `muteAll({ allowSelfUnmute: false })` mutes everyone and stops participants unmuting themselves, until a host turns `selfUnmute` back on. The server refuses their unmute (`forbidden`, 21103) and keeps the mic muted at the media server; people who join or reconnect arrive muted. `requestUnmute(id)` lets one person speak meanwhile (`participant.unmuteAllowed`). Hosts and co-hosts are never limited.
+- **Lower all hands:** `lowerAllHands()`.
+- The rules as functions, for apps: `resolveFeatures`, `mayUnmute`, `mayChat`, `mayReact`, `mayShareScreen` and `DEFAULT_FEATURES`.
+- Error ids 20007 (removed and blocked), 21103 (unmuting turned off) and 21302 (a co-host can't stop the host's share).
+
+### Changed
+
+- `setMicEnabled(true)` while `canUnmute` is false asks the server before turning the track on, so a refusal changes nothing and sends no audio. When unmuting is allowed it still turns the track on first, so unmuting stays instant.
+- `sendMessage()` and `sendReaction()` reject at once with `forbidden` (21101, 21102) when chat or reactions are off for you. Chat and reactions turned off (in the meeting's options or during the call) now limit participants only: hosts and co-hosts can still send.
+- "Mute all" and "Lower all hands" reach everyone as one event, applied in one pass; you still get one `participantUpdated` per person.
+- A person muted by a host who reconnects comes back muted (before, they could show as unmuted while the media server still dropped their audio).
+
+### Fixed
+
+- Leaving a meeting (removed, ended or left) during a subscription renegotiation no longer logs "subscriber negotiation failed" as an error.
+
+### With older versions
+
+- An older SDK on a new server: it ignores the new bulk event, so mute icons and hands after "Mute all" or "Lower all hands" can look stale for that viewer until the next change or a reconnect. Its unmute under hard mute is refused (and the media server keeps the mic muted).
+- This SDK on an older server: the new methods reject with `invalid-request`, `features.selfUnmute` is absent (treat it as allowed), and `removeParticipant` resolves with `{ blocked: false }`.
+
 ## 0.2.0
 
 Everything below ships in 0.2.0. Error codes are unchanged: an app that checks `err.code` keeps working.

@@ -35,6 +35,11 @@ export class Participant extends Emitter<ParticipantEvents> {
   reconnecting: boolean;
   /** True while this person is talking (needs audio-level detection on the server). */
   speaking = false;
+  /**
+   * While a host has turned off self-unmute: a host asked this person to unmute, so they may. False
+   * otherwise (and on older servers).
+   */
+  unmuteAllowed: boolean;
 
   private readonly tracks = new Map<TrackSource, MediaStreamTrack>();
   private cachedStream: MediaStream | null = null;
@@ -57,6 +62,7 @@ export class Participant extends Emitter<ParticipantEvents> {
     this.screenSharing = info.screenSharing;
     this.handRaised = info.handRaised;
     this.reconnecting = info.reconnecting === true; // older servers don't send it
+    this.unmuteAllowed = info.unmuteAllowed === true; // sent only when true
   }
 
   get isHost(): boolean {
@@ -111,7 +117,8 @@ export class Participant extends Emitter<ParticipantEvents> {
       this.cameraOff !== info.cameraOff ||
       this.screenSharing !== info.screenSharing ||
       this.handRaised !== info.handRaised ||
-      this.reconnecting !== (info.reconnecting === true);
+      this.reconnecting !== (info.reconnecting === true) ||
+      this.unmuteAllowed !== (info.unmuteAllowed === true);
     this.displayName = info.displayName;
     this.role = info.role;
     this.micMuted = info.micMuted;
@@ -119,6 +126,26 @@ export class Participant extends Emitter<ParticipantEvents> {
     this.screenSharing = info.screenSharing;
     this.handRaised = info.handRaised;
     this.reconnecting = info.reconnecting === true;
+    this.unmuteAllowed = info.unmuteAllowed === true;
+    if (changed) this._notify();
+    return changed;
+  }
+
+  /** @internal Apply one change sent for several people at once ('participants-changed'). Returns true if anything changed. */
+  _applyChanges(changes: Partial<Pick<ParticipantInfo, 'micMuted' | 'handRaised' | 'unmuteAllowed'>>): boolean {
+    let changed = false;
+    if (changes.micMuted !== undefined && changes.micMuted !== this.micMuted) {
+      this.micMuted = changes.micMuted;
+      changed = true;
+    }
+    if (changes.handRaised !== undefined && changes.handRaised !== this.handRaised) {
+      this.handRaised = changes.handRaised;
+      changed = true;
+    }
+    if (changes.unmuteAllowed !== undefined && changes.unmuteAllowed !== this.unmuteAllowed) {
+      this.unmuteAllowed = changes.unmuteAllowed;
+      changed = true;
+    }
     if (changed) this._notify();
     return changed;
   }

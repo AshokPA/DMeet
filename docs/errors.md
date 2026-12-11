@@ -101,6 +101,7 @@ Reserved for the rest of the suite: 60-69 messaging and chat, 70-79 calendar, 80
 | 20004 | `MEETING_ENDED_WHILE_JOINING` | `meeting-ended` |  | The meeting ended (or your connection closed) while you were being put into the media room. | This meeting ended while you were joining. |
 | 20005 | `MEETING_LOCKED` | `meeting-locked` |  | A host locked the meeting: nobody new can join. | This meeting is locked. Ask the host to unlock it. |
 | 20006 | `MEETING_FULL` | `meeting-full` |  | The meeting has as many people (in it and waiting) as its settings allow. | This meeting is full. |
+| 20007 | `REMOVED_FROM_MEETING` | `denied` |  | A host removed this signed-in user and blocked them from rejoining this live session of the meeting. | A host removed you from this meeting, so you can't rejoin it. |
 | 20101 | `JOIN_TICKET_REQUIRED` | `ticket-required` |  | The meeting needs a join ticket (sign-in, company only or passcode), and the join had none. | This meeting needs you to sign in or enter a passcode first. |
 | 20102 | `JOIN_TICKET_INVALID` | `ticket-invalid` |  | The join ticket's signature is wrong or it has expired. Merged on purpose: telling them apart helps only someone forging tickets. The server log keeps which one it was. | Your meeting pass expired. Reload the page and try again. |
 | 20103 | `JOIN_TICKET_OTHER_MEETING` | `ticket-invalid` |  | The join ticket was issued for another meeting code. | This meeting pass is for another meeting. Reload the page and try again. |
@@ -123,12 +124,14 @@ Reserved for the rest of the suite: 60-69 messaging and chat, 70-79 calendar, 80
 | 21004 | `HOST_ONLY_ROLES` | `forbidden` |  | Changing someone's role, by someone who isn't the host. | Only the host can change roles. |
 | 21101 | `CHAT_OFF` | `forbidden` |  | Chat is turned off in this meeting's settings, and someone sent a chat message. | Chat is turned off in this meeting. |
 | 21102 | `REACTIONS_OFF` | `forbidden` |  | Reactions are turned off in this meeting's settings, and someone sent one. | Reactions are turned off in this meeting. |
+| 21103 | `UNMUTE_NOT_ALLOWED` | `forbidden` |  | A host turned off self-unmute, and a participant who wasn't asked to speak tried to unmute. | A host turned off unmuting. Raise your hand to ask to speak. |
 | 21201 | `PARTICIPANT_NOT_FOUND` | `not-found` |  | The person an action names isn't in the meeting (they left). | That person has left the meeting. |
 | 21202 | `WAITING_PERSON_GONE` | `not-found` |  | Admitting or denying someone who is no longer waiting: already let in or turned away (maybe by another host), or they left. | That person is no longer waiting. Another host may have let them in. |
 | 21203 | `CANNOT_REMOVE_SELF` | `invalid-request` |  | A host or co-host tries to remove themselves (that's leaving). | You can't remove yourself. Use Leave instead. |
 | 21204 | `COHOST_CANNOT_REMOVE_HOST` | `forbidden` |  | A co-host tries to remove the host. | Co-hosts can't remove the host. |
 | 21205 | `CANNOT_CHANGE_OWN_ROLE` | `invalid-request` |  | The host tries to change their own role (hand over host to someone else instead). | You can't change your own role. Make someone else host instead. |
 | 21301 | `SCREEN_SHARE_HOSTS_ONLY` | `forbidden` |  | Screen sharing is for hosts and co-hosts in this meeting, and a participant tried to share. | Only hosts can share their screen in this meeting. |
+| 21302 | `COHOST_CANNOT_STOP_HOST_SHARE` | `forbidden` |  | A co-host tried to stop the host's screen share. | Co-hosts can't stop the host's screen share. |
 
 ## 30 Camera, microphone and screen capture
 

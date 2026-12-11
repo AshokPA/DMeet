@@ -62,8 +62,13 @@ export class Participant {
   streams: PublishedStream[] = [];
   /** The publisher connection is up on the media server; only then can others subscribe to it. */
   mediaUp = false;
-  /** Muted/stopped by a host on the media server; lifted when the participant turns it back on. */
-  moderated = { audio: false, video: false };
+  /**
+   * Muted or stopped by a host on the media server; lifted when the participant turns it back on (or, for
+   * the screen, shares again). A moderated screen isn't forwarded to anyone (Meeting.syncSubscriptions).
+   */
+  moderated = { audio: false, video: false, screen: false };
+  /** While self-unmute is off: a host asked this person to unmute, so they may (see moderation.mayUnmute). */
+  unmuteAllowed = false;
 
   client: ClientConnection | null = null;
   media: MediaResources | null = null;
@@ -108,6 +113,8 @@ export class Participant {
       handRaised: this.handRaised,
       reconnecting: this.away !== null,
       streams: this.streams,
+      // Only when true, to keep messages small: absent means false.
+      ...(this.unmuteAllowed ? { unmuteAllowed: true } : {}),
     };
   }
 

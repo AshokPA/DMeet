@@ -83,6 +83,11 @@ export class ClientConnection {
     this.ws.send(JSON.stringify(message));
   }
 
+  /** An event already serialized (a broadcast turns it into text once for everyone). */
+  sendRaw(text: string): void {
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(text);
+  }
+
   close(code: number, reason: string): void {
     if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) this.ws.close(code, reason);
   }

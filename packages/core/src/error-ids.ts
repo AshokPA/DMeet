@@ -105,6 +105,7 @@ export type DMeetErrorId =
   | 20004
   | 20005
   | 20006
+  | 20007
   | 20101
   | 20102
   | 20103
@@ -122,12 +123,14 @@ export type DMeetErrorId =
   | 21004
   | 21101
   | 21102
+  | 21103
   | 21201
   | 21202
   | 21203
   | 21204
   | 21205
   | 21301
+  | 21302
   | 30001
   | 30002
   | 30003
@@ -519,6 +522,8 @@ export const MEETING_ENDED_WHILE_JOINING = { id: 20004, code: 'meeting-ended', m
 export const MEETING_LOCKED = { id: 20005, code: 'meeting-locked', message: 'This meeting is locked.' } as const satisfies ErrorDef;
 /** The meeting has as many people (in it and waiting) as its settings allow. */
 export const MEETING_FULL = { id: 20006, code: 'meeting-full', message: 'This meeting is full.' } as const satisfies ErrorDef;
+/** A host removed this signed-in user and blocked them from rejoining this live session of the meeting. */
+export const REMOVED_FROM_MEETING = { id: 20007, code: 'denied', message: 'A host removed you from this meeting, and you cannot rejoin it.' } as const satisfies ErrorDef;
 /** The meeting needs a join ticket (sign-in, company only or passcode), and the join had none. */
 export const JOIN_TICKET_REQUIRED = { id: 20101, code: 'ticket-required', message: 'Sign in or enter the passcode to join this meeting.' } as const satisfies ErrorDef;
 /**
@@ -563,6 +568,8 @@ export const HOST_ONLY_ROLES = { id: 21004, code: FORBIDDEN, message: 'Only the 
 export const CHAT_OFF = { id: 21101, code: FORBIDDEN, message: 'Chat is turned off in this meeting.' } as const satisfies ErrorDef;
 /** Reactions are turned off in this meeting's settings, and someone sent one. */
 export const REACTIONS_OFF = { id: 21102, code: FORBIDDEN, message: 'Reactions are turned off in this meeting.' } as const satisfies ErrorDef;
+/** A host turned off self-unmute, and a participant who wasn't asked to speak tried to unmute. */
+export const UNMUTE_NOT_ALLOWED = { id: 21103, code: FORBIDDEN, message: 'A host turned off unmuting in this meeting.' } as const satisfies ErrorDef;
 /** The person an action names isn't in the meeting (they left). */
 export const PARTICIPANT_NOT_FOUND = { id: 21201, code: NOT_FOUND, message: 'That person is not in the meeting.' } as const satisfies ErrorDef;
 /** Admitting or denying someone who is no longer waiting: already let in or turned away (maybe by another host), or they left. */
@@ -575,6 +582,8 @@ export const COHOST_CANNOT_REMOVE_HOST = { id: 21204, code: FORBIDDEN, message: 
 export const CANNOT_CHANGE_OWN_ROLE = { id: 21205, code: INVALID_REQUEST, message: 'Hand over host to someone else instead.' } as const satisfies ErrorDef;
 /** Screen sharing is for hosts and co-hosts in this meeting, and a participant tried to share. */
 export const SCREEN_SHARE_HOSTS_ONLY = { id: 21301, code: FORBIDDEN, message: 'Only hosts can share their screen in this meeting.' } as const satisfies ErrorDef;
+/** A co-host tried to stop the host's screen share. */
+export const COHOST_CANNOT_STOP_HOST_SHARE = { id: 21302, code: FORBIDDEN, message: "Co-hosts cannot stop the host's screen share." } as const satisfies ErrorDef;
 
 // ============================================================ 30 Camera, microphone and screen capture (classified in the SDK)
 

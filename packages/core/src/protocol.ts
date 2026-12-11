@@ -43,6 +43,11 @@ export interface ParticipantInfo {
    */
   reconnecting: boolean;
   streams: PublishedStream[];
+  /**
+   * While self-unmute is off: a host let this person speak ("Ask to unmute"). Cleared when a host mutes
+   * them again, on "Mute all", or when self-unmute is turned back on. Absent from older servers: false.
+   */
+  unmuteAllowed?: boolean;
 }
 
 export interface MeetingInfo {
@@ -52,7 +57,11 @@ export interface MeetingInfo {
   waitingRoomEnabled: boolean;
   /** Unix time in milliseconds. */
   startedAt: number;
-  /** What participants may use. Company meetings set these; open meetings allow everything. */
+  /**
+   * What participants may do. Starts from the meeting's options; hosts and co-hosts can change it during
+   * the call ('set-features'), and every change goes out as 'meeting-updated'. Always present on servers
+   * with in-call host controls (SDK 0.3.0); absent on older ones: treat everything as allowed.
+   */
   features?: MeetingFeatures;
   /**
    * Participant ids a host or co-host spotlighted for everyone, oldest first (at most 1 today; more later).
@@ -63,11 +72,32 @@ export interface MeetingInfo {
 }
 
 export interface MeetingFeatures {
+  /** False: participants can't send chat messages (everyone can still read). Hosts and co-hosts always can. */
   chat: boolean;
+  /** False: participants can't send reactions. Hosts and co-hosts always can. */
   reactions: boolean;
   /** Who can share their screen. */
   screenShare: 'everyone' | 'hosts';
+  /**
+   * Participants may unmute themselves. False after "Mute all" with the switch off, or a host's choice.
+   * Hosts and co-hosts always can. Absent from older servers: treat as true (and don't offer the switch).
+   */
+  selfUnmute?: boolean;
 }
+
+/** Someone a host removed and blocked from rejoining this session. Sent only to hosts and co-hosts. */
+export interface BlockedParticipant {
+  /** Their participant id at removal (a signed-in user keeps it for the whole session). */
+  id: string;
+  displayName: string;
+  /** Unix time in milliseconds. */
+  blockedAt: number;
+  /** Who removed them. */
+  byId: string;
+}
+
+/** Why a host stopped your screen share: one host action, or sharing became hosts-only. */
+export type ScreenShareStopReason = 'host' | 'hosts-only';
 
 export interface ChatMessage {
   id: string;
@@ -126,6 +156,8 @@ export interface JoinedResult {
    * on them (publish with a new offer, and restart-ice). False: create new connections.
    */
   mediaKept: boolean;
+  /** Hosts and co-hosts only: people blocked from rejoining. Absent for others and on older servers. */
+  blocked?: BlockedParticipant[];
 }
 
 /** Which camera layer a viewer receives from someone who sends simulcast. */
@@ -293,11 +325,28 @@ export interface Requests {
 
   // Host and co-host only
   'mute-participant': { params: { participantId: string }; result: Record<string, never> };
-  'mute-all': { params: Record<string, never>; result: Record<string, never> };
+  /**
+   * Mute everyone except you. `selfUnmute: false` also stops participants unmuting themselves (hard mute),
+   * set before anyone is muted; `true` lets them again; absent leaves it as it is.
+   */
+  'mute-all': { params: { selfUnmute?: boolean }; result: Record<string, never> };
+  /** Ask someone to unmute. While self-unmute is off, this also lets that one person unmute (unmuteAllowed). */
   'request-unmute': { params: { participantId: string }; result: Record<string, never> };
   'stop-video': { params: { participantId: string }; result: Record<string, never> };
   'lower-hand': { params: { participantId: string }; result: Record<string, never> };
-  'remove-participant': { params: { participantId: string }; result: Record<string, never> };
+  /** Lower every raised hand at once. Goes out as one 'participants-changed'. */
+  'lower-all-hands': { params: Record<string, never>; result: Record<string, never> };
+  /** Stop one person's screen share. Nothing happens if they aren't sharing. They can share again unless sharing is hosts-only. */
+  'stop-screen-share': { params: { participantId: string }; result: Record<string, never> };
+  /**
+   * Remove someone. `block` (default true) keeps a signed-in user out of this live session; `blocked` in the
+   * result says whether that happened (never for guests, who have no account, or the meeting's organizer).
+   */
+  'remove-participant': { params: { participantId: string; block?: boolean }; result: { blocked: boolean } };
+  /** Let a blocked person join again. `participantId` is a BlockedParticipant id. Nothing happens if they aren't blocked. */
+  'unblock-participant': { params: { participantId: string }; result: Record<string, never> };
+  /** Change what participants may do, during the call. Fields left out keep their values. Session only. */
+  'set-features': { params: Partial<MeetingFeatures>; result: Record<string, never> };
   'set-locked': { params: { locked: boolean }; result: Record<string, never> };
   'set-waiting-room': { params: { enabled: boolean }; result: Record<string, never> };
   admit: { params: { participantId: string }; result: Record<string, never> };
@@ -325,6 +374,12 @@ export type RequestResult<M extends Method> = Requests[M]['result'];
 export interface Events {
   'participant-joined': ParticipantInfo;
   'participant-updated': ParticipantInfo;
+  /** One change applied to several people at once ("Mute all", "Lower all hands"). byId: the host who did it. */
+  'participants-changed': {
+    participantIds: string[];
+    changes: Partial<Pick<ParticipantInfo, 'micMuted' | 'handRaised' | 'unmuteAllowed'>>;
+    byId: string | null;
+  };
   'participant-left': { participantId: string; reason: 'left' | 'removed' | 'disconnected' };
   'meeting-updated': MeetingInfo;
   /** A new subscriber SDP offer: answer it with 'subscriber-answer'. */
@@ -337,10 +392,13 @@ export interface Events {
   'muted-by-host': { byId: string };
   'video-stopped-by-host': { byId: string };
   'unmute-requested': { byId: string };
-  removed: { byId: string };
+  'screen-share-stopped-by-host': { byId: string; reason: ScreenShareStopReason };
+  /** blocked: you can't rejoin this session. Absent from older servers. */
+  removed: { byId: string; blocked?: boolean };
 
   /** Sent only to hosts and co-hosts. */
   'waiting-room-updated': { waiting: WaitingParticipant[] };
+  'blocked-updated': { blocked: BlockedParticipant[] };
   /** Sent to someone in the waiting room. */
   admitted: JoinedResult;
   denied: Record<string, never>;
@@ -373,4 +431,35 @@ export type ServerMessage = ResponseMessage | EventMessage;
 /** Roles allowed to moderate (mute others, remove, admit…). */
 export function canModerate(role: Role): boolean {
   return role === 'host' || role === 'cohost';
+}
+
+/** What an older server (no features) or a missing field means: everything allowed. */
+export const DEFAULT_FEATURES: Readonly<Required<MeetingFeatures>> = { chat: true, reactions: true, screenShare: 'everyone', selfUnmute: true };
+
+/** The meeting's features with defaults filled in for older servers. */
+export function resolveFeatures(features: MeetingFeatures | null | undefined): Required<MeetingFeatures> {
+  return { ...DEFAULT_FEATURES, ...features, selfUnmute: features?.selfUnmute ?? true };
+}
+
+/**
+ * The one rule for what someone may do, shared by the DMeet server, the SDK and the apps. Hosts and
+ * co-hosts may always; participants as the features allow (unmute also when a host asked them to).
+ */
+export function mayUnmute(role: Role, features: MeetingFeatures | null | undefined, unmuteAllowed = false): boolean {
+  return canModerate(role) || features?.selfUnmute !== false || unmuteAllowed;
+}
+
+/** See {@link mayUnmute}. */
+export function mayChat(role: Role, features: MeetingFeatures | null | undefined): boolean {
+  return canModerate(role) || features?.chat !== false;
+}
+
+/** See {@link mayUnmute}. */
+export function mayReact(role: Role, features: MeetingFeatures | null | undefined): boolean {
+  return canModerate(role) || features?.reactions !== false;
+}
+
+/** See {@link mayUnmute}. */
+export function mayShareScreen(role: Role, features: MeetingFeatures | null | undefined): boolean {
+  return canModerate(role) || features?.screenShare !== 'hosts';
 }

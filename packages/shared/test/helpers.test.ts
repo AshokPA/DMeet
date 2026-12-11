@@ -11,6 +11,7 @@ import { portalPages } from '../src/lib/portal-access';
 import { describeError } from '@dmeet/i18n';
 import { errorReference } from '../src/hooks/use-error-details';
 import { membershipLabel, roleLabel } from '../src/lib/role-label';
+import { meetingPermissions } from '../src/lib/meeting-permissions';
 import { permissionsFor, type MeResponse, type Permission } from '@dmeet/contracts';
 
 describe('meeting access', () => {
@@ -204,5 +205,27 @@ describe('describeError', () => {
   it('gives a reference only when there is an id or a ref', () => {
     assert.deepEqual(errorReference({ errorId: 30005 }), { errorId: 30005, ref: undefined });
     assert.equal(errorReference(new Error('x')), undefined);
+  });
+});
+
+describe('meeting permissions', () => {
+  const ALL = { chat: true, reactions: true, screenShare: 'everyone' as const, selfUnmute: true };
+  const NONE = { chat: false, reactions: false, screenShare: 'hosts' as const, selfUnmute: false };
+  const row = (p: ReturnType<typeof meetingPermissions>) => [p.canUnmute, p.canChat, p.canReact, p.canShare];
+
+  it('limits participants only, as the features say', () => {
+    assert.deepEqual(row(meetingPermissions('participant', ALL)), [true, true, true, true]);
+    assert.deepEqual(row(meetingPermissions('participant', NONE)), [false, false, false, false]);
+    for (const role of ['host', 'cohost'] as const) assert.deepEqual(row(meetingPermissions(role, NONE)), [true, true, true, true], role);
+  });
+
+  it('lets a participant a host asked to speak unmute under hard mute, and nothing else', () => {
+    assert.deepEqual(row(meetingPermissions('participant', NONE, true)), [true, false, false, false]);
+    assert.deepEqual(row(meetingPermissions('participant', ALL, false)), [true, true, true, true]);
+  });
+
+  it('allows everything on an older server (no features, or no selfUnmute)', () => {
+    assert.deepEqual(row(meetingPermissions('participant', undefined)), [true, true, true, true]);
+    assert.deepEqual(row(meetingPermissions('participant', { chat: true, reactions: true, screenShare: 'everyone' })), [true, true, true, true]);
   });
 });

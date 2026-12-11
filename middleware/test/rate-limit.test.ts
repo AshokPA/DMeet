@@ -25,4 +25,8 @@ describe('broadcast limit', () => {
   it('covers spotlight changes, which reach everyone in the meeting', () => {
     for (const method of ['set-spotlight', 'clear-spotlight', 'send-chat']) assert.ok(BROADCAST_LIMIT.methods.has(method), method);
   });
+
+  it('covers the host controls that reach everyone', () => {
+    for (const method of ['mute-all', 'remove-participant', 'stop-screen-share', 'set-features', 'lower-all-hands']) assert.ok(BROADCAST_LIMIT.methods.has(method), method);
+  });
 });

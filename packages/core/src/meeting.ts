@@ -11,16 +11,25 @@ import { lowerQuality, NetworkQualityCap } from './media/quality.js';
 import { Participant } from './participant.js';
 import {
   canModerate,
+  mayChat,
+  mayReact,
+  mayShareScreen,
+  mayUnmute,
+  resolveFeatures,
+  type BlockedParticipant,
   type ChatMessage,
   type EventMessage,
+  type Events,
   type IceServer,
   type JoinedResult,
+  type MeetingFeatures,
   type MeetingInfo,
   type Method,
   type ParticipantInfo,
   type RequestParams,
   type RequestResult,
   type Role,
+  type ScreenShareStopReason,
   type TrackSource,
   type VideoQuality,
   type WaitingParticipant,
@@ -79,6 +88,11 @@ export interface MeetingEvents {
    * who is reconnecting. Also fires after a reconnect when it changed meanwhile.
    */
   spotlightChanged: { participantIds: string[]; participants: Participant[] };
+  /**
+   * What participants may do changed (a host turned chat, reactions, screen sharing or self-unmute on or
+   * off). Also fires after a reconnect when it changed meanwhile.
+   */
+  featuresChanged: { features: Required<MeetingFeatures>; previous: Required<MeetingFeatures> };
   chatMessage: ChatMessage;
   reaction: { participantId: string; participant: Participant | null; emoji: string };
 
@@ -86,11 +100,18 @@ export interface MeetingEvents {
   mutedByHost: { by: Participant | null };
   /** A host turned off your camera. It is already off when this fires. */
   videoStoppedByHost: { by: Participant | null };
-  /** A host asked you to unmute. Call setMicEnabled(true) if the user agrees. */
+  /** A host asked you to unmute. Call setMicEnabled(true) if the user agrees (it works even while self-unmute is off). */
   unmuteRequested: { by: Participant | null };
+  /**
+   * A host stopped your screen share (`reason: 'host'`), or sharing became hosts-only (`'hosts-only'`).
+   * The SDK has already stopped sending your screen when this fires.
+   */
+  screenShareStoppedByHost: { by: Participant | null; reason: ScreenShareStopReason };
 
   /** Hosts and co-hosts: the waiting room list changed. */
   waitingRoomUpdated: WaitingParticipant[];
+  /** Hosts and co-hosts: the list of people removed and blocked from rejoining changed. */
+  blockedParticipantsUpdated: BlockedParticipant[];
 
   /** A device couldn't be used (permission denied, not found…). The meeting goes on without it. */
   mediaError: DMeetError;
@@ -129,6 +150,7 @@ export class Meeting extends Emitter<MeetingEvents> {
   waitingRoom: WaitingParticipant[] = [];
   /** The most recent person to speak. Stays on them while everyone is silent; null when they leave. */
   activeSpeaker: Participant | null = null;
+  private blocked: BlockedParticipant[] = [];
 
   private readonly remotes = new Map<string, Participant>();
   private signaling: SignalingClient | null = null;
@@ -215,7 +237,35 @@ export class Meeting extends Emitter<MeetingEvents> {
 
   /** False when the meeting lets only hosts and co-hosts share their screen and you aren't one. */
   get canShareScreen(): boolean {
-    return this.info?.features?.screenShare !== 'hosts' || this.canModerate;
+    return this.local === null ? this.info?.features?.screenShare !== 'hosts' : mayShareScreen(this.local.role, this.info?.features);
+  }
+
+  /**
+   * What participants may do right now, with defaults (everything on) for older servers. Hosts and
+   * co-hosts change it with `setFeatures()`; see the 'featuresChanged' event.
+   */
+  get features(): Required<MeetingFeatures> {
+    return resolveFeatures(this.info?.features);
+  }
+
+  /** False while a host has turned off self-unmute and you are a participant they haven't asked to speak. */
+  get canUnmute(): boolean {
+    return this.local === null || mayUnmute(this.local.role, this.info?.features, this.local.unmuteAllowed);
+  }
+
+  /** False when a host turned chat off and you aren't a host or co-host. You can still read messages. */
+  get canChat(): boolean {
+    return this.local === null || mayChat(this.local.role, this.info?.features);
+  }
+
+  /** False when a host turned reactions off and you aren't a host or co-host. */
+  get canReact(): boolean {
+    return this.local === null || mayReact(this.local.role, this.info?.features);
+  }
+
+  /** Hosts and co-hosts: people removed and blocked from rejoining this session, oldest first. Empty for others. */
+  get blockedParticipants(): readonly BlockedParticipant[] {
+    return this.blocked;
   }
 
   /**
@@ -299,9 +349,16 @@ export class Meeting extends Emitter<MeetingEvents> {
 
   // ================================================================ your media
 
-  /** Mute/unmute your microphone. Unmuting asks for permission if it was never granted. */
+  /**
+   * Mute/unmute your microphone. Unmuting asks for permission if it was never granted. While a host has
+   * turned off self-unmute (`canUnmute` false), unmuting asks the server first and rejects with
+   * `forbidden` (21103) without sending any audio.
+   */
   async setMicEnabled(enabled: boolean): Promise<void> {
     this.assertJoined();
+    // Hard mute: the server decides before anything changes here, so no audio leaves the device on a refusal.
+    const askFirst = enabled && !this.canUnmute;
+    if (askFirst) await this.request('set-media-state', { micMuted: false });
     if (enabled && !this.micTrack) {
       this.micTrack = await captureMicrophone(this.ctx.impl(), this.audioOptions);
       await this.publisher!.replaceTrack('microphone', this.micTrack);
@@ -310,7 +367,7 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.micMuted = !enabled;
     this.local!._setLocalState({ micMuted: !enabled });
     this.emit('participantUpdated', this.local!);
-    await this.request('set-media-state', { micMuted: !enabled });
+    if (!askFirst) await this.request('set-media-state', { micMuted: !enabled });
   }
 
   /** Turn your camera on/off. Off releases the camera (its light turns off). */
@@ -438,6 +495,7 @@ export class Meeting extends Emitter<MeetingEvents> {
   /** Send an emoji reaction to everyone (e.g. "👍", "❤️", "😂"). */
   async sendReaction(emoji: string): Promise<void> {
     this.assertJoined();
+    if (!this.canReact) throw fail(E.REACTIONS_OFF); // the server checks again
     await this.request('send-reaction', { emoji });
     this.emit('reaction', { participantId: this.local!.id, participant: this.local, emoji });
   }
@@ -445,6 +503,7 @@ export class Meeting extends Emitter<MeetingEvents> {
   /** Send a chat message to everyone, or privately with `toId`. */
   async sendMessage(text: string, options: { toId?: string } = {}): Promise<ChatMessage> {
     this.assertJoined();
+    if (!this.canChat) throw fail(E.CHAT_OFF); // the server checks again
     const { message } = await this.request('send-chat', { text, toId: options.toId ?? null });
     this.messages.push(message);
     this.emit('chatMessage', message);
@@ -453,19 +512,48 @@ export class Meeting extends Emitter<MeetingEvents> {
 
   // ================================================================ host & co-host controls
 
-  /** Mute someone. They can unmute themselves later. */
+  /** Mute someone. They can unmute themselves later, unless self-unmute is off. */
   async muteParticipant(participantId: string): Promise<void> {
     await this.moderate('mute-participant', { participantId });
   }
 
-  /** Mute everyone except you. */
-  async muteAll(): Promise<void> {
-    await this.moderate('mute-all', {});
+  /**
+   * Mute everyone except you. `allowSelfUnmute: false` also stops participants unmuting themselves
+   * (hard mute) until a host turns it back on with `setFeatures({ selfUnmute: true })` or asks one person
+   * to unmute. Left out, self-unmute stays as it is. Hosts and co-hosts can always unmute.
+   */
+  async muteAll(options: { allowSelfUnmute?: boolean } = {}): Promise<void> {
+    await this.moderate('mute-all', options.allowSelfUnmute === undefined ? {} : { selfUnmute: options.allowSelfUnmute });
   }
 
-  /** Ask someone to unmute. Browsers don't allow forcing a microphone on. */
+  /**
+   * Ask someone to unmute. Browsers don't allow forcing a microphone on, and hosts never unmute anyone.
+   * While self-unmute is off, this also lets that person unmute (`participant.unmuteAllowed`).
+   */
   async requestUnmute(participantId: string): Promise<void> {
     await this.moderate('request-unmute', { participantId });
+  }
+
+  /** Stop someone's screen share. They can share again unless sharing is hosts-only. Co-hosts can't stop the host's. */
+  async stopParticipantScreenShare(participantId: string): Promise<void> {
+    await this.moderate('stop-screen-share', { participantId });
+  }
+
+  /** Lower every raised hand at once. */
+  async lowerAllHands(): Promise<void> {
+    await this.moderate('lower-all-hands', {});
+  }
+
+  /**
+   * Change what participants may do, during this call only: `chat`, `reactions`, `screenShare`
+   * ('everyone' | 'hosts': switching to 'hosts' stops participants' shares) and `selfUnmute`. Fields
+   * left out keep their values. Hosts and co-hosts are never limited.
+   */
+  async setFeatures(patch: Partial<MeetingFeatures>): Promise<void> {
+    const keys = Object.keys(patch) as (keyof MeetingFeatures)[];
+    const bad = keys.find((k) => !isFeatureValue(k, patch[k]));
+    if (bad !== undefined || !keys.length) throw fail(E.WS_INVALID_PARAMS, { params: { field: bad ?? 'features' } });
+    await this.moderate('set-features', patch);
   }
 
   /** Turn off someone's camera. */
@@ -477,9 +565,19 @@ export class Meeting extends Emitter<MeetingEvents> {
     await this.moderate('lower-hand', { participantId });
   }
 
-  /** Remove someone from the meeting. */
-  async removeParticipant(participantId: string): Promise<void> {
-    await this.moderate('remove-participant', { participantId });
+  /**
+   * Remove someone from the meeting. By default (`block: true`) a signed-in person also can't rejoin this
+   * session; `blocked` says whether that happened. Guests (no account) and the meeting's organizer can't
+   * be blocked: lock the meeting to keep a guest out.
+   */
+  async removeParticipant(participantId: string, options: { block?: boolean } = {}): Promise<{ blocked: boolean }> {
+    const result = await this.moderate('remove-participant', { participantId, ...(options.block === undefined ? {} : { block: options.block }) });
+    return { blocked: (result as { blocked?: boolean } | undefined)?.blocked === true }; // older servers answer {}
+  }
+
+  /** Let someone you removed and blocked join again (an id from `blockedParticipants`). */
+  async unblockParticipant(participantId: string): Promise<void> {
+    await this.moderate('unblock-participant', { participantId });
   }
 
   /** Lock: nobody new can join. */
@@ -583,9 +681,11 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.resumeToken = result.resumeToken;
     this.iceServers = this.ctx.iceServers ?? result.iceServers;
     const spotlightBefore = this.spotlightIds;
+    const featuresBefore = this.info ? this.features : null;
     this.info = result.meeting;
     this.messages = result.messages;
     this.waitingRoom = result.waiting;
+    this.blocked = result.blocked ?? [];
 
     // Media connections must exist before the first await: the server may send an offer right away.
     this.waitingReason = null;
@@ -605,6 +705,8 @@ export class Meeting extends Emitter<MeetingEvents> {
     if (!this.local) this.local = new Participant(result.self, true, makeStream);
     else this.local._applyInfo(result.self);
     this.local._setTrack('camera', this.cameraOff ? null : this.cameraTrack);
+    // Under hard mute you arrive muted, whatever you chose before joining (the server forces the same).
+    if (!this.canUnmute) this.muteLocalMic();
     this.local._setLocalState({ micMuted: !this.isMicEnabled, cameraOff: !this.isCameraEnabled });
 
     // Reconcile remote participants (matters after a reconnect).
@@ -618,6 +720,7 @@ export class Meeting extends Emitter<MeetingEvents> {
     for (const info of result.participants) this.upsertRemote(info, makeStream);
     // A change missed while reconnecting comes from this snapshot.
     this.emitSpotlightIfChanged(spotlightBefore);
+    if (featuresBefore) this.emitFeaturesIfChanged(featuresBefore);
 
     this.setState('joined');
     this.telemetry?.start(this.iceServers);
@@ -730,6 +833,9 @@ export class Meeting extends Emitter<MeetingEvents> {
         if (participant?._applyInfo(data)) this.emit('participantUpdated', participant);
         break;
       }
+      case 'participants-changed':
+        this.onParticipantsChanged(msg.data as Events['participants-changed']);
+        break;
       case 'participant-left': {
         const { participantId, reason } = msg.data as { participantId: string; reason: 'left' | 'removed' | 'disconnected' };
         const participant = this.remotes.get(participantId);
@@ -746,14 +852,18 @@ export class Meeting extends Emitter<MeetingEvents> {
       }
       case 'meeting-updated': {
         const spotlightBefore = this.spotlightIds;
+        const featuresBefore = this.features;
         this.info = msg.data as MeetingInfo;
         this.emit('meetingUpdated', this.info);
         this.emitSpotlightIfChanged(spotlightBefore);
+        this.emitFeaturesIfChanged(featuresBefore);
         break;
       }
       case 'subscriber-offer': {
         const { sdp, streams } = msg.data as { sdp: string; streams: [] };
-        void this.subscriber?.handleOffer(sdp, streams).catch((err) => this.ctx.log.error(err));
+        void this.subscriber?.handleOffer(sdp, streams).catch((err) => {
+          if (this.state !== 'ended') this.ctx.log.error(err);
+        });
         break;
       }
       case 'chat': {
@@ -781,12 +891,23 @@ export class Meeting extends Emitter<MeetingEvents> {
       }
       case 'muted-by-host': {
         const by = this.getParticipant((msg.data as { byId: string }).byId);
-        if (this.micTrack) this.micTrack.enabled = false;
-        this.micMuted = true;
+        this.muteLocalMic();
         this.local?._setLocalState({ micMuted: true });
         this.emit('mutedByHost', { by });
         break;
       }
+      case 'screen-share-stopped-by-host': {
+        const { byId, reason } = msg.data as Events['screen-share-stopped-by-host'];
+        const by = this.getParticipant(byId);
+        void this.stopScreenShare()
+          .catch((err) => this.ctx.log.debug('stopping the screen share after a host stopped it failed', err))
+          .then(() => this.emit('screenShareStoppedByHost', { by, reason }));
+        break;
+      }
+      case 'blocked-updated':
+        this.blocked = (msg.data as Events['blocked-updated']).blocked;
+        this.emit('blockedParticipantsUpdated', this.blocked);
+        break;
       case 'video-stopped-by-host': {
         const by = this.getParticipant((msg.data as { byId: string }).byId);
         void this.setCameraEnabled(false).catch(() => undefined);
@@ -809,7 +930,8 @@ export class Meeting extends Emitter<MeetingEvents> {
         this.admission = null;
         break;
       case 'removed':
-        this.finish('removed');
+        // Removed and blocked: the error says so, and a rejoin would be refused with the same id.
+        this.finish('removed', (msg.data as Events['removed']).blocked ? fail(E.REMOVED_FROM_MEETING) : undefined);
         break;
       case 'meeting-ended':
         this.finish('ended-by-host');
@@ -853,10 +975,32 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.emit('participantUpdated', this.local!);
   }
 
-  private async moderate<M extends Method>(method: M, params: RequestParams<M>): Promise<void> {
+  private async moderate<M extends Method>(method: M, params: RequestParams<M>): Promise<RequestResult<M>> {
     this.assertJoined();
     if (!this.canModerate) throw fail(E.HOSTS_AND_COHOSTS_ONLY);
-    await this.request(method, params);
+    return this.request(method, params);
+  }
+
+  /** One change for several people ("Mute all", "Lower all hands"): applied in one pass, one 'participantUpdated' each. */
+  private onParticipantsChanged({ participantIds, changes }: Events['participants-changed']): void {
+    for (const id of participantIds) {
+      const participant = this.getParticipant(id);
+      if (!participant) continue;
+      // Muted with everyone: the local track goes off too, even if the direct 'muted-by-host' was lost.
+      if (participant === this.local && changes.micMuted === true) this.muteLocalMic();
+      if (participant._applyChanges(changes)) this.emit('participantUpdated', participant);
+    }
+  }
+
+  private muteLocalMic(): void {
+    if (this.micTrack) this.micTrack.enabled = false;
+    this.micMuted = true;
+  }
+
+  private emitFeaturesIfChanged(previous: Required<MeetingFeatures>): void {
+    const features = this.features;
+    const same = (Object.keys(features) as (keyof MeetingFeatures)[]).every((k) => features[k] === previous[k]);
+    if (!same) this.emit('featuresChanged', { features, previous });
   }
 
   private emitSpotlightIfChanged(before: readonly string[]): void {
@@ -1000,6 +1144,13 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.setState('ended');
     this.emit('ended', { reason, error });
   }
+}
+
+/** Local check for setFeatures, so a typo fails at once with the field name. */
+function isFeatureValue(key: string, value: unknown): boolean {
+  if (key === 'chat' || key === 'reactions' || key === 'selfUnmute') return typeof value === 'boolean';
+  if (key === 'screenShare') return value === 'everyone' || value === 'hosts';
+  return false;
 }
 
 function sleep(ms: number): Promise<void> {

@@ -49,6 +49,10 @@ function fakeClient() {
     send(event: string, data: unknown) {
       sent.push({ event, data });
     },
+    sendRaw(text: string) {
+      const { event, data } = JSON.parse(text) as Sent;
+      sent.push({ event, data });
+    },
     close() {},
   };
   return client as unknown as ClientConnection & { sent: Sent[] };
@@ -194,5 +198,58 @@ describe('spotlight across a dropped connection', () => {
     await new Promise((r) => setTimeout(r, 150));
     assert.deepEqual(m.info().spotlight, []);
     assert.deepEqual(lastSpotlight(anaClient), []);
+  });
+});
+
+describe('host controls across a dropped connection', () => {
+  async function withBen() {
+    const s = await setup();
+    const ben = [...s.internals.participants.values()].find((p) => p.displayName === 'Ben')!;
+    ben.streams = [{ mid: '0', kind: 'audio', source: 'microphone' }];
+    return { ...s, ben, benToken: ben.resumeToken };
+  }
+
+  it('a hard-muted person resuming in place with micMuted false stays muted and moderated', async () => {
+    const { m, a, ben, benToken } = await withBen();
+    await m.muteAll(a, false);
+    m.onClientClosed(ben, 1006);
+    const client = fakeClient();
+    const result = (await m.join(client, params('Ben', { resumeToken: benToken, keepMedia: true, micMuted: false }))) as { self: { micMuted: boolean } };
+    assert.equal(result.self.micMuted, true);
+    assert.equal(ben.moderated.audio, true);
+    await tick();
+    assert.ok(client.sent.some((s) => s.event === 'muted-by-host'));
+  });
+
+  it('a soft-muted (moderated) person resuming in place is told they are muted', async () => {
+    const { m, a, ben, benToken } = await withBen();
+    await m.muteParticipant(a, ben.id);
+    m.onClientClosed(ben, 1006);
+    const client = fakeClient();
+    const result = (await m.join(client, params('Ben', { resumeToken: benToken, keepMedia: true, micMuted: false }))) as { self: { micMuted: boolean } };
+    assert.equal(result.self.micMuted, true);
+    await tick();
+    assert.ok(client.sent.some((s) => s.event === 'muted-by-host'));
+  });
+
+  it("a blocked user's resume token gets them nowhere", async () => {
+    const { m, a } = await setup();
+    const client = fakeClient();
+    const dee = (await m.join(client, params('Dee'), { kind: 'member', userId: 'u-dee', orgId: null, joinMethod: 'ticket', bypassLobby: true, ticketRole: null })) as {
+      self: { id: string };
+      resumeToken: string;
+    };
+    await m.removeByHost(a, dee.self.id);
+    await assert.rejects(
+      m.join(fakeClient(), params('Dee', { resumeToken: dee.resumeToken }), {
+        kind: 'member',
+        userId: 'u-dee',
+        orgId: null,
+        joinMethod: 'ticket',
+        bypassLobby: true,
+        ticketRole: null,
+      }),
+      (err: { errorId?: number }) => err.errorId === 20007,
+    );
   });
 });

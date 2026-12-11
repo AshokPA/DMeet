@@ -14,6 +14,11 @@ export {
   useChatMessages,
   useWaitingRoom,
   useLocalMedia,
+  selectLocalMedia,
+  useMeetingFeatures,
+  useBlockedParticipants,
+  useRaisedHandCount,
+  selectRaisedHandCount,
   useMeetingEvent,
 } from './hooks.js';
 export { useMeetingSession, type MeetingSession } from './use-meeting-session.js';

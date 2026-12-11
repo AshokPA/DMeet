@@ -57,6 +57,13 @@ export const metrics = {
   errors: new Counter({ name: 'dmeet_realtime_errors_total', help: 'Error answers by error id', labelNames: ['error_id'] as const, registers: [registry] }),
   /** Connections closed for ignoring the rate limit. */
   abusiveClosed: new Counter({ name: 'dmeet_realtime_abusive_connections_closed_total', help: 'Connections closed for flooding', registers: [registry] }),
+  /** Media server moderate requests that failed, by track source: a hard mute or a stopped share may leak until the next one. */
+  moderateFailures: new Counter({
+    name: 'dmeet_media_moderate_failures_total',
+    help: 'Failed moderate requests to the media server',
+    labelNames: ['source'] as const,
+    registers: [registry],
+  }),
 };
 
 /** Serves /metrics on 127.0.0.1 only. Returns a close function. */

@@ -14,10 +14,11 @@ export interface DialogProps {
   /** Buttons row at the bottom. */
   footer?: ReactNode;
   className?: string;
+  'data-testid'?: string;
 }
 
 /** A modal dialog built on the native <dialog> element (focus trap, Escape and top layer for free). */
-export function Dialog({ open, onClose, title, description, children, footer, className }: DialogProps) {
+export function Dialog({ open, onClose, title, description, children, footer, className, 'data-testid': testId }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const { t } = useTranslation();
   const titleId = useId();
@@ -42,6 +43,7 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
       // A click on the backdrop lands on the <dialog> element itself. Keyboard users close with Escape (onCancel).
       onClick={(e) => e.target === e.currentTarget && onClose()}
       aria-labelledby={titleId}
+      data-testid={testId}
       className={cn('m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-border bg-surface p-0 text-fg shadow-float open:animate-pop-in', className)}
     >
       {open && (

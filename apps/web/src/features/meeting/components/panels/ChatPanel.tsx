@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { MessagesSquare, SendHorizontal } from 'lucide-react';
-import { useChatMessages, useMeeting, useMeetingStore, useParticipants } from '@dmeet/react';
+import { useChatMessages, useLocalMedia, useMeeting, useMeetingStore, useParticipants } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
 import { IconButton, Select, Typography } from '@/components/ui';
 import { useNotifier } from '@dmeet/shared';
@@ -16,6 +16,7 @@ export function ChatPanel() {
   const messages = useChatMessages();
   const localId = useMeetingStore((s) => s.localId);
   const others = useParticipants().filter((p) => !p.isLocal);
+  const { canChat } = useLocalMedia();
   const [text, setText] = useState('');
   const [toId, setToId] = useState('');
   const listRef = useRef<HTMLOListElement>(null);
@@ -76,30 +77,38 @@ export function ChatPanel() {
         </div>
       )}
 
-      <form onSubmit={send} className="space-y-2 border-t border-border p-3">
-        <Select
-          label={t('chat.to')}
-          hideLabel
-          value={toId}
-          onValueChange={setToId}
-          className="h-9 rounded-lg text-xs"
-          options={[{ value: '', label: t('chat.everyone') }, ...others.map((p) => ({ value: p.id, label: t('chat.privateOption', { name: p.displayName }) }))]}
-        />
-        <div className="flex items-end gap-2 rounded-2xl bg-surface-muted p-1.5 ps-3 focus-within:ring-2 focus-within:ring-primary/30">
-          <textarea
-            rows={1}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder={t('chat.placeholder')}
-            aria-label={t('chat.placeholder')}
-            maxLength={2000}
-            data-testid="chat-input"
-            className="field-sizing-content max-h-32 min-h-9 flex-1 resize-none bg-transparent py-2 text-sm text-fg placeholder:text-fg-subtle focus:outline-none"
-          />
-          <IconButton type="submit" icon={SendHorizontal} label={t('chat.send')} variant="primary" size="sm" className="size-9" flipInRtl disabled={!text.trim()} />
+      {!canChat ? (
+        <div className="border-t border-border p-3">
+          <Typography variant="caption" as="p" className="rounded-2xl bg-surface-muted px-4 py-3" data-testid="chat-off-notice">
+            {t('chat.offNotice')}
+          </Typography>
         </div>
-      </form>
+      ) : (
+        <form onSubmit={send} className="space-y-2 border-t border-border p-3">
+          <Select
+            label={t('chat.to')}
+            hideLabel
+            value={toId}
+            onValueChange={setToId}
+            className="h-9 rounded-lg text-xs"
+            options={[{ value: '', label: t('chat.everyone') }, ...others.map((p) => ({ value: p.id, label: t('chat.privateOption', { name: p.displayName }) }))]}
+          />
+          <div className="flex items-end gap-2 rounded-2xl bg-surface-muted p-1.5 ps-3 focus-within:ring-2 focus-within:ring-primary/30">
+            <textarea
+              rows={1}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder={t('chat.placeholder')}
+              aria-label={t('chat.placeholder')}
+              maxLength={2000}
+              data-testid="chat-input"
+              className="field-sizing-content max-h-32 min-h-9 flex-1 resize-none bg-transparent py-2 text-sm text-fg placeholder:text-fg-subtle focus:outline-none"
+            />
+            <IconButton type="submit" icon={SendHorizontal} label={t('chat.send')} variant="primary" size="sm" className="size-9" flipInRtl disabled={!text.trim()} />
+          </div>
+        </form>
+      )}
     </>
   );
 }

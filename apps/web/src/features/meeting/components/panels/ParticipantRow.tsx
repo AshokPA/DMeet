@@ -1,10 +1,12 @@
-import { Crown, EllipsisVertical, Hand, Mic, MicOff, ShieldCheck, ShieldOff, UserRoundMinus, VideoOff } from 'lucide-react';
+import { useState } from 'react';
+import { Crown, EllipsisVertical, Hand, Mic, MicOff, ScreenShareOff, ShieldCheck, ShieldOff, UserRoundMinus, VideoOff } from 'lucide-react';
 import { useLocalParticipant, useMeeting, type ParticipantView } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
 import { Avatar, IconButton, Menu, MenuItem, MenuSeparator, Popover, Typography } from '@/components/ui';
 import { AudioBars } from '../room/AudioBars';
 import { TileActionItems } from '../room/TileMenu';
 import { useRunAction } from '@dmeet/shared';
+import { RemoveDialog } from './RemoveDialog';
 
 /** One person in the People panel: pin (and spotlight) for everyone, host actions when you're allowed to use them. */
 export function ParticipantRow({ participant: p }: { participant: ParticipantView }) {
@@ -16,6 +18,9 @@ export function ParticipantRow({ participant: p }: { participant: ParticipantVie
   const isHost = !!local?.isHost;
   const role = p.role === 'host' ? t('people.host') : p.role === 'cohost' ? t('people.cohost') : null;
   const canRemove = isHost || p.role !== 'host';
+  // A co-host can't stop the host's share (the server refuses it too).
+  const canStopShare = canModerate && p.screenSharing && (isHost || p.role !== 'host');
+  const [removing, setRemoving] = useState(false);
 
   return (
     <li className="group flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-surface-muted" data-testid="participant-row" data-participant={p.id}>
@@ -69,6 +74,9 @@ export function ParticipantRow({ participant: p }: { participant: ParticipantVie
               <Menu label={t('people.moreActions', { name: p.displayName })}>
                 <TileActionItems participantId={p.id} source="camera" close={close} />
                 {canModerate && <MenuSeparator />}
+                {canStopShare && (
+                  <MenuItem icon={ScreenShareOff} label={t('people.stopShare')} data-testid="row-stop-share" onSelect={act(() => meeting.stopParticipantScreenShare(p.id))} />
+                )}
                 {canModerate && !p.cameraOff && <MenuItem icon={VideoOff} label={t('people.stopVideo')} onSelect={act(() => meeting.stopParticipantVideo(p.id))} />}
                 {canModerate && p.handRaised && <MenuItem icon={Hand} label={t('people.lowerHand')} onSelect={act(() => meeting.lowerParticipantHand(p.id))} />}
                 {canModerate && isHost && p.role === 'participant' && (
@@ -81,13 +89,22 @@ export function ParticipantRow({ participant: p }: { participant: ParticipantVie
                 {canModerate && canRemove && (
                   <>
                     <MenuSeparator />
-                    <MenuItem icon={UserRoundMinus} tone="danger" label={t('people.remove')} onSelect={act(() => meeting.removeParticipant(p.id))} />
+                    <MenuItem
+                      icon={UserRoundMinus}
+                      tone="danger"
+                      label={t('people.remove')}
+                      onSelect={() => {
+                        close();
+                        setRemoving(true);
+                      }}
+                    />
                   </>
                 )}
               </Menu>
             );
           }}
         </Popover>
+        {removing && <RemoveDialog participant={p} onClose={() => setRemoving(false)} />}
       </div>
     </li>
   );

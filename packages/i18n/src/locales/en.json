@@ -81,7 +81,8 @@
     "connectionLost": "Connection lost",
     "connectionLostText": "We couldn't reconnect you to the meeting.",
     "rejoin": "Rejoin",
-    "home": "Return to home"
+    "home": "Return to home",
+    "removedBlockedText": "A host removed you, and you can't rejoin this meeting."
   },
   "errors": {
     "10001": "Please sign in to continue.",
@@ -150,6 +151,7 @@
     "20004": "This meeting ended while you were joining.",
     "20005": "This meeting is locked. Ask the host to unlock it.",
     "20006": "This meeting is full.",
+    "20007": "A host removed you from this meeting, so you can't rejoin it.",
     "20101": "This meeting needs you to sign in or enter a passcode first.",
     "20102": "Your meeting pass expired. Reload the page and try again.",
     "20103": "This meeting pass is for another meeting. Reload the page and try again.",
@@ -167,12 +169,14 @@
     "21004": "Only the host can change roles.",
     "21101": "Chat is turned off in this meeting.",
     "21102": "Reactions are turned off in this meeting.",
+    "21103": "A host turned off unmuting. Raise your hand to ask to speak.",
     "21201": "That person has left the meeting.",
     "21202": "That person is no longer waiting. Another host may have let them in.",
     "21203": "You can't remove yourself. Use Leave instead.",
     "21204": "Co-hosts can't remove the host.",
     "21205": "You can't change your own role. Make someone else host instead.",
     "21301": "Only hosts can share their screen in this meeting.",
+    "21302": "Co-hosts can't stop the host's screen share.",
     "30001": "Your browser blocks the camera for this site. Allow it in the site settings (the icon next to the address), then try again.",
     "30002": "Your computer's privacy settings block the camera for this browser. Allow it there, then try again.",
     "30003": "The camera request was closed without an answer. Try again and choose Allow.",
@@ -345,7 +349,9 @@
     "chat": "Chat",
     "settings": "Settings",
     "copyLink": "Copy meeting link",
-    "layout": "Layout"
+    "layout": "Layout",
+    "micLocked": "A host turned off unmuting",
+    "reactionsOff": "Reactions are off"
   },
   "layout": {
     "auto": "Auto",
@@ -380,7 +386,27 @@
     "remove": "Remove from meeting",
     "moreActions": "More actions for {{name}}",
     "hostControls": "Host controls",
-    "search": "Search people"
+    "search": "Search people",
+    "muteAllTitle": "Mute everyone?",
+    "muteAllText": "Everyone except you is muted. Hosts and co-hosts can always unmute.",
+    "allowSelfUnmute": "Let people unmute themselves",
+    "mutedAllLocked": "Everyone else is muted and can't unmute",
+    "whatPeopleCan": "What people can do",
+    "allowChat": "Send chat messages",
+    "allowReactions": "Send reactions",
+    "allowShare": "Share their screen",
+    "allowShareHint": "Turning this off stops shares by participants",
+    "allowUnmute": "Unmute themselves",
+    "lowerAllHands": "Lower all hands ({{count}})",
+    "handsLowered": "All hands lowered",
+    "stopShare": "Stop sharing",
+    "removeTitle": "Remove {{name}}?",
+    "removeBlock": "Don't let them rejoin this meeting",
+    "removeConfirm": "Remove",
+    "removedBlocked": "{{name}} was removed and can't rejoin",
+    "removedGuest": "{{name}} was removed. Guests can come back with the link, so lock the meeting to keep them out.",
+    "removedList": "Removed ({{count}})",
+    "letBackIn": "Allow back"
   },
   "members": {
     "title": "People",
@@ -432,7 +458,8 @@
     "to": "Send to",
     "everyone": "Everyone",
     "privateTo": "Privately to {{name}}",
-    "privateOption": "{{name}} (private)"
+    "privateOption": "{{name}} (private)",
+    "offNotice": "A host turned off chat. You can still read messages."
   },
   "notify": {
     "joined": "{{name}} joined",
@@ -445,7 +472,17 @@
     "wantsToJoin": "{{name}} wants to join",
     "admit": "Admit",
     "linkCopied": "Meeting link copied",
-    "youSpotlighted": "You're spotlighted for everyone"
+    "youSpotlighted": "You're spotlighted for everyone",
+    "shareStoppedByHost": "{{name}} stopped your screen share",
+    "shareHostsOnly": "Only hosts can share now, so your share stopped",
+    "chatOff": "A host turned off chat",
+    "chatOn": "Chat is back on",
+    "reactionsOff": "A host turned off reactions",
+    "reactionsOn": "Reactions are back on",
+    "shareLimited": "Only hosts can share their screen now",
+    "shareOpen": "Everyone can share their screen again",
+    "mutedLocked": "{{name}} muted everyone. Raise your hand to ask to speak.",
+    "unmuteUnlocked": "You can unmute yourself again"
   },
   "settings": {
     "title": "Settings",

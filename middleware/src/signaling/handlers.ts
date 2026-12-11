@@ -99,11 +99,23 @@ const schemas = {
   'restart-ice': empty,
   'set-video-quality': z.object({ participantId: id, quality: z.enum(['low', 'medium', 'high']) }),
   'mute-participant': z.object({ participantId: id }),
-  'mute-all': empty,
+  'mute-all': z.object({ selfUnmute: z.boolean().optional() }),
   'request-unmute': z.object({ participantId: id }),
   'stop-video': z.object({ participantId: id }),
   'lower-hand': z.object({ participantId: id }),
-  'remove-participant': z.object({ participantId: id }),
+  'lower-all-hands': empty,
+  'stop-screen-share': z.object({ participantId: id }),
+  'remove-participant': z.object({ participantId: id, block: z.boolean().optional() }),
+  'unblock-participant': z.object({ participantId: id }),
+  'set-features': z
+    .object({
+      chat: z.boolean().optional(),
+      reactions: z.boolean().optional(),
+      screenShare: z.enum(['everyone', 'hosts']).optional(),
+      selfUnmute: z.boolean().optional(),
+    })
+    .strict()
+    .refine((f) => Object.values(f).some((v) => v !== undefined), { message: 'Change at least one feature.' }),
   'set-locked': z.object({ locked: z.boolean() }),
   'set-waiting-room': z.object({ enabled: z.boolean() }),
   admit: z.object({ participantId: id }),
@@ -171,7 +183,7 @@ const handlers: { [M in Exclude<Method, 'join'>]: { moderator?: boolean; run: Ha
     moderator: true,
     run: async ({ meeting, me }, p) => (await meeting.muteParticipant(me, p.participantId), ok),
   },
-  'mute-all': { moderator: true, run: async ({ meeting, me }) => (await meeting.muteAll(me), ok) },
+  'mute-all': { moderator: true, run: async ({ meeting, me }, p) => (await meeting.muteAll(me, p.selfUnmute), ok) },
   'request-unmute': {
     moderator: true,
     run: ({ meeting, me }, p) => (meeting.requestUnmute(me, p.participantId), ok),
@@ -181,10 +193,17 @@ const handlers: { [M in Exclude<Method, 'join'>]: { moderator?: boolean; run: Ha
     run: async ({ meeting, me }, p) => (await meeting.stopVideo(me, p.participantId), ok),
   },
   'lower-hand': { moderator: true, run: ({ meeting, me }, p) => (meeting.lowerHand(me, p.participantId), ok) },
+  'lower-all-hands': { moderator: true, run: ({ meeting, me }) => (meeting.lowerAllHands(me), ok) },
+  'stop-screen-share': {
+    moderator: true,
+    run: async ({ meeting, me }, p) => (await meeting.stopScreenShare(me, p.participantId), ok),
+  },
   'remove-participant': {
     moderator: true,
-    run: async ({ meeting, me }, p) => (await meeting.removeByHost(me, p.participantId), ok),
+    run: ({ meeting, me }, p) => meeting.removeByHost(me, p.participantId, p.block ?? true),
   },
+  'unblock-participant': { moderator: true, run: ({ meeting, me }, p) => (meeting.unblock(me, p.participantId), ok) },
+  'set-features': { moderator: true, run: async ({ meeting, me }, p) => (await meeting.setFeatures(me, p), ok) },
   'set-locked': { moderator: true, run: ({ meeting }, p) => (meeting.setLocked(p.locked), ok) },
   'set-waiting-room': { moderator: true, run: ({ meeting }, p) => (meeting.setWaitingRoom(p.enabled), ok) },
   admit: { moderator: true, run: async ({ meeting, me }, p) => (await meeting.admit(me, p.participantId), ok) },

@@ -1,31 +1,40 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
-import type {
-  ChatMessage,
-  EventName,
-  Events,
-  JoinedResult,
-  JoinResult,
-  MeetingInfo,
-  PublishedStream,
-  RequestParams,
-  Role,
-  SubscribedStream,
-  TelemetryReport,
-  TrackSource,
-  VideoQuality,
-  WaitingParticipant,
+import {
+  mayChat,
+  mayReact,
+  mayShareScreen,
+  type BlockedParticipant,
+  type ChatMessage,
+  type EventMessage,
+  type EventName,
+  type Events,
+  type JoinedResult,
+  type JoinResult,
+  type MeetingFeatures,
+  type MeetingInfo,
+  type PublishedStream,
+  type RequestParams,
+  type Role,
+  type ScreenShareStopReason,
+  type SubscribedStream,
+  type TelemetryReport,
+  type TrackSource,
+  type VideoQuality,
+  type WaitingParticipant,
 } from '@dmeet/core/protocol';
 import { uuidv7, type MeetingPolicy, type ParticipantJoinedData, type RtcEventType, type SessionEndReason } from '@dmeet/contracts';
 import { config } from '../config.js';
 import { iceServersFor } from '../signaling/turn.js';
 import * as E from '@dmeet/core/errors';
 import { RequestError } from '../errors.js';
+import { metrics } from '../metrics.js';
 import type { MediaConnection, MediaHandle, Jsep, PluginData } from '../media/client.js';
 import { ROOM_PLUGIN } from '../media/wire.js';
 import type { ClientConnection } from '../signaling/client-connection.js';
 import { record, type EventInput } from '../valkey.js';
 import { ANONYMOUS, Participant, type Identity } from './participant.js';
+import { BULK_CONCURRENCY, Blocklist, mapLimit, mayUnmute, resolveFeatures } from './moderation.js';
 import { SpotlightList } from './spotlight.js';
 
 const MAX_CHAT_HISTORY = 500;
@@ -71,6 +80,8 @@ export class Meeting {
   ended = false;
   /** Set from the join ticket or the API's published policy: every meeting has one now (only the API makes meetings). Null only in unit tests. */
   policy: MeetingPolicy | null = null;
+  /** What participants may do right now: starts from the policy, hosts change it during the call (set-features). Session only. */
+  features: Required<MeetingFeatures> = resolveFeatures(null);
 
   private sessionRecorded = false;
   /** user id → participant id, so a user who comes back is the same participant. */
@@ -86,6 +97,8 @@ export class Meeting {
   private readonly speaking = new Set<string>();
   /** Spotlighted for everyone by a host. Kept while someone is reconnecting (same id), dropped when they leave for good. */
   private readonly spotlight = new SpotlightList();
+  /** Signed-in users a host removed and kept out of this session. */
+  private readonly blocklist = new Blocklist();
   private readonly log: Logger;
 
   constructor(
@@ -112,7 +125,7 @@ export class Meeting {
       waitingRoomEnabled: this.waitingRoomEnabled,
       startedAt: this.startedAt,
       spotlight: this.spotlight.list(),
-      ...(this.policy ? { features: { chat: this.policy.settings.chat, reactions: this.policy.settings.reactions, screenShare: this.policy.settings.screenShare } } : {}),
+      features: { ...this.features },
     };
   }
 
@@ -122,6 +135,7 @@ export class Meeting {
     this.policy = policy;
     this.title = policy.title;
     this.waitingRoomEnabled = policy.settings.waitingRoom;
+    this.features = resolveFeatures(policy);
   }
 
   // ================================================================ Meeting Insights events
@@ -202,6 +216,8 @@ export class Meeting {
 
   private async tryJoin(client: ClientConnection, params: JoinParams, identity: Identity): Promise<JoinResult> {
     if (this.ended) throw new RequestError(E.MEETING_ENDED);
+    // Before every way back in (away, resumable seat, new seat, waiting room): a removed and blocked user stays out.
+    if (identity.userId && this.blocklist.has(identity.userId)) throw new RequestError(E.REMOVED_FROM_MEETING);
 
     // Someone whose socket dropped a moment ago comes back in place, media and all when their client kept it.
     const away = this.findAway(params.resumeToken, identity.userId);
@@ -254,7 +270,7 @@ export class Meeting {
     p.screenSharing = false;
     p.streams = [];
     p.mediaUp = false;
-    p.moderated = { audio: false, video: false };
+    p.moderated = { audio: false, video: false, screen: false };
     p.sub = Participant.freshSubscription();
 
     await this.ensureRoom();
@@ -300,6 +316,8 @@ export class Meeting {
     client.attach(this, p);
     this.feeds.set(p.media.feedId, p);
     if (!resumed) this.assignRole(p);
+    // Under hard mute they arrive muted, whatever they chose before joining (the mic is moderated once published).
+    if (!mayUnmute(p, this.features)) p.micMuted = true;
     this.participants.set(p.id, p);
     if (p.identity.userId) this.userParticipants.set(p.identity.userId, p.id);
     this.deps.onActive(this);
@@ -326,6 +344,7 @@ export class Meeting {
       participants: [...this.participants.values()].filter((o) => o !== p).map((o) => o.info()),
       messages: this.chat.filter((m) => m.toId === null || m.toId === p.id || m.fromId === p.id),
       waiting: isModerator(p.role) ? this.waitingList() : [],
+      ...(isModerator(p.role) ? { blocked: this.blocklist.list() } : {}),
       resumeToken: p.resumeToken,
       iceServers: iceServersFor(p.id),
       mediaKept,
@@ -393,6 +412,10 @@ export class Meeting {
     p.displayName = params.displayName;
     p.micMuted = params.micMuted;
     p.cameraOff = params.cameraOff;
+    // The kept feed is still moderated at the media server: their client doesn't decide that they're unmuted.
+    this.enforceHardMute(p);
+    if (p.moderated.audio) p.micMuted = true;
+    const forcedMute = p.micMuted && !params.micMuted;
     client.attach(this, p);
     client.joinedAs = { sessionId: this.sessionId, code: this.id, participantId: p.id };
     this.log.info({ participant: p.id }, 'participant resumed in place');
@@ -403,6 +426,7 @@ export class Meeting {
     // After the response: an offer they missed while away goes out again, then whatever changed meanwhile.
     setImmediate(() => {
       if (p.client !== client) return;
+      if (forcedMute) client.send('muted-by-host', { byId: this.moderators()[0]?.id ?? '' });
       if (p.sub.offered) {
         client.send('subscriber-offer', p.sub.offered);
         p.sub.dirty = true;
@@ -538,7 +562,8 @@ export class Meeting {
 
   async publish(p: Participant, sdp: string, streams: PublishedStream[]): Promise<{ sdp: string }> {
     const media = this.requireMedia(p);
-    if (streams.some((s) => s.source === 'screen') && !p.streams.some((s) => s.source === 'screen')) this.assertCanShare(p);
+    const newShare = streams.some((s) => s.source === 'screen') && !p.streams.some((s) => s.source === 'screen');
+    if (newShare) this.assertCanShare(p);
     let answer: Jsep | undefined;
     try {
       ({ jsep: answer } = await media.publisher.message(
@@ -550,8 +575,17 @@ export class Meeting {
       throw new RequestError(E.PUBLISH_FAILED, { cause: (err as Error).message });
     }
     if (!answer) throw new RequestError(E.PUBLISH_NO_ANSWER);
+    const micBefore = p.streamMid('microphone');
     p.streams = streams;
     p.simulcast = /^a=simulcast:/m.test(sdp);
+    if (newShare && p.moderated.screen) {
+      // Sharing again after a host stopped it: the SDK reuses the screen's m-line (same mid), still muted at the media server.
+      p.moderated.screen = false;
+      void this.moderateStream(p, 'screen', false);
+      void this.moderateStream(p, 'screen-audio', false);
+    }
+    // Late joiners, people let in from the waiting room and rejoins with new media arrive muted under hard mute.
+    this.enforceHardMute(p, p.streamMid('microphone') !== micBefore);
     this.broadcast('participant-updated', p.info());
     // First publish: others subscribe once the media server reports 'webrtcup'. Renegotiation (screen share): now.
     if (p.mediaUp) this.syncOthers(p);
@@ -600,6 +634,8 @@ export class Meeting {
     for (const other of this.participants.values()) {
       if (other === p || !other.media || !other.mediaUp) continue;
       for (const s of other.streams) {
+        // A share a host stopped reaches nobody, even if the sharer's app ignores the stop.
+        if (other.moderated.screen && (s.source === 'screen' || s.source === 'screen-audio')) continue;
         const key = `${other.media.feedId}:${s.mid}`;
         desired.add(key);
         if (!p.sub.current.has(key)) toAdd.push({ feed: other.media.feedId, mid: s.mid });
@@ -845,33 +881,40 @@ export class Meeting {
 
   // ================================================================ participant actions
 
+  /**
+   * Every check runs before any change or Insights event. Flags change synchronously, then the media
+   * server hears about it: a "Mute all" that lands while this waits can't be undone by it.
+   */
   async setMediaState(p: Participant, state: RequestParams<'set-media-state'>): Promise<void> {
     if (state.screenSharing && !p.screenSharing) this.assertCanShare(p);
+    if (state.micMuted === false && !mayUnmute(p, this.features)) throw new RequestError(E.UNMUTE_NOT_ALLOWED);
     const ids = { participantId: p.id, connectionId: p.connectionId ?? undefined };
     if (state.micMuted !== undefined && state.micMuted !== p.micMuted) this.emit(state.micMuted ? 'media.mic_muted' : 'media.mic_unmuted', ids);
     if (state.cameraOff !== undefined && state.cameraOff !== p.cameraOff) this.emit(state.cameraOff ? 'media.camera_off' : 'media.camera_on', ids);
     if (state.screenSharing !== undefined && state.screenSharing !== p.screenSharing)
       this.emit(state.screenSharing ? 'media.screen_share_started' : 'media.screen_share_stopped', ids);
+    const lifted: Promise<void>[] = [];
     if (state.micMuted !== undefined) {
       p.micMuted = state.micMuted;
       if (!state.micMuted && p.moderated.audio) {
-        await this.moderateStream(p, 'microphone', false);
         p.moderated.audio = false;
+        lifted.push(this.moderateStream(p, 'microphone', false));
       }
     }
     if (state.cameraOff !== undefined) {
       p.cameraOff = state.cameraOff;
       if (!state.cameraOff && p.moderated.video) {
-        await this.moderateStream(p, 'camera', false);
         p.moderated.video = false;
+        lifted.push(this.moderateStream(p, 'camera', false));
       }
     }
     if (state.screenSharing !== undefined) p.screenSharing = state.screenSharing;
+    await Promise.all(lifted);
     this.broadcast('participant-updated', p.info());
   }
 
   sendChat(p: Participant, text: string, toId: string | null): ChatMessage {
-    if (this.policy && !this.policy.settings.chat) throw new RequestError(E.CHAT_OFF);
+    if (!mayChat(p.role, this.features)) throw new RequestError(E.CHAT_OFF);
     if (toId && !this.participants.has(toId)) throw new RequestError(E.PARTICIPANT_NOT_FOUND);
     const message: ChatMessage = {
       id: randomUUID(),
@@ -894,24 +937,111 @@ export class Meeting {
   }
 
   sendReaction(p: Participant, emoji: string): void {
-    if (this.policy && !this.policy.settings.reactions) throw new RequestError(E.REACTIONS_OFF);
+    if (!mayReact(p.role, this.features)) throw new RequestError(E.REACTIONS_OFF);
     this.broadcast('reaction', { participantId: p.id, emoji }, p);
   }
 
   // ================================================================ host & co-host
 
   async muteParticipant(by: Participant, targetId: string): Promise<void> {
-    await this.muteOne(by, this.target(targetId));
+    const t = this.target(targetId);
+    const wasAllowed = t.unmuteAllowed;
+    const alreadyMuted = t.moderated.audio && t.micMuted;
+    t.unmuteAllowed = false;
+    const muting = this.muteOne(by, t);
+    // muteOne changed the flags synchronously: one update with both changes.
+    if (wasAllowed || !alreadyMuted) this.broadcast('participant-updated', t.info());
+    await muting;
   }
 
-  async muteAll(by: Participant): Promise<void> {
-    for (const p of [...this.participants.values()]) {
-      if (p !== by) await this.muteOne(by, p);
+  /**
+   * Mute everyone except `by`. `selfUnmute` (when given) is applied first, before any await, so an unmute
+   * that starts afterwards is refused. Everyone hears about it in one 'participants-changed', not one
+   * update per person.
+   */
+  async muteAll(by: Participant, selfUnmute?: boolean): Promise<void> {
+    if (selfUnmute !== undefined) await this.setFeatures(by, { selfUnmute });
+    const others = [...this.participants.values()].filter((p) => p !== by);
+    const changed = new Set<string>();
+    for (const p of others) {
+      if (p.unmuteAllowed) changed.add(p.id);
+      p.unmuteAllowed = false;
+    }
+    await mapLimit(others, BULK_CONCURRENCY, async (p) => {
+      if (await this.muteOne(by, p)) changed.add(p.id);
+    });
+    if (changed.size) this.broadcast('participants-changed', { participantIds: [...changed], changes: { micMuted: true, unmuteAllowed: false }, byId: by.id });
+  }
+
+  /** Ask someone to unmute. While self-unmute is off, this is also what lets that one person unmute. */
+  requestUnmute(by: Participant, targetId: string): void {
+    const t = this.target(targetId);
+    if (!mayUnmute(t, this.features)) {
+      t.unmuteAllowed = true;
+      this.broadcast('participant-updated', t.info());
+    }
+    t.client?.send('unmute-requested', { byId: by.id });
+  }
+
+  /**
+   * Change what participants may do. Only fields that really change count; nothing changed means no
+   * broadcast. Turning sharing to hosts-only stops participants' running shares.
+   */
+  async setFeatures(by: Participant, patch: Partial<MeetingFeatures>): Promise<void> {
+    const changes: Partial<MeetingFeatures> = {};
+    if (patch.chat !== undefined && patch.chat !== this.features.chat) changes.chat = patch.chat;
+    if (patch.reactions !== undefined && patch.reactions !== this.features.reactions) changes.reactions = patch.reactions;
+    if (patch.screenShare !== undefined && patch.screenShare !== this.features.screenShare) changes.screenShare = patch.screenShare;
+    if (patch.selfUnmute !== undefined && patch.selfUnmute !== this.features.selfUnmute) changes.selfUnmute = patch.selfUnmute;
+    if (!Object.keys(changes).length) return;
+    Object.assign(this.features, changes);
+    this.emit('meeting.features_changed', { participantId: by.id, data: { changes } });
+    this.broadcast('meeting-updated', this.info());
+    if (changes.selfUnmute === true) {
+      // Only matters while self-unmute is off: cleared, so a later hard mute starts from nobody allowed.
+      const allowed = [...this.participants.values()].filter((p) => p.unmuteAllowed);
+      for (const p of allowed) p.unmuteAllowed = false;
+      if (allowed.length) this.broadcast('participants-changed', { participantIds: allowed.map((p) => p.id), changes: { unmuteAllowed: false }, byId: by.id });
+    }
+    if (changes.screenShare === 'hosts') {
+      const sharing = [...this.participants.values()].filter((p) => !isModerator(p.role) && this.isSharing(p));
+      await Promise.all(sharing.map((p) => this.stopShare(by, p, 'hosts-only')));
     }
   }
 
-  requestUnmute(by: Participant, targetId: string): void {
-    this.target(targetId).client?.send('unmute-requested', { byId: by.id });
+  /** Stop one person's screen share. Nothing happens if they aren't sharing. */
+  async stopScreenShare(by: Participant, targetId: string): Promise<void> {
+    const t = this.target(targetId);
+    if (t.role === 'host' && by.role !== 'host') throw new RequestError(E.COHOST_CANNOT_STOP_HOST_SHARE);
+    if (this.isSharing(t)) await this.stopShare(by, t, 'host');
+  }
+
+  /**
+   * Flags first (nobody is subscribed to a moderated screen any more), then the media server drops it,
+   * so it stays stopped even if the sharer's app ignores the event.
+   */
+  private async stopShare(by: Participant, t: Participant, reason: ScreenShareStopReason): Promise<void> {
+    t.moderated.screen = true;
+    t.screenSharing = false;
+    const muting = Promise.all([this.moderateStream(t, 'screen', true), this.moderateStream(t, 'screen-audio', true)]);
+    t.client?.send('screen-share-stopped-by-host', { byId: by.id, reason });
+    this.emit('media.screen_share_stopped_by_host', { participantId: by.id, targetParticipantId: t.id, data: { reason } });
+    this.broadcast('participant-updated', t.info());
+    this.syncOthers(t);
+    await muting;
+  }
+
+  private isSharing(p: Participant): boolean {
+    return p.screenSharing || (!p.moderated.screen && p.streams.some((s) => s.source === 'screen'));
+  }
+
+  /** Lower every raised hand, in one 'participants-changed'. */
+  lowerAllHands(by: Participant): void {
+    const raised = [...this.participants.values()].filter((p) => p.handRaised);
+    if (!raised.length) return;
+    for (const p of raised) p.handRaised = false;
+    this.broadcast('participants-changed', { participantIds: raised.map((p) => p.id), changes: { handRaised: false }, byId: by.id });
+    this.emit('meeting.hands_lowered', { participantId: by.id, data: { count: raised.length } });
   }
 
   async stopVideo(by: Participant, targetId: string): Promise<void> {
@@ -927,18 +1057,63 @@ export class Meeting {
     this.setHand(this.target(targetId), false);
   }
 
-  async removeByHost(by: Participant, targetId: string): Promise<void> {
+  /**
+   * Remove someone. With `block` (the default), a signed-in user is also kept out of this session: every
+   * other seat of theirs goes too (another device, a seat kept after a drop, the waiting room). Guests
+   * have no stable id and the meeting's organizer is never locked out, so for them `blocked` is false.
+   */
+  async removeByHost(by: Participant, targetId: string, block = true): Promise<{ blocked: boolean }> {
     const t = this.target(targetId);
     if (t === by) throw new RequestError(E.CANNOT_REMOVE_SELF);
     if (t.role === 'host' && by.role !== 'host') throw new RequestError(E.COHOST_CANNOT_REMOVE_HOST);
+    const userId = t.identity.userId;
+    const blocked = block && !!userId && t.identity.ticketRole !== 'host';
+    if (blocked && userId) {
+      this.blocklist.add(t, by.id);
+      this.notifyBlocked();
+      await this.removeOtherSeats(by, t, userId);
+    }
+    await this.kickOut(by, t, blocked);
+    return { blocked };
+  }
+
+  /** Let a blocked person join again. Nothing happens if they aren't blocked. */
+  unblock(by: Participant, participantId: string): void {
+    if (!this.blocklist.remove(participantId)) return;
+    this.emit('participant.unblocked', { participantId: by.id, targetParticipantId: participantId });
+    this.notifyBlocked();
+  }
+
+  private async kickOut(by: Participant, t: Participant, blocked: boolean): Promise<void> {
     if (t.media) {
       await this.control({ request: 'kick', id: t.media.feedId }).catch((err) => this.log.warn({ err: (err as Error).message }, 'kick failed'));
     }
     const client = t.client;
-    this.emit('participant.removed', { participantId: by.id, targetParticipantId: t.id });
-    client?.send('removed', { byId: by.id });
+    this.emit('participant.removed', { participantId: by.id, targetParticipantId: t.id, data: { blocked } });
+    client?.send('removed', { byId: by.id, blocked });
     await this.removeParticipant(t, 'removed');
     setTimeout(() => client?.close(4001, 'removed from meeting'), 200);
+  }
+
+  /** A blocked user's other seats: another device in the meeting, a seat kept after a drop, the waiting room. */
+  private async removeOtherSeats(by: Participant, t: Participant, userId: string): Promise<void> {
+    for (const other of [...this.participants.values()]) {
+      if (other !== t && other.identity.userId === userId) await this.kickOut(by, other, true);
+    }
+    for (const [token, seat] of [...this.resumable]) {
+      if (seat.participant.identity.userId !== userId) continue;
+      clearTimeout(seat.timer);
+      this.resumable.delete(token);
+    }
+    let waitingChanged = false;
+    for (const [id, entry] of [...this.waiting]) {
+      if (entry.participant.identity.userId !== userId) continue;
+      this.waiting.delete(id);
+      entry.client.send('denied', {});
+      entry.client.clearWaiting();
+      waitingChanged = true;
+    }
+    if (waitingChanged) this.notifyWaitingRoom();
   }
 
   setLocked(locked: boolean): void {
@@ -1022,8 +1197,10 @@ export class Meeting {
       t.role = role;
     }
     this.emit('participant.role_changed', { participantId: t.id, data: { role: t.role, by: by.id } });
+    // No longer a host or co-host under hard mute: muted like everyone else.
+    if (this.enforceHardMute(t)) t.client?.send('muted-by-host', { byId: by.id });
     this.broadcast('participant-updated', t.info());
-    if (isModerator(t.role)) t.client?.send('waiting-room-updated', { waiting: this.waitingList() });
+    if (isModerator(t.role)) this.sendModeratorLists(t);
   }
 
   async end(by: Participant | null): Promise<void> {
@@ -1108,17 +1285,41 @@ export class Meeting {
   private async moderateStream(p: Participant, source: TrackSource, mute: boolean): Promise<void> {
     const mid = p.streamMid(source);
     if (!mid || !p.media) return;
-    await this.control({ request: 'moderate', id: p.media.feedId, mid, mute }).catch((err) => this.log.warn({ err: (err as Error).message }, 'moderate failed'));
+    await this.control({ request: 'moderate', id: p.media.feedId, mid, mute }).catch((err) => {
+      // The one way a hard mute or a stopped share can leak: counted, so it shows up.
+      metrics.moderateFailures.inc({ source });
+      this.log.warn({ participant: p.id, source, mute, err: (err as Error).message }, 'moderate failed');
+    });
   }
 
-  private async muteOne(by: Participant, t: Participant): Promise<void> {
-    if (t.moderated.audio && t.micMuted) return;
-    await this.moderateStream(t, 'microphone', true);
+  /**
+   * Under hard mute, someone who may not unmute is muted, and their mic moderated at the media server
+   * (again when `force`: a new mic m-line). True when anything changed.
+   */
+  private enforceHardMute(p: Participant, force = false): boolean {
+    if (mayUnmute(p, this.features)) return false;
+    let changed = !p.micMuted;
+    p.micMuted = true;
+    if (p.streamMid('microphone') && (force || !p.moderated.audio)) {
+      changed ||= !p.moderated.audio;
+      p.moderated.audio = true;
+      void this.moderateStream(p, 'microphone', true);
+    }
+    return changed;
+  }
+
+  /**
+   * Mutes t: flags first, synchronously, then the media server. The caller tells everyone (one update, or
+   * one 'participants-changed' for many). True when anything changed.
+   */
+  private async muteOne(by: Participant, t: Participant): Promise<boolean> {
+    if (t.moderated.audio && t.micMuted) return false;
     t.moderated.audio = true;
     t.micMuted = true;
     t.client?.send('muted-by-host', { byId: by.id });
     this.emit('media.muted_by_host', { participantId: by.id, targetParticipantId: t.id });
-    this.broadcast('participant-updated', t.info());
+    await this.moderateStream(t, 'microphone', true);
+    return true;
   }
 
   private target(id: string): Participant {
@@ -1133,7 +1334,7 @@ export class Meeting {
   }
 
   private assertCanShare(p: Participant): void {
-    if (this.policy?.settings.screenShare === 'hosts' && !isModerator(p.role)) {
+    if (!mayShareScreen(p.role, this.features)) {
       throw new RequestError(E.SCREEN_SHARE_HOSTS_ONLY);
     }
   }
@@ -1158,7 +1359,18 @@ export class Meeting {
     this.log.info({ participant: next.id }, 'promoted to host');
     this.emit('participant.role_changed', { participantId: next.id, data: { role: 'host', reason: 'host_left' } });
     this.broadcast('participant-updated', next.info());
-    next.client?.send('waiting-room-updated', { waiting: this.waitingList() });
+    this.sendModeratorLists(next);
+  }
+
+  /** A new host or co-host learns the waiting room and who is blocked. */
+  private sendModeratorLists(p: Participant): void {
+    p.client?.send('waiting-room-updated', { waiting: this.waitingList() });
+    p.client?.send('blocked-updated', { blocked: this.blocklist.list() });
+  }
+
+  private notifyBlocked(): void {
+    const blocked: BlockedParticipant[] = this.blocklist.list();
+    for (const m of this.moderators()) m.client?.send('blocked-updated', { blocked });
   }
 
   private waitingList(): WaitingParticipant[] {
@@ -1178,9 +1390,13 @@ export class Meeting {
     if (this.isEmpty) this.deps.onEmpty(this);
   }
 
+  /** Serialized once, the same text for everyone (this runs for every speaking change). */
   private broadcast<E extends EventName>(event: E, data: Events[E], except?: Participant): void {
+    let text: string | null = null;
     for (const p of this.participants.values()) {
-      if (p !== except) p.client?.send(event, data);
+      if (p === except || !p.client) continue;
+      text ??= JSON.stringify({ type: 'event', event, data } satisfies EventMessage<E>);
+      p.client.sendRaw(text);
     }
   }
 }

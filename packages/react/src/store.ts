@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { ChatMessage, DMeetError, EndReason, Meeting, MeetingInfo, MeetingState, Participant, Role, WaitingParticipant } from '@dmeet/core';
+import type { BlockedParticipant, ChatMessage, DMeetError, EndReason, Meeting, MeetingInfo, MeetingState, Participant, Role, WaitingParticipant } from '@dmeet/core';
 
 /**
  * An immutable snapshot of a participant. A new object is created whenever
@@ -19,6 +19,8 @@ export interface ParticipantView {
   handRaised: boolean;
   /** Their connection dropped; they're expected back in place within a few seconds. */
   reconnecting: boolean;
+  /** While self-unmute is off: a host asked them to unmute, so they may. */
+  unmuteAllowed: boolean;
   speaking: boolean;
   /** True when there is live camera video to show. */
   hasVideo: boolean;
@@ -43,6 +45,8 @@ export interface MeetingStoreState {
   activeSpeakerId: string | null;
   messages: ChatMessage[];
   waitingRoom: WaitingParticipant[];
+  /** Hosts and co-hosts: people removed and blocked from rejoining this session. */
+  blocked: BlockedParticipant[];
   isMicEnabled: boolean;
   isCameraEnabled: boolean;
   isScreenSharing: boolean;
@@ -65,6 +69,7 @@ export function toParticipantView(p: Participant): ParticipantView {
     screenSharing: p.screenSharing,
     handRaised: p.handRaised,
     reconnecting: p.reconnecting,
+    unmuteAllowed: p.unmuteAllowed,
     speaking: p.speaking,
     hasVideo: !!p.videoTrack && !p.cameraOff,
     stream: p.stream,
@@ -90,6 +95,7 @@ function snapshot(meeting: Meeting): Omit<MeetingStoreState, 'endReason' | 'endE
     activeSpeakerId: meeting.activeSpeaker?.id ?? null,
     messages: [...meeting.messages],
     waitingRoom: [...meeting.waitingRoom],
+    blocked: [...meeting.blockedParticipants],
     isMicEnabled: meeting.isMicEnabled,
     isCameraEnabled: meeting.isCameraEnabled,
     isScreenSharing: meeting.isScreenSharing,
@@ -110,11 +116,24 @@ export function bindMeetingStore(meeting: Meeting, store: MeetingStore): () => v
   // Catch up on anything that happened before we started listening.
   store.setState(snapshot(meeting));
 
-  /** Re-read one participant, keeping every other snapshot object as it was. */
-  const updateParticipant = (p: Participant) => {
+  /**
+   * Participants changed in this tick, committed together in one setState (a microtask later): a bulk
+   * change ("Mute all" for 499 people, a burst of speaking events) re-renders once, not once per person.
+   */
+  const pending = new Map<string, Participant>();
+  let scheduled = false;
+  const flush = () => {
+    scheduled = false;
+    if (!pending.size) return;
+    const changed = [...pending.values()];
+    pending.clear();
     store.setState((s) => {
-      const participants = { ...s.participants, [p.id]: toParticipantView(p) };
-      const order = s.order.includes(p.id) ? s.order : meeting.allParticipants.map((x) => x.id);
+      const participants = { ...s.participants };
+      let order = s.order;
+      for (const p of changed) {
+        participants[p.id] = toParticipantView(p);
+        if (!order.includes(p.id)) order = meeting.allParticipants.map((x) => x.id);
+      }
       return {
         participants,
         order,
@@ -126,14 +145,25 @@ export function bindMeetingStore(meeting: Meeting, store: MeetingStore): () => v
       };
     });
   };
+  /** Re-read one participant (batched), keeping every other snapshot object as it was. */
+  const updateParticipant = (p: Participant) => {
+    pending.set(p.id, p);
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(flush);
+  };
 
   const offs = [
-    meeting.on('stateChanged', () => store.setState(snapshot(meeting))),
+    meeting.on('stateChanged', () => {
+      pending.clear(); // the snapshot reads everyone fresh
+      store.setState(snapshot(meeting));
+    }),
     meeting.on('ended', ({ reason, error }) => store.setState({ state: 'ended', endReason: reason, endError: error ?? null })),
     meeting.on('participantJoined', updateParticipant),
     meeting.on('participantUpdated', updateParticipant),
     meeting.on('participantLeft', ({ participant }) =>
       store.setState((s) => {
+        pending.delete(participant.id);
         const { [participant.id]: _gone, ...participants } = s.participants;
         return {
           participants,
@@ -146,7 +176,11 @@ export function bindMeetingStore(meeting: Meeting, store: MeetingStore): () => v
     meeting.on('meetingUpdated', (info) => store.setState({ info: { ...info } })),
     meeting.on('chatMessage', () => store.setState({ messages: [...meeting.messages] })),
     meeting.on('waitingRoomUpdated', (list) => store.setState({ waitingRoom: [...list] })),
+    meeting.on('blockedParticipantsUpdated', (list) => store.setState({ blocked: [...list] })),
   ];
 
-  return () => offs.forEach((off) => off());
+  return () => {
+    offs.forEach((off) => off());
+    pending.clear();
+  };
 }

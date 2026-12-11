@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { TextField, Typography } from '@/components/ui';
 import { HostControls } from './HostControls';
 import { ParticipantRow } from './ParticipantRow';
+import { BlockedList } from './BlockedList';
 import { WaitingList } from './WaitingList';
 
 export function PeoplePanel() {
@@ -20,6 +21,7 @@ export function PeoplePanel() {
       <TextField label={t('people.search')} hideLabel startIcon={Search} placeholder={t('people.search')} value={query} onChange={(e) => setQuery(e.target.value)} type="search" />
       {canModerate && <HostControls />}
       {canModerate && <WaitingList />}
+      {canModerate && <BlockedList />}
       <section className="space-y-1">
         <Typography variant="overline">{t('people.inMeeting', { count: participants.length })}</Typography>
         <ul className="-mx-2 space-y-0.5">

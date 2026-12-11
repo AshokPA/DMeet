@@ -50,6 +50,10 @@ function fakeClient(): ClientConnection & { sent: Sent[] } {
     send(event: string, data: unknown) {
       sent.push({ event, data });
     },
+    sendRaw(text: string) {
+      const { event, data } = JSON.parse(text) as Sent;
+      sent.push({ event, data });
+    },
     close() {},
   } as unknown as ClientConnection & { sent: Sent[] };
 }
@@ -126,12 +130,16 @@ describe('Meeting', () => {
     await rejectsWith(m.join(fakeClient(), joinParams('Eve') as never), 'meeting-ended', 20002);
   });
 
-  it('refuses chat and reactions with their own error ids when the meeting turns them off', async () => {
+  it('refuses chat and reactions from participants with their own error ids when the meeting turns them off', async () => {
     const m = newMeeting({ ...POLICY, settings: { ...POLICY.settings, chat: false, reactions: false } });
     const a = await join(m, 'Ana');
-    const ana = a.client.participant!;
-    await rejectsWith(() => m.sendChat(ana, 'hi', null), 'forbidden', 21101);
-    await rejectsWith(() => m.sendReaction(ana, '👍'), 'forbidden', 21102);
+    const b = await join(m, 'Ben');
+    const ben = b.client.participant!;
+    await rejectsWith(() => m.sendChat(ben, 'hi', null), 'forbidden', 21101);
+    await rejectsWith(() => m.sendReaction(ben, '👍'), 'forbidden', 21102);
+    // Hosts and co-hosts can still post, for example an announcement everyone reads.
+    m.sendChat(a.client.participant!, 'Q&A after the talk', null);
+    m.sendReaction(a.client.participant!, '👍');
   });
 
   it('sends newcomers to the waiting room when it is on, and the host can admit them', async () => {

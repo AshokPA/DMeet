@@ -25,7 +25,7 @@ const media = {
   createSession: async () => Object.assign(new EventEmitter(), { attach: async () => fakeHandle(), destroy: async () => undefined }),
 } as unknown as MediaConnection;
 const fakeClient = () =>
-  ({ id: `c${Math.random()}`, isClosed: false, attach() {}, detach() {}, setWaiting() {}, clearWaiting() {}, send() {}, close() {} }) as unknown as ClientConnection;
+  ({ id: `c${Math.random()}`, isClosed: false, attach() {}, detach() {}, setWaiting() {}, clearWaiting() {}, send() {}, sendRaw() {}, close() {} }) as unknown as ClientConnection;
 
 /** Ana and Ben in a meeting; Ben publishes a camera on mid "1" (in three sizes unless oneSize), and Ana's subscription carries it on mid "3". */
 async function setup({ oneSize = false } = {}) {

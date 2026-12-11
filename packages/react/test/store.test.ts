@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Meeting, Participant } from '@dmeet/core';
 import { bindMeetingStore, createMeetingStore } from '../src/store';
-import { selectSpotlight } from '../src/hooks';
+import { selectLocalMedia, selectRaisedHandCount, selectSpotlight } from '../src/hooks';
 
 /** Just enough of a Meeting for the store: its fields and its events. */
 function person(id: string, extra: Partial<Participant> = {}): Participant {
@@ -18,6 +18,8 @@ function person(id: string, extra: Partial<Participant> = {}): Participant {
     cameraOff: true,
     screenSharing: false,
     handRaised: false,
+    reconnecting: false,
+    unmuteAllowed: false,
     speaking: false,
     videoTrack: null,
     stream: null,
@@ -37,6 +39,7 @@ function fakeMeeting() {
     activeSpeaker: null,
     messages: [] as unknown[],
     waitingRoom: [] as unknown[],
+    blockedParticipants: [] as unknown[],
     isMicEnabled: false,
     isCameraEnabled: false,
     isScreenSharing: false,
@@ -51,8 +54,11 @@ function fakeMeeting() {
   return m;
 }
 
+/** Participant changes are committed a microtask later, together. */
+const flush = () => new Promise<void>((r) => queueMicrotask(r));
+
 describe('meeting store', () => {
-  it('mirrors joins, updates and leaves, keeping other snapshots as they were', () => {
+  it('mirrors joins, updates and leaves, keeping other snapshots as they were', async () => {
     const m = fakeMeeting();
     const store = createMeetingStore(m as unknown as Meeting);
     const off = bindMeetingStore(m as unknown as Meeting, store);
@@ -61,11 +67,13 @@ describe('meeting store', () => {
     const ben = person('ben');
     m.allParticipants.push(ben);
     m.emit('participantJoined', ben);
+    await flush();
     assert.deepEqual(store.getState().order, ['me', 'ben']);
     assert.equal(store.getState().participants.me, meBefore, 'untouched participants keep their object');
 
     (ben as { handRaised: boolean }).handRaised = true;
     m.emit('participantUpdated', ben);
+    await flush();
     assert.equal(store.getState().participants.ben?.handRaised, true);
 
     m.emit('activeSpeakerChanged', ben);
@@ -104,5 +112,77 @@ describe('useSpotlight', () => {
       'someone reconnecting elsewhere is left out',
     );
     off();
+  });
+});
+
+describe('host controls 2 in the store', () => {
+  it('commits 100 participant updates in one tick with one setState', async () => {
+    const m = fakeMeeting();
+    const people = Array.from({ length: 100 }, (_, i) => person(`p${i}`));
+    m.allParticipants.push(...people);
+    const store = createMeetingStore(m as unknown as Meeting);
+    const off = bindMeetingStore(m as unknown as Meeting, store);
+    let commits = 0;
+    const unsub = store.subscribe(() => commits++);
+    for (const p of people) {
+      (p as { micMuted: boolean }).micMuted = false;
+      m.emit('participantUpdated', p);
+    }
+    assert.equal(commits, 0, 'nothing until the microtask');
+    await flush();
+    assert.equal(commits, 1);
+    assert.ok(people.every((p) => store.getState().participants[p.id]?.micMuted === false));
+    unsub();
+    off();
+  });
+
+  it('does not bring back someone who left before the batch was committed', async () => {
+    const m = fakeMeeting();
+    const ben = person('ben');
+    m.allParticipants.push(ben);
+    const store = createMeetingStore(m as unknown as Meeting);
+    const off = bindMeetingStore(m as unknown as Meeting, store);
+    m.emit('participantUpdated', ben);
+    m.allParticipants.pop();
+    m.emit('participantLeft', { participant: ben });
+    await flush();
+    assert.equal(store.getState().participants.ben, undefined);
+    off();
+  });
+
+  it('mirrors the blocked list', () => {
+    const m = fakeMeeting();
+    m.blockedParticipants = [{ id: 'eve', displayName: 'Eve', blockedAt: 1, byId: 'me' }];
+    const store = createMeetingStore(m as unknown as Meeting);
+    const off = bindMeetingStore(m as unknown as Meeting, store);
+    assert.equal(store.getState().blocked.length, 1);
+    m.emit('blockedParticipantsUpdated', []);
+    assert.deepEqual(store.getState().blocked, []);
+    off();
+  });
+
+  it('useLocalMedia says what you may do, by role, features and unmuteAllowed', async () => {
+    const m = fakeMeeting();
+    (m.local as { role: string }).role = 'participant';
+    m.canModerate = false;
+    const store = createMeetingStore(m as unknown as Meeting);
+    const off = bindMeetingStore(m as unknown as Meeting, store);
+    const media = () => selectLocalMedia(store.getState());
+    assert.deepEqual([media().canUnmute, media().canChat, media().canReact, media().canShareScreen], [true, true, true, true], 'older server: everything');
+    m.emit('meetingUpdated', { title: 'Room', features: { chat: false, reactions: false, screenShare: 'hosts', selfUnmute: false } });
+    assert.deepEqual([media().canUnmute, media().canChat, media().canReact, media().canShareScreen], [false, false, false, false]);
+    (m.local as { unmuteAllowed: boolean }).unmuteAllowed = true;
+    m.emit('participantUpdated', m.local);
+    await flush();
+    assert.equal(media().canUnmute, true);
+    off();
+  });
+
+  it('counts raised hands', async () => {
+    const m = fakeMeeting();
+    const ben = person('ben', { handRaised: true } as Partial<Participant>);
+    m.allParticipants.push(ben, person('cy'));
+    const store = createMeetingStore(m as unknown as Meeting);
+    assert.equal(selectRaisedHandCount(store.getState()), 1);
   });
 });

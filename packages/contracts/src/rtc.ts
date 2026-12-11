@@ -36,6 +36,8 @@ export const RTC_EVENT_TYPES = [
   'meeting.unlocked',
   'meeting.spotlight_changed', // data: { participantIds, action: 'on' | 'off' | 'clear' }; participantId = by, targetParticipantId = about (on/off)
   'waiting_room.toggled', // data: { enabled }
+  'meeting.features_changed', // data: { changes } (the MeetingFeatures fields that changed); participantId = by
+  'meeting.hands_lowered', // data: { count }; participantId = by
   // participant
   'participant.join_failed', // data: { code, message, name }
   'participant.waiting',
@@ -45,7 +47,8 @@ export const RTC_EVENT_TYPES = [
   'participant.resumed',
   'participant.left', // data: { reason: 'left' | 'removed' | 'disconnected', closeCode? }
   'participant.seat_released', // resume window expired after a drop
-  'participant.removed', // participantId = by, targetParticipantId = removed
+  'participant.removed', // participantId = by, targetParticipantId = removed; data: { blocked } (kept out of this session)
+  'participant.unblocked', // participantId = by, targetParticipantId = let back in
   'participant.role_changed', // data: { role }
   // connection
   'connection.opened', // data: { userAgent?, ipHash?, geoCountry? }
@@ -64,6 +67,7 @@ export const RTC_EVENT_TYPES = [
   'media.screen_share_started',
   'media.screen_share_stopped',
   'media.muted_by_host', // targetParticipantId = muted
+  'media.screen_share_stopped_by_host', // data: { reason: 'host' | 'hosts-only' }; participantId = by, targetParticipantId = whose share
   'media.slow_link', // data: { uplink, lost } (the media server saw many lost packets)
   // from the app (SDK telemetry)
   'client.media_error', // data: { code, name?, message }

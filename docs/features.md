@@ -110,10 +110,15 @@ Hosts and co-hosts can do everything here; making someone host and ending for al
 
 - [x] Mute one person
 - [x] Mute everyone except yourself
+- [x] Mute everyone and stop them unmuting themselves (hard mute); "Ask to unmute" lets one person speak, and a switch lets everyone unmute again
 - [x] Ask someone to unmute (they choose)
 - [x] Turn off someone's camera
 - [x] Lower someone's raised hand
+- [x] Lower all raised hands at once
+- [x] Stop someone's screen share (they can share again unless sharing is hosts only)
 - [x] Remove someone from the meeting
+- [x] Removed people can't rejoin (signed-in people, for this session; on by default, with a "Removed" list to let them back in). A removed guest can come back with the link, so the host is offered Lock
+- [x] Change during the call what participants can do: chat, reactions, screen sharing (switching to hosts only stops running shares) and unmuting themselves. Hosts and co-hosts can always chat and react
 - [x] Make someone co-host, participant or host (making someone host turns you into co-host)
 - [x] End the meeting for everyone
 - [x] Lock the meeting so no new people can join

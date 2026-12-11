@@ -1,35 +1,50 @@
-import { MicOff } from 'lucide-react';
-import { useMeeting, useMeetingInfo } from '@dmeet/react';
+import { useState } from 'react';
+import { Hand, MicOff } from 'lucide-react';
+import { useMeeting, useMeetingFeatures, useMeetingInfo, useRaisedHandCount } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
-import { useNotifier } from '@dmeet/shared';
+import { useNotifier, useRunAction } from '@dmeet/shared';
 import { Button, Switch, Typography } from '@/components/ui';
-import { useRunAction } from '@dmeet/shared';
+import { MuteAllDialog } from './MuteAllDialog';
 
-/** Mute all, lock and waiting room: hosts and co-hosts only. */
+/** Mute all, lower all hands, lock, waiting room and what participants may do: hosts and co-hosts only. */
 export function HostControls() {
   const { t } = useTranslation();
   const notifier = useNotifier();
   const meeting = useMeeting();
   const info = useMeetingInfo();
+  const features = useMeetingFeatures();
+  const hands = useRaisedHandCount();
   const run = useRunAction();
+  const [muteOpen, setMuteOpen] = useState(false);
+  // Servers without in-call switches don't send selfUnmute: the group stays hidden there.
+  const liveFeatures = info?.features?.selfUnmute !== undefined;
+
   return (
     <section className="space-y-4 rounded-2xl bg-surface-muted p-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Typography variant="overline">{t('people.hostControls')}</Typography>
-        <Button
-          size="sm"
-          variant="secondary"
-          startIcon={MicOff}
-          className="bg-surface hover:bg-surface-hover"
-          onClick={() =>
-            void run(async () => {
-              await meeting.muteAll();
-              notifier.success(t('people.mutedAll'));
-            })
-          }
-        >
-          {t('people.muteAll')}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {hands > 0 && (
+            <Button
+              size="sm"
+              variant="soft"
+              startIcon={Hand}
+              data-testid="lower-all-hands"
+              className="animate-enter"
+              onClick={() =>
+                void run(async () => {
+                  await meeting.lowerAllHands();
+                  notifier.success(t('people.handsLowered'));
+                })
+              }
+            >
+              {t('people.lowerAllHands', { count: hands })}
+            </Button>
+          )}
+          <Button size="sm" variant="secondary" startIcon={MicOff} className="bg-surface hover:bg-surface-hover" data-testid="mute-all" onClick={() => setMuteOpen(true)}>
+            {t('people.muteAll')}
+          </Button>
+        </div>
       </div>
       <Switch
         label={t('people.lockMeeting')}
@@ -43,6 +58,32 @@ export function HostControls() {
         checked={!!info?.waitingRoomEnabled}
         onCheckedChange={(on) => void run(() => meeting.setWaitingRoomEnabled(on))}
       />
+      {liveFeatures && (
+        <div className="animate-enter space-y-4 border-t border-border pt-4">
+          <Typography variant="overline">{t('people.whatPeopleCan')}</Typography>
+          <Switch label={t('people.allowChat')} checked={features.chat} data-testid="feature-chat" onCheckedChange={(on) => void run(() => meeting.setFeatures({ chat: on }))} />
+          <Switch
+            label={t('people.allowReactions')}
+            checked={features.reactions}
+            data-testid="feature-reactions"
+            onCheckedChange={(on) => void run(() => meeting.setFeatures({ reactions: on }))}
+          />
+          <Switch
+            label={t('people.allowShare')}
+            description={t('people.allowShareHint')}
+            checked={features.screenShare === 'everyone'}
+            data-testid="feature-screenShare"
+            onCheckedChange={(on) => void run(() => meeting.setFeatures({ screenShare: on ? 'everyone' : 'hosts' }))}
+          />
+          <Switch
+            label={t('people.allowUnmute')}
+            checked={features.selfUnmute}
+            data-testid="feature-selfUnmute"
+            onCheckedChange={(on) => void run(() => meeting.setFeatures({ selfUnmute: on }))}
+          />
+        </div>
+      )}
+      <MuteAllDialog open={muteOpen} onClose={() => setMuteOpen(false)} />
     </section>
   );
 }

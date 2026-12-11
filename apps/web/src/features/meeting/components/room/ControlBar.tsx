@@ -1,4 +1,4 @@
-import { Ellipsis, Hand, MessageSquareText, Mic, MicOff, ScreenShare, ScreenShareOff, Settings, Users, Video, VideoOff } from 'lucide-react';
+import { Ellipsis, Hand, Lock, MessageSquareText, Mic, MicOff, ScreenShare, ScreenShareOff, Settings, Users, Video, VideoOff } from 'lucide-react';
 import { useLocalMedia, useLocalParticipant, useMeeting, useMeetingStore } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
 import { Button, IconButton, Menu, MenuItem, MenuSeparator, Popover, Tooltip, Typography } from '@/components/ui';
@@ -20,7 +20,9 @@ export function ControlBar() {
   const run = useRunAction();
   const isDesktop = useIsDesktop();
   const local = useLocalParticipant();
-  const { isMicEnabled, isCameraEnabled, isScreenSharing, canShareScreen: mayShare } = useLocalMedia();
+  const { isMicEnabled, isCameraEnabled, isScreenSharing, canShareScreen: mayShare, canUnmute } = useLocalMedia();
+  // Hard mute: the mic stays clickable (a refusal shows as a toast), with a lock to say why.
+  const micLocked = !isMicEnabled && !canUnmute;
   const peopleCount = useMeetingStore((s) => s.order.length);
   const waitingCount = useMeetingStore((s) => (s.canModerate ? s.waitingRoom.length : 0));
   const { panel, unreadChat, togglePanel, setSettingsOpen } = useRoomUi();
@@ -36,13 +38,24 @@ export function ControlBar() {
       </div>
 
       <div className="flex flex-1 items-center justify-center gap-2 sm:gap-3 lg:flex-none">
-        <ControlButton
-          icon={isMicEnabled ? Mic : MicOff}
-          state={isMicEnabled ? 'on' : 'off'}
-          label={isMicEnabled ? t('controls.micOn') : t('controls.micOff')}
-          data-testid="control-mic"
-          onClick={() => void run(() => meeting.setMicEnabled(!isMicEnabled))}
-        />
+        <span className="relative inline-flex">
+          <ControlButton
+            icon={isMicEnabled ? Mic : MicOff}
+            state={isMicEnabled ? 'on' : 'off'}
+            label={micLocked ? t('controls.micLocked') : isMicEnabled ? t('controls.micOn') : t('controls.micOff')}
+            data-testid="control-mic"
+            onClick={() => void run(() => meeting.setMicEnabled(!isMicEnabled))}
+          />
+          {micLocked && (
+            <span
+              aria-hidden
+              data-testid="mic-locked"
+              className="pointer-events-none absolute -end-1 -top-1 flex size-5 items-center justify-center rounded-full border-2 border-canvas bg-fg text-canvas"
+            >
+              <Lock className="size-2.5" strokeWidth={3} />
+            </span>
+          )}
+        </span>
         <ControlButton
           icon={isCameraEnabled ? Video : VideoOff}
           state={isCameraEnabled ? 'on' : 'off'}

@@ -8,6 +8,8 @@ import { useRunAction } from './use-run-action';
 
 /** Id of the "new message" notification: the newest replaces the previous one. */
 export const CHAT_NOTIFICATION_ID = 'chat';
+/** Id of the "you can't unmute" notification: "Mute all" changes the features, then mutes, and only one notice shows. */
+export const MIC_LOCKED_NOTIFICATION_ID = 'mic-locked';
 
 /**
  * Turns meeting events into notifications, unread counts and floating reactions.
@@ -52,7 +54,30 @@ export function useMeetingNotifications(): void {
 
   useMeetingEvent('reaction', ({ participantId, emoji }) => useRoomUi.getState().addReaction(participantId, emoji));
 
-  useMeetingEvent('mutedByHost', ({ by }) => notifier.warning(t('notify.mutedByHost', { name: nameOf(by) })));
+  useMeetingEvent('mutedByHost', ({ by }) => {
+    if (meeting.canUnmute) return notifier.warning(t('notify.mutedByHost', { name: nameOf(by) }));
+    // Hard mute: say why the mic stays off, and offer the way to ask to speak.
+    const raised = meeting.local?.handRaised === true;
+    notifier.warning(t('notify.mutedLocked', { name: nameOf(by) }), {
+      id: MIC_LOCKED_NOTIFICATION_ID,
+      duration: 10_000,
+      ...(raised ? {} : { action: { label: t('controls.raiseHand'), onClick: () => void run(() => meeting.raiseHand()) } }),
+    });
+  });
+  useMeetingEvent('screenShareStoppedByHost', ({ by, reason }) =>
+    notifier.warning(reason === 'hosts-only' ? t('notify.shareHostsOnly') : t('notify.shareStoppedByHost', { name: nameOf(by) })),
+  );
+  // Participants hear about each switch a host flips; hosts made the change, so they don't need telling.
+  useMeetingEvent('featuresChanged', ({ features, previous }) => {
+    if (meeting.canModerate) return;
+    if (features.chat !== previous.chat) notifier.info(t(features.chat ? 'notify.chatOn' : 'notify.chatOff'));
+    if (features.reactions !== previous.reactions) notifier.info(t(features.reactions ? 'notify.reactionsOn' : 'notify.reactionsOff'));
+    if (features.screenShare !== previous.screenShare) notifier.info(t(features.screenShare === 'hosts' ? 'notify.shareLimited' : 'notify.shareOpen'));
+    if (features.selfUnmute !== previous.selfUnmute) {
+      if (features.selfUnmute) notifier.info(t('notify.unmuteUnlocked'), { id: MIC_LOCKED_NOTIFICATION_ID });
+      else notifier.warning(t('controls.micLocked'), { id: MIC_LOCKED_NOTIFICATION_ID });
+    }
+  });
   useMeetingEvent('videoStoppedByHost', ({ by }) => notifier.warning(t('notify.videoStoppedByHost', { name: nameOf(by) })));
   useMeetingEvent('unmuteRequested', ({ by }) =>
     notifier.info(t('notify.unmuteRequested', { name: nameOf(by) }), {

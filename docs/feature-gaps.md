@@ -42,8 +42,8 @@ Priorities:
 
 - [ ] Breakout rooms: create, assign by hand or automatically, move people, broadcast a message, timer, ask for help (Zoom; Daily Prebuilt) (in plan)
 - [ ] Polls (Zoom, general) (in plan)
-- [ ] Host setting: let people unmute themselves, or not (Zoom, general)
-- [ ] Host setting: turn chat or reactions off during the meeting (Zoom, general)
+- [x] Host setting: let people unmute themselves, or not (Zoom, general) (2026-12-11, [design](designs/host-controls-2.md))
+- [x] Host setting: turn chat or reactions off during the meeting (Zoom, general) (2026-12-11, [design](designs/host-controls-2.md))
 - [ ] Suspend everyone's activities in an emergency (Zoom, general)
 - [ ] Report a participant (Zoom, general)
 

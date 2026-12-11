@@ -1,4 +1,4 @@
-import { Ellipsis, FlashlightOff, Pin, PinOff, Spotlight } from 'lucide-react';
+import { Ellipsis, FlashlightOff, Pin, PinOff, ScreenShareOff, Spotlight } from 'lucide-react';
 import { useMeeting, useMeetingStore } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
 import { useRoomUi, useRunAction, type StageSource } from '@dmeet/shared';
@@ -22,6 +22,12 @@ export function TileActionItems({ participantId, source, close }: TileActionsPro
   const pinned = useRoomUi((s) => s.pins.some((p) => p.participantId === participantId && p.source === source));
   const canSpotlight = useMeetingStore((s) => s.canModerate && s.info?.spotlight !== undefined) && source === 'camera';
   const spotlighted = useMeetingStore((s) => !!s.info?.spotlight?.includes(participantId));
+  // Hosts and co-hosts stop someone else's share from its tile; a co-host can't stop the host's.
+  const canStopShare = useMeetingStore((s) => {
+    const target = s.participants[participantId];
+    const me = s.localId ? s.participants[s.localId] : undefined;
+    return source === 'screen' && s.canModerate && !!target && !target.isLocal && (me?.isHost === true || target.role !== 'host');
+  });
   const act = (fn: () => void) => () => {
     close();
     fn();
@@ -45,6 +51,14 @@ export function TileActionItems({ participantId, source, close }: TileActionsPro
         ) : (
           <MenuItem icon={Spotlight} label={t('room.spotlight')} data-testid="tile-spotlight" onSelect={act(() => void run(() => meeting.spotlightParticipant(participantId)))} />
         ))}
+      {canStopShare && (
+        <MenuItem
+          icon={ScreenShareOff}
+          label={t('people.stopShare')}
+          data-testid="tile-stop-share"
+          onSelect={act(() => void run(() => meeting.stopParticipantScreenShare(participantId)))}
+        />
+      )}
     </>
   );
 }

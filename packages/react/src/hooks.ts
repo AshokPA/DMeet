@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import type { Meeting, MeetingEvents } from '@dmeet/core';
+import { mayChat, mayReact, mayShareScreen, mayUnmute, resolveFeatures, type BlockedParticipant, type Meeting, type MeetingEvents, type MeetingFeatures } from '@dmeet/core';
 import { useMeetingContext } from './context.js';
 import type { MeetingStoreState, ParticipantView } from './store.js';
 
@@ -59,16 +59,45 @@ export const useChatMessages = () => useMeetingStore((s) => s.messages);
 /** Hosts and co-hosts: people waiting to be admitted. */
 export const useWaitingRoom = () => useMeetingStore((s) => s.waitingRoom);
 
-/** Your own media and permissions. */
-export function useLocalMedia() {
-  return useMeetingStoreShallow((s) => ({
+/** Hosts and co-hosts: people removed and blocked from rejoining this session. */
+export const useBlockedParticipants = (): BlockedParticipant[] => useMeetingStore((s) => s.blocked);
+
+/** What participants may do right now (chat, reactions, screen share, self-unmute), with defaults for older servers. */
+export function useMeetingFeatures(): Required<MeetingFeatures> {
+  return useMeetingStoreShallow((s) => resolveFeatures(s.info?.features));
+}
+
+/** How many hands are up. A number, so it re-renders only when the count changes. */
+export function selectRaisedHandCount(s: MeetingStoreState): number {
+  let count = 0;
+  for (const id of s.order) if (s.participants[id]?.handRaised) count++;
+  return count;
+}
+export const useRaisedHandCount = (): number => useMeetingStore(selectRaisedHandCount);
+
+/** Your own media and permissions (the same rules as meeting.canUnmute, canChat, canReact and canShareScreen). */
+export function selectLocalMedia(s: MeetingStoreState) {
+  const local = s.localId ? s.participants[s.localId] : undefined;
+  const role = local?.role ?? 'participant';
+  const features = s.info?.features;
+  return {
     isMicEnabled: s.isMicEnabled,
     isCameraEnabled: s.isCameraEnabled,
     isScreenSharing: s.isScreenSharing,
     canModerate: s.canModerate,
-    /** False when only hosts and co-hosts may share in this meeting and you aren't one (as meeting.canShareScreen). */
-    canShareScreen: s.info?.features?.screenShare !== 'hosts' || s.canModerate,
-  }));
+    /** False when only hosts and co-hosts may share in this meeting and you aren't one. */
+    canShareScreen: s.canModerate || mayShareScreen(role, features),
+    /** False while a host turned off self-unmute and hasn't asked you to speak. */
+    canUnmute: s.canModerate || mayUnmute(role, features, local?.unmuteAllowed),
+    /** False when a host turned chat off for participants. */
+    canChat: s.canModerate || mayChat(role, features),
+    /** False when a host turned reactions off for participants. */
+    canReact: s.canModerate || mayReact(role, features),
+  };
+}
+
+export function useLocalMedia() {
+  return useMeetingStoreShallow(selectLocalMedia);
 }
 
 /**

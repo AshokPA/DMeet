@@ -1,6 +1,6 @@
 # DMeet: goals, plan and decisions
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## Vision
 
@@ -103,6 +103,7 @@ The backend and database design for all of this (accounts, companies, participan
   - Waiting room, lock, and a resumable seat for 30 seconds after a drop.
   - Chat (public and private), raise hand, reactions, active speaker.
   - Host controls: mute one, mute all, ask to unmute, stop video, lower a hand, remove, end for all.
+  - More host controls (2026-12-11, [design](designs/host-controls-2.md)): hard mute ("Mute all" without self-unmute, enforced by StreamHub), stop someone's screen share, lower all hands, removed signed-in people can't rejoin this session (with a "Removed" list), and chat, reactions, screen sharing and self-unmute switched during the call. SDK 0.3.0 (unreleased).
 - **SDK:** all of the above, plus capturing media, switching devices, flipping the camera, screen share and automatic reconnect. The React Native hook-in exists but hasn't been tested.
 - **Reference web app** with DMeet branding.
 - **React web app (`apps/web`):** every feature of the reference app, plus:
@@ -153,6 +154,7 @@ The backend and database design for all of this (accounts, companies, participan
 - [x] Pin, spotlight for everyone, and gallery / speaker / auto layouts (2026-12-09).
 - [ ] Last-N subscriptions: receive video only for the tiles on screen (a wanted set per subscriber in `syncSubscriptions`, one renegotiation per change). Needed before 500-person meetings with video; today everyone subscribes to every camera.
 - [ ] Gallery pages for large meetings (today the gallery shows 49 cells and a "+N" cell that opens the People panel; the filmstrip 25 on desktop, 9 on phones).
+- [x] More host controls (2026-12-11): stop someone's screen share; removed people can't rejoin; change chat, reactions and screen-share permission during the call; stop people unmuting themselves after "Mute all"; lower all raised hands at once.
 - [ ] Decide whether simulcast is on by default in the web app before 50-person meetings are promoted: without it, speaker view saves no bandwidth.
 
 **Phase 2: the company suite** (detailed, with delivery phases 0–7, in [backend/plan.md §14](backend/plan.md#14-delivery-plan))
@@ -169,9 +171,13 @@ The backend and database design for all of this (accounts, companies, participan
 - [ ] API keys, a customer dashboard and usage metering.
 
 **Phase 4: more features and apps**
-- [ ] Recording (StreamHub can record, and its post-processing tool is already built in WSL).
-- [ ] Virtual backgrounds and noise suppression (client-side).
+- [ ] Recording, in the cloud and locally (StreamHub can record, and its post-processing tool is already built in WSL).
+- [ ] Virtual backgrounds (a custom image or background blur), video filters, and noise suppression (client-side).
 - [ ] Breakout rooms, polls, captions.
+- [ ] AI transcription of meetings.
+- [ ] Whiteboard.
+- [ ] Companion mode: join from a second device (for example a laptop in a meeting room) without its camera and microphone, to chat, react, raise a hand or present.
+- [ ] Custom theme per company: the company's own colours and logo in the apps.
 - [ ] Desktop app: Electron loading `apps/web`, with `desktopCapturer` for screen picking.
 - [ ] Mobile app: `apps/mobile`, Expo + react-native-webrtc + NativeWind, on `@dmeet/react`, `@dmeet/shared` and `@dmeet/i18n`.
 
@@ -245,3 +251,7 @@ The worker deletes old data every night at 03:17 (server time), in batches. Chan
 | 2026-12-10 | Every error has a five-digit id from one registry in `@dmeet/core` (`packages/core/src/error-ids.ts`, subpath `@dmeet/core/errors`), used by the SDK, the DMeet server and the API. The first two digits are the category (10–14 accounts and portal, 20–21 meetings, 30–31 devices and media, 40–41 connection and limits, 50 server, 90–91 developer errors); 60–69 chat, 70–79 calendar and 80–89 calls are reserved. An id never changes meaning and is never reused (a snapshot test). One id per exact cause, except four merged on purpose (10005, 12001, 13002, 20102) so nobody can learn which accounts, meetings or sessions exist | One place for every id keeps the SDK, server and API in step with no runtime cost; numbered categories leave room for the rest of the suite. |
 | 2026-12-10 | Server errors carry a ref: 10 Crockford base32 characters, made per failed request by the DMeet server and equal to the API's request id (`x-request-id`, which changed from a UUID). The ref and id are in the server log line; params never are. Rate-limit refusals (41001) get no ref and no log line. Device errors show the id only | Support finds the exact log line from what the person reads out; a flood must not grow the logs. |
 | 2026-12-10 | The legacy string `code` stays on every error, and the `errors.<code>` texts stay as the fallback for servers without ids until one SDK minor version after 0.2.0. Released as SDK 0.2.0 | Apps that check `code` keep working; the change is additive. |
+| 2026-12-11 | Chat, reactions, screen sharing and self-unmute can change during a call; the change is live session state on the DMeet server (`features` in `meeting-updated`), seeded from the meeting options and not saved to the meeting. Chat and reactions off limit participants only: hosts and co-hosts still send (this also changes the `chat: false` option) | Like Zoom and Daily, an in-call change affects this session; the DMeet server never writes to the database. Saving for recurring meetings can come later through the API's meeting `PATCH`. |
+| 2026-12-11 | Hard mute is enforced by the media server: the DMeet server sets the flag and refuses unmuting (21103) first, then asks StreamHub to mute the audio stream, so audio can't get through even from a modified app. "Ask to unmute" grants one person `unmuteAllowed` | An app-only lock is bypassable. Flags before the media request closes the race where an unmute lands between the two. |
+| 2026-12-11 | "Remove" blocks by default, keyed on the signed-in user id, for this session only (lost on a DMeet server restart; at most 1,000 entries). The meeting organizer (ticket role host) can never be blocked; guests can't be blocked (no stable identity), so the host is offered Lock. Removal also ends the person's other devices, resumable seat and waiting entry | Daily keys bans on user id for the same reason; an IP-based guest block would catch a whole office. A Valkey mirror (option C, about 2 days) can make blocks survive restarts once F16 (several DMeet servers) is decided. |
+| 2026-12-11 | Bulk host actions (mute all, stop shares, lower all hands) send one batched `participants-changed` event instead of one `participant-updated` per person, run media requests with at most 16 at a time, and serialize each broadcast once | O(n) messages instead of O(n²) in a 500-person meeting; the React store batches updates in a microtask too. |
