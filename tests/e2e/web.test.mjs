@@ -563,6 +563,22 @@ if (share === 'ok') {
   await shot(b, '11-screen-share');
   await a.page.evaluate(() => window.meeting.stopScreenShare());
   check('Screen share ends for Priya', await waitFor(b, () => !document.querySelector('[data-testid="tile-screen"]')));
+  // Sharing again reuses the first share's m-line; it used to fail with media-error.
+  const again = await a.page.evaluate(() =>
+    window.meeting.startScreenShare().then(
+      () => 'ok',
+      (e) => e.message,
+    ),
+  );
+  check('Sharing the screen a second time works', again === 'ok', again);
+  if (again === 'ok') {
+    check(
+      'Priya sees the second share',
+      await waitFor(b, () => !!document.querySelector('[data-testid="tile-screen"] video') && document.querySelector('[data-testid="tile-screen"] video').videoWidth > 0),
+    );
+    await a.page.evaluate(() => window.meeting.stopScreenShare());
+    check('The second share ends for Priya', await waitFor(b, () => !document.querySelector('[data-testid="tile-screen"]')));
+  }
 } else check('Screen share', false, share);
 
 // Only hosts may share in this meeting (set in the instant options).

@@ -16,6 +16,7 @@ describe('send priorities', () => {
 class FakeTransceiver {
   mid: string | null = null;
   stopped = false;
+  direction: RTCRtpTransceiverDirection = 'sendonly';
   sender = { replaceTrack: async () => undefined };
   constructor(readonly kind: string) {}
   stop() {
@@ -23,12 +24,16 @@ class FakeTransceiver {
   }
 }
 class FakePeerConnection {
+  static last: FakePeerConnection;
+  constructor() {
+    FakePeerConnection.last = this;
+  }
   signalingState: RTCSignalingState = 'stable';
   connectionState = 'new';
   localDescription: { type: string; sdp: string } | null = null;
   onicecandidate: unknown = null;
   onconnectionstatechange: unknown = null;
-  private all: FakeTransceiver[] = [];
+  all: FakeTransceiver[] = [];
   private agreed = new Set<FakeTransceiver>();
   addTransceiver(trackOrKind: string | { kind: string }) {
     const t = new FakeTransceiver(typeof trackOrKind === 'string' ? trackOrKind : trackOrKind.kind);
@@ -93,5 +98,54 @@ describe('screen share refused by the server', () => {
       server.published.at(-1)!.map((s) => s.source),
       ['microphone', 'camera'],
     );
+  });
+});
+
+/** A server that accepts every offer and remembers what was published. */
+function accepting() {
+  const published: PublishedStream[][] = [];
+  return {
+    published,
+    signaling: {
+      request: async (method: string, params: { streams?: PublishedStream[] }) => {
+        if (method === 'publish') published.push(params.streams ?? []);
+        return { sdp: 'answer' };
+      },
+    } as never,
+  };
+}
+
+describe('sharing the screen a second time', () => {
+  it("sends the new screen on the first share's m-line and mid", async () => {
+    const server = accepting();
+    const publisher = new Publisher(impl, [], server.signaling, silent);
+    await publisher.start(track('audio'), track('video'));
+    const pc = FakePeerConnection.last;
+
+    await publisher.startScreen(track('video'), null);
+    const screen = server.published.at(-1)!.find((s) => s.source === 'screen');
+    assert.ok(screen, 'the first share is published');
+
+    await publisher.stopScreen();
+    assert.deepEqual(
+      server.published.at(-1)!.map((s) => s.source),
+      ['microphone', 'camera'],
+      'the stopped share is not published',
+    );
+    // A stopped transceiver frees its m-line, and the browser would put the next share there under
+    // a new mid, which the media server refuses. It must stay, inactive.
+    assert.equal(
+      pc.all.some((t) => t.stopped),
+      false,
+      'no transceiver is stopped',
+    );
+
+    await publisher.startScreen(track('video'), null);
+    assert.deepEqual(
+      server.published.at(-1)!.find((s) => s.source === 'screen'),
+      screen,
+      'the second share uses the same mid',
+    );
+    assert.equal(pc.all.length, 3, 'no new transceiver');
   });
 });

@@ -62,32 +62,65 @@ export class Publisher extends Emitter<PublisherEvents> {
   }
 
   /**
-   * Add the screen and renegotiate. If the server refuses (for example `forbidden`: hosts only), the
-   * screen transceivers are taken away again before the next renegotiation can run, so later offers
-   * (an ICE restart, another try) don't carry the refused screen.
+   * Send the screen and renegotiate. A screen transceiver from an earlier share is used again
+   * (see `pauseScreen`). If the server refuses (for example `forbidden`: hosts only), the screen
+   * is taken away again before the next renegotiation can run, so later offers (an ICE restart,
+   * another try) don't carry the refused screen.
    */
   async startScreen(video: MediaStreamTrack, audio: MediaStreamTrack | null): Promise<void> {
-    this.addTransceiver('screen', 'video', video);
-    if (audio) this.addTransceiver('screen-audio', 'audio', audio);
-    await this.negotiate(undefined, () => this.dropScreenTransceivers());
+    await this.sendScreenTrack('screen', 'video', video);
+    await this.sendScreenTrack('screen-audio', 'audio', audio);
+    await this.negotiate(undefined, () => this.pauseScreen());
   }
 
   async stopScreen(): Promise<void> {
-    if (this.dropScreenTransceivers() && !this.closed) await this.negotiate();
+    if ((await this.pauseScreen()) && !this.closed) await this.negotiate();
   }
 
-  /** Stop and forget the screen transceivers. True if there were any. */
-  private dropScreenTransceivers(): boolean {
+  private async sendScreenTrack(source: 'screen' | 'screen-audio', kind: TrackKind, track: MediaStreamTrack | null): Promise<void> {
+    const transceiver = this.transceivers.get(source);
+    if (!transceiver) {
+      if (track) this.addTransceiver(source, kind, track);
+      return;
+    }
+    try {
+      await transceiver.sender.replaceTrack(track);
+    } catch (err) {
+      throw asDMeetError(err, START_SENDING_FAILED);
+    }
+    transceiver.direction = track ? 'sendonly' : 'inactive';
+  }
+
+  /**
+   * Stop sending the screen. A transceiver that was agreed with the server is kept, set to inactive,
+   * for the next share: stopping it would free its m-line, and the browser would put the next share's
+   * screen in that same m-line under a new mid, which the media server doesn't accept (it keeps the
+   * m-line's first mid and answers with it, and the browser rejects that answer). One that was never
+   * agreed (a refused offer, rolled back) has no m-line yet, so it is stopped and forgotten.
+   * True if anything was being sent.
+   */
+  private async pauseScreen(): Promise<boolean> {
     let changed = false;
     for (const source of ['screen', 'screen-audio'] as const) {
       const transceiver = this.transceivers.get(source);
       if (!transceiver) continue;
-      try {
-        transceiver.stop();
-      } catch (err) {
-        this.log.debug(`could not stop the ${source} transceiver`, err);
+      if (transceiver.mid === null) {
+        try {
+          transceiver.stop();
+        } catch (err) {
+          this.log.debug(`could not stop the ${source} transceiver`, err);
+        }
+        this.transceivers.delete(source);
+        changed = true;
+        continue;
       }
-      this.transceivers.delete(source);
+      if (transceiver.direction === 'inactive') continue;
+      transceiver.direction = 'inactive';
+      try {
+        await transceiver.sender.replaceTrack(null);
+      } catch (err) {
+        this.log.debug(`could not clear the ${source} track`, err);
+      }
       changed = true;
     }
     return changed;
@@ -134,7 +167,7 @@ export class Publisher extends Emitter<PublisherEvents> {
    * If it fails, the offer is rolled back, so the connection is back to its last agreed state, and
    * `undo` runs before the next queued renegotiation.
    */
-  private negotiate(options?: RTCOfferOptions, undo?: () => void): Promise<void> {
+  private negotiate(options?: RTCOfferOptions, undo?: () => unknown): Promise<void> {
     const run = async () => {
       if (this.closed) return;
       try {
@@ -148,7 +181,7 @@ export class Publisher extends Emitter<PublisherEvents> {
         await this.pc.setRemoteDescription({ type: 'answer', sdp });
       } catch (err) {
         await this.rollback();
-        undo?.();
+        await undo?.();
         throw asDMeetError(err, START_SENDING_FAILED);
       }
     };
@@ -170,7 +203,8 @@ export class Publisher extends Emitter<PublisherEvents> {
   private describeStreams(): PublishedStream[] {
     const streams: PublishedStream[] = [];
     for (const [source, transceiver] of this.transceivers) {
-      if (transceiver.mid === null) continue;
+      // An inactive screen transceiver is kept for the next share; it isn't published.
+      if (transceiver.mid === null || transceiver.direction === 'inactive') continue;
       const kind: TrackKind = source === 'microphone' || source === 'screen-audio' ? 'audio' : 'video';
       streams.push({ mid: transceiver.mid, kind, source });
     }
