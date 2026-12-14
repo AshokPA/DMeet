@@ -2,16 +2,17 @@ import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton, Typography } from '@/components/ui';
 import { useRoomUi } from '@dmeet/shared';
+import { BackgroundPanel } from '../../effects/BackgroundPanel';
 import { ChatPanel } from './ChatPanel';
 import { PeoplePanel } from './PeoplePanel';
 
-/** People or chat, beside the video on desktop and full screen on phones. */
+/** People, chat or backgrounds, beside the video on desktop and full screen on phones. */
 export function SidePanel() {
   const { t } = useTranslation();
   const panel = useRoomUi((s) => s.panel);
   const closePanel = useRoomUi((s) => s.closePanel);
   if (!panel) return null;
-  const title = panel === 'chat' ? t('chat.title') : t('people.title');
+  const title = panel === 'chat' ? t('chat.title') : panel === 'backgrounds' ? t('effects.title') : t('people.title');
   return (
     <aside
       aria-label={title}
@@ -21,7 +22,7 @@ export function SidePanel() {
         <Typography variant="h4">{title}</Typography>
         <IconButton icon={X} label={t('common.close')} tooltipSide="bottom" onClick={closePanel} />
       </header>
-      <div className="flex min-h-0 flex-1 flex-col">{panel === 'chat' ? <ChatPanel /> : <PeoplePanel />}</div>
+      <div className="flex min-h-0 flex-1 flex-col">{panel === 'chat' ? <ChatPanel /> : panel === 'backgrounds' ? <BackgroundPanel /> : <PeoplePanel />}</div>
     </aside>
   );
 }

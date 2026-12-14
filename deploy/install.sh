@@ -290,17 +290,22 @@ EOF
 step "Configuring Caddy (HTTPS)"
 cat > /etc/caddy/Caddyfile <<EOF
 $DOMAIN {
+	# Caddy's default encode types include application/wasm (since Caddy 2.8; apt installs the current
+	# stable release), so background effects' WebAssembly (14.7 MB)
+	# goes out compressed (about 4.2 MB with gzip).
 	encode zstd gzip
 
 	# Security headers. The web app loads nothing from other sites: scripts, styles and fonts are
 	# served from here (the theme script is a file, not inline), and the only other connection is the
-	# DMeet server's WebSocket on this same domain.
+	# DMeet server's WebSocket on this same domain. Background effects need two narrow additions:
+	# 'wasm-unsafe-eval' lets the page compile WebAssembly (it doesn't allow JS eval), and worker-src 'self'
+	# keeps their worker to files from this site (no blob: workers).
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()"
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' wss://$DOMAIN; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' wss://$DOMAIN; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		-Server
 	}
 

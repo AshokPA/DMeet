@@ -24,7 +24,7 @@ Priorities:
 
 ### Devices and media
 
-- [ ] Background blur and virtual backgrounds (Daily video processors; Zoom) (in plan)
+- [x] Background blur and virtual backgrounds (Daily video processors; Zoom): built 2026-12-13 for desktop browsers ([design](designs/background-effects.md)); mobile and React Native still to do
 - [ ] Noise suppression (Daily `noise-cancellation`; Zoom) (in plan)
 - [ ] Switch device automatically when the one in use is unplugged or the default changes (Daily)
 - [ ] Precise device errors: camera in use by another app, blocked by the browser or by the operating system, not found (Daily `camera-error` types)

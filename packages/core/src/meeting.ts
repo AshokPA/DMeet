@@ -8,6 +8,7 @@ import { Publisher } from './media/publisher.js';
 import { Subscriber, type RemoteTrack } from './media/subscriber.js';
 import { Telemetry, type TelemetryOptions } from './media/telemetry.js';
 import { lowerQuality, NetworkQualityCap } from './media/quality.js';
+import { CameraEffects, NO_EFFECT, validateVideoEffect, type VideoEffect, type VideoEffectsEngine } from './media/video-effects.js';
 import { Participant } from './participant.js';
 import {
   canModerate,
@@ -67,6 +68,11 @@ export interface JoinOptions {
    * Needed for company meetings that require sign-in, company membership or a passcode.
    */
   token?: string;
+  /**
+   * A background effect for the camera, applied before anything is sent (needs `videoEffects` in
+   * `new DMeet()`). If it can't start, you join with the camera off and get 'videoEffectError'.
+   */
+  videoEffect?: VideoEffect;
 }
 
 export interface MeetingEvents {
@@ -115,6 +121,13 @@ export interface MeetingEvents {
 
   /** A device couldn't be used (permission denied, not found…). The meeting goes on without it. */
   mediaError: DMeetError;
+  /** The background effect changed: by `setVideoEffect()`, or reset to none after a failure. */
+  videoEffectChanged: { effect: VideoEffect; previous: VideoEffect };
+  /**
+   * A background effect failed to start or stopped while running (304xx). The SDK has already turned the
+   * camera off, so the background was never sent, and reset the effect to none.
+   */
+  videoEffectError: DMeetError;
 }
 
 /** @internal */
@@ -128,6 +141,8 @@ export interface MeetingContext {
   log: Logger;
   /** Send the camera in three sizes (DMeetOptions.simulcast). */
   simulcast: boolean;
+  /** Loads the background effects engine (DMeetOptions.videoEffects); null when none was passed. */
+  videoEffects?: (() => Promise<VideoEffectsEngine>) | null;
 }
 
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 8000];
@@ -166,6 +181,12 @@ export class Meeting extends Emitter<MeetingEvents> {
   private screenTracks: { video: MediaStreamTrack; audio: MediaStreamTrack | null } | null = null;
   private micMuted = false;
   private cameraOff = false;
+  /** The camera's background effect and its processor. */
+  private readonly effects: CameraEffects;
+  /** The camera track the publisher sends now (raw or processed), so an unchanged one isn't swapped again. */
+  private sentCamera: MediaStreamTrack | null = null;
+  /** The newest setVideoEffect call: older ones still queued give way to it. */
+  private effectRequest = 0;
 
   private resumeToken: string | null = null;
   /** Camera quality the app asked for, per participant (setVideoQuality). */
@@ -195,6 +216,7 @@ export class Meeting extends Emitter<MeetingEvents> {
   ) {
     super();
     this.id = id;
+    this.effects = new CameraEffects(ctx.videoEffects ?? null, ctx.log, (err) => this.onEffectStopped(err));
   }
 
   // ================================================================ getters
@@ -233,6 +255,11 @@ export class Meeting extends Emitter<MeetingEvents> {
 
   get isScreenSharing(): boolean {
     return this.screenTracks !== null;
+  }
+
+  /** The camera's background effect. `{ type: 'none' }` by default. */
+  get videoEffect(): VideoEffect {
+    return this.effects.effect;
   }
 
   /** False when the meeting lets only hosts and co-hosts share their screen and you aren't one. */
@@ -292,6 +319,7 @@ export class Meeting extends Emitter<MeetingEvents> {
       throw fail(E.JOIN_ALREADY_CALLED, { params: { state: this.state } });
     }
     if (!options.displayName?.trim()) throw fail(E.DISPLAY_NAME_REQUIRED);
+    if (options.videoEffect !== undefined) this.changeEffect(this.checkEffect(options.videoEffect));
     this.joinOptions = options;
     this.audioOptions = typeof options.audio === 'object' ? options.audio : {};
     this.videoOptions = typeof options.video === 'object' ? options.video : {};
@@ -325,6 +353,8 @@ export class Meeting extends Emitter<MeetingEvents> {
         this.reportMediaError(err);
         this.emit('mediaError', err);
       }
+      // The effect runs before anything is sent; if it can't, the camera stays off.
+      if (this.cameraTrack && this.effects.active) await this.effects.run(() => this.attachEffect(this.cameraTrack!).catch(() => undefined));
 
       await this.connectSignaling();
       const result = await this.request('join', this.joinParams());
@@ -373,21 +403,44 @@ export class Meeting extends Emitter<MeetingEvents> {
   /** Turn your camera on/off. Off releases the camera (its light turns off). */
   async setCameraEnabled(enabled: boolean): Promise<void> {
     this.assertJoined();
-    if (enabled) {
-      if (!this.cameraTrack || this.cameraTrack.readyState === 'ended') {
-        this.cameraTrack = await captureCamera(this.ctx.impl(), this.videoOptions);
+    await this.effects.run(async () => {
+      if (enabled) {
+        if (!this.cameraTrack || this.cameraTrack.readyState === 'ended') {
+          this.cameraTrack = await captureCamera(this.ctx.impl(), this.videoOptions);
+        }
+        // With an effect, the processor gets the camera first; only its output is ever sent.
+        if (this.effects.active) await this.attachEffect(this.cameraTrack);
+        this.cameraOff = false;
+      } else {
+        this.cameraOff = true;
+        await this.sendCamera(null);
+        this.cameraTrack?.stop();
+        this.cameraTrack = null;
+        this.effects.detach();
       }
-      await this.publisher!.replaceTrack('camera', this.cameraTrack);
-    } else {
-      await this.publisher!.replaceTrack('camera', null);
-      this.cameraTrack?.stop();
-      this.cameraTrack = null;
-    }
-    this.cameraOff = !enabled;
-    this.local!._setTrack('camera', this.cameraTrack);
-    this.local!._setLocalState({ cameraOff: !enabled });
-    this.emit('participantUpdated', this.local!);
-    await this.request('set-media-state', { cameraOff: !enabled });
+      await this.sendCamera(this.outgoingCamera());
+      this.local!._setTrack('camera', this.outgoingCamera());
+      this.local!._setLocalState({ cameraOff: !enabled });
+      this.emit('participantUpdated', this.local!);
+      await this.request('set-media-state', { cameraOff: !enabled });
+    });
+  }
+
+  /**
+   * Blur or replace your camera's background, or `{ type: 'none' }` to turn it off. Needs `videoEffects`
+   * in `new DMeet()`. Works before joining too: the effect is kept and applied when the camera starts.
+   * The raw camera is never sent while an effect is on: if the effect can't start, the camera is turned
+   * off, the effect goes back to none, 'videoEffectError' fires and this rejects (304xx). Quick calls in a
+   * row are coalesced: the last one wins.
+   */
+  async setVideoEffect(effect: VideoEffect): Promise<void> {
+    if (this.state === 'ended') throw fail(E.NOT_IN_MEETING_STATE, { params: { state: this.state } });
+    const next = this.checkEffect(effect);
+    const request = ++this.effectRequest;
+    await this.effects.run(async () => {
+      if (request !== this.effectRequest || this.currentState() === 'ended') return; // a newer call replaces this one
+      await this.applyEffect(next);
+    });
   }
 
   /** Share your screen (browser: shows the picker). Stops by itself if the user ends it from the browser UI. */
@@ -704,7 +757,7 @@ export class Meeting extends Emitter<MeetingEvents> {
     const makeStream = (tracks: MediaStreamTrack[]) => new impl.MediaStream(tracks);
     if (!this.local) this.local = new Participant(result.self, true, makeStream);
     else this.local._applyInfo(result.self);
-    this.local._setTrack('camera', this.cameraOff ? null : this.cameraTrack);
+    this.local._setTrack('camera', this.outgoingCamera());
     // Under hard mute you arrive muted, whatever you chose before joining (the server forces the same).
     if (!this.canUnmute) this.muteLocalMic();
     this.local._setLocalState({ micMuted: !this.isMicEnabled, cameraOff: !this.isCameraEnabled });
@@ -731,7 +784,8 @@ export class Meeting extends Emitter<MeetingEvents> {
       await Promise.all([this.restartIce('publisher'), this.restartIce('subscriber')]);
       return;
     }
-    await this.publisher!.start(this.micTrack, this.cameraOff ? null : this.cameraTrack);
+    this.sentCamera = this.outgoingCamera();
+    await this.publisher!.start(this.micTrack, this.sentCamera);
     if (this.screenTracks) await this.publisher!.startScreen(this.screenTracks.video, this.screenTracks.audio);
   }
 
@@ -1016,13 +1070,114 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.telemetry?.event('client.media_error', { errorId: err.errorId ?? null, code: err.code, name, device, message: err.message.slice(0, 300) });
   }
 
-  private async restartCamera(): Promise<void> {
-    // Stop first: many phones can't open two cameras at once.
+  private restartCamera(): Promise<void> {
+    return this.effects.run(async () => {
+      // Stop first: many phones can't open two cameras at once.
+      this.cameraTrack?.stop();
+      this.effects.detach();
+      this.cameraTrack = await captureCamera(this.ctx.impl(), this.videoOptions);
+      // With an effect the processor takes the new camera and its output stays the same: nothing to swap.
+      if (!this.cameraOff && this.effects.active) await this.attachEffect(this.cameraTrack);
+      await this.sendCamera(this.outgoingCamera());
+      this.local!._setTrack('camera', this.outgoingCamera());
+      this.emit('participantUpdated', this.local!);
+    });
+  }
+
+  // ================================================================ internals: background effects
+
+  /** What the publisher sends and the self-view shows: never the raw camera while an effect is on. */
+  private outgoingCamera(): MediaStreamTrack | null {
+    return this.cameraOff ? null : this.effects.outgoing(this.cameraTrack);
+  }
+
+  /** Swaps the camera track being sent, if it changed. Before publishing, publisher.start picks it up. */
+  private async sendCamera(track: MediaStreamTrack | null): Promise<void> {
+    if (track === this.sentCamera || !this.publisher) return;
+    try {
+      await this.publisher.replaceTrack('camera', track);
+      this.sentCamera = track;
+    } catch (err) {
+      if (err instanceof DMeetError && err.errorId === E.NOT_SENDING_SOURCE.id) return; // start() will send it
+      throw err;
+    }
+  }
+
+  private checkEffect(effect: VideoEffect): VideoEffect {
+    const next = validateVideoEffect(effect);
+    if (next.type !== 'none' && !this.effects.configured) throw fail(E.VIDEO_EFFECTS_NOT_CONFIGURED);
+    return next;
+  }
+
+  private changeEffect(effect: VideoEffect): void {
+    const previous = this.effects.set(effect);
+    if (previous) this.emit('videoEffectChanged', { effect, previous });
+  }
+
+  /** Runs in the effects queue. Turning an effect off sends the raw camera first, then stops the processor. */
+  private async applyEffect(next: VideoEffect): Promise<void> {
+    const previous = this.effects.effect;
+    if (!this.effects.set(next)) return;
+    const raw = this.cameraOff ? null : this.cameraTrack;
+    if (raw && next.type !== 'none') {
+      try {
+        await this.effects.attach(raw);
+      } catch (err) {
+        await this.failClosed(err as DMeetError, previous);
+        throw err;
+      }
+    }
+    await this.sendCamera(this.outgoingCamera());
+    if (next.type === 'none') this.effects.stopProcessor();
+    if (this.local) {
+      this.local._setTrack('camera', this.outgoingCamera());
+      this.emit('participantUpdated', this.local);
+    }
+    this.emit('videoEffectChanged', { effect: next, previous });
+  }
+
+  /** Starts or updates the processor for this camera; on failure the camera goes off and this rejects. Runs in the queue. */
+  private async attachEffect(raw: MediaStreamTrack): Promise<void> {
+    const previous = this.effects.effect;
+    try {
+      await this.effects.attach(raw);
+    } catch (err) {
+      await this.failClosed(err as DMeetError, previous);
+      throw err;
+    }
+  }
+
+  /** A running effect failed. Stop sending at once, ahead of anything queued; then turn the camera off. */
+  private onEffectStopped(err: DMeetError): void {
+    if (this.publisher && this.sentCamera) {
+      this.sentCamera = null;
+      void this.publisher.replaceTrack('camera', null).catch((e) => this.ctx.log.warn('stopping the camera after an effect failure failed', e));
+    }
+    void this.effects.run(() => this.failClosed(err, this.effects.effect));
+  }
+
+  /**
+   * Fail closed: an effect was asked for and can't run, so the camera goes off instead of sending the
+   * background. The effect goes back to none, and the app hears why. Runs in the effects queue.
+   */
+  private async failClosed(err: DMeetError, previous: VideoEffect): Promise<void> {
+    const log = this.ctx.log;
+    const wasOn = this.isCameraEnabled && this.state === 'joined';
+    await this.sendCamera(null).catch((e) => log.warn('stopping the camera after an effect failure failed', e));
     this.cameraTrack?.stop();
-    this.cameraTrack = await captureCamera(this.ctx.impl(), this.videoOptions);
-    await this.publisher!.replaceTrack('camera', this.cameraOff ? null : this.cameraTrack);
-    this.local!._setTrack('camera', this.cameraOff ? null : this.cameraTrack);
-    this.emit('participantUpdated', this.local!);
+    this.cameraTrack = null;
+    this.cameraOff = true;
+    this.effects.stopProcessor();
+    this.effects.set(NO_EFFECT);
+    if (this.local) {
+      this.local._setTrack('camera', null);
+      this.local._setLocalState({ cameraOff: true });
+      this.emit('participantUpdated', this.local);
+    }
+    if (wasOn) await this.request('set-media-state', { cameraOff: true }).catch((e) => log.warn('telling the server the camera is off failed', e));
+    if (previous.type !== 'none') this.emit('videoEffectChanged', { effect: NO_EFFECT, previous });
+    this.reportMediaError(err);
+    this.emit('videoEffectError', err);
   }
 
   // ================================================================ internals: simulcast
@@ -1122,6 +1277,7 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.subscriber?.close();
     this.publisher = null;
     this.subscriber = null;
+    this.sentCamera = null;
   }
 
   /** Final cleanup: release devices, close connections, emit 'ended'. */
@@ -1138,6 +1294,8 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.stopScreenTracks();
     this.micTrack = null;
     this.cameraTrack = null;
+    this.effects.stopProcessor();
+    this.sentCamera = null;
     this.local?._setTrack('camera', null);
     this.local?._setTrack('screen', null);
     this.applyRemoteTracks([]);

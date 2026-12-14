@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
-import { ArrowRight, Check, KeyRound, Link2, LogIn } from 'lucide-react';
+import { ArrowRight, Check, KeyRound, Link2, LogIn, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useAuth, useErrorDetails, useNotifier, type MeetingAccess } from '@dmeet/shared';
+import { NO_BACKGROUND, useAuth, useErrorDetails, useNotifier, type MeetingAccess } from '@dmeet/shared';
 import { DMeet, type JoinOptions } from '@dmeet/core';
 import { useMeeting } from '@dmeet/react';
-import { Badge, Button, buttonStyles, ErrorReference, TextField, Typography } from '@/components/ui';
+import { Badge, Button, buttonStyles, Card, ErrorReference, IconButton, TextField, Typography } from '@/components/ui';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { DeviceSelect } from '@/components/settings/DeviceSelect';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
@@ -14,6 +14,8 @@ import { shareLink } from '@/lib/links';
 import { usePreferences } from '@dmeet/shared';
 import { useAudioLevel } from '../../hooks/use-audio-level';
 import { useCameraPreview } from '../../hooks/use-camera-preview';
+import { LazyBackgroundPicker } from '../../effects/LazyBackgroundPicker';
+import { usePrepareVideoEffects, useResolvedBackground, useVideoEffectsSupport } from '../../effects/use-video-effects';
 import { PreviewTile } from './PreviewTile';
 
 export interface PreJoinScreenProps {
@@ -49,8 +51,20 @@ export function PreJoinScreen({ access, joining, error, onJoin }: PreJoinScreenP
   const { copy, copied } = useCopy();
   const supported = DMeet.isSupported();
 
+  // Background effects: the saved choice runs in the preview, and the engine warms up here (first use
+  // takes a few seconds) so the meeting starts with the effect already on.
+  const [effectsOpen, setEffectsOpen] = useState(false);
+  const effectsSupport = useVideoEffectsSupport();
+  const background = useResolvedBackground();
+  const prepare = usePrepareVideoEffects(effectsOpen || background.choice.kind !== 'none');
+  const showEffects = !!effectsSupport.data && effectsSupport.data.reason !== 'no-engine';
+
   // Release the devices while joining so the meeting can take them.
-  const camera = useCameraPreview(prefs.cameraEnabled && !joining, prefs.cameraId);
+  const camera = useCameraPreview(prefs.cameraEnabled && !joining, prefs.cameraId, background, () => {
+    // Fail closed, as in the meeting: the camera goes off and the choice is cleared.
+    prefs.setVideoEffect(NO_BACKGROUND);
+    prefs.setCameraEnabled(false);
+  });
   const mic = useAudioLevel(prefs.micEnabled && !joining, prefs.microphoneId);
 
   const join = async () => {
@@ -71,6 +85,7 @@ export function PreJoinScreen({ access, joining, error, onJoin }: PreJoinScreenP
         video: prefs.cameraId ? { deviceId: prefs.cameraId } : true,
         micMuted: !prefs.micEnabled || !!ticket.settings?.muteOnEntry,
         cameraOff: !prefs.cameraEnabled || !!ticket.settings?.videoOffOnEntry,
+        videoEffect: background.effect,
       });
     } catch (err) {
       setAccessError(err);
@@ -110,7 +125,24 @@ export function PreJoinScreen({ access, joining, error, onJoin }: PreJoinScreenP
             onToggleMic={() => prefs.setMicEnabled(!prefs.micEnabled)}
             onToggleCamera={() => prefs.setCameraEnabled(!prefs.cameraEnabled)}
             onOpenSettings={() => setSettingsOpen(true)}
+            applyingEffect={camera.applying}
+            effectsOpen={effectsOpen}
+            onToggleEffects={showEffects ? () => setEffectsOpen((o) => !o) : undefined}
           />
+          {background.unavailable && (
+            <Typography variant="body-sm" role="status" className="block rounded-xl bg-warning/15 px-3 py-2" data-testid="effects-saved-unavailable">
+              {t('effects.savedUnavailable')}
+            </Typography>
+          )}
+          {effectsOpen && showEffects && (
+            <Card className="animate-enter p-4" data-testid="effects-panel">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <Typography variant="title">{t('effects.title')}</Typography>
+                <IconButton icon={X} label={t('common.close')} size="sm" onClick={() => setEffectsOpen(false)} />
+              </div>
+              <LazyBackgroundPicker value={prefs.videoEffect} onChange={prefs.setVideoEffect} preparing={prepare.isFetching || camera.applying} />
+            </Card>
+          )}
           {!!camera.error && (
             <div role="alert" data-testid="preview-error">
               <Typography variant="caption" tone="danger" className="block">

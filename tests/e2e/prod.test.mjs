@@ -14,7 +14,9 @@ const PORT = 4321;
 // Keep in step with the Caddy header block in deploy/install.sh (wss://<domain> → wss://localhost here).
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // 'wasm-unsafe-eval' compiles WebAssembly only (background effects), not JS eval; workers are same-origin.
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "worker-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
@@ -25,7 +27,17 @@ const CSP = [
   "form-action 'self'",
   "object-src 'none'",
 ].join('; ');
-const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' };
+const TYPES = {
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.html': 'text/html',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json',
+  '.wasm': 'application/wasm',
+  '.webp': 'image/webp',
+  '.tflite': 'application/octet-stream',
+};
 
 if (!fs.existsSync(path.join(DIST, 'index.html'))) {
   console.error('No production build: run `npm run build -w @dmeet/web` first.');
@@ -88,6 +100,21 @@ for (const [route, language] of [
   if (language === 'ar') check(`${label}: Arabic, right-to-left`, /[\u0600-\u06FF]/.test(seen.heading) && seen.dir === 'rtl', `${seen.dir} ${seen.heading}`);
   check(`${label}: theme applied before the app (theme-init.js)`, seen.dark);
   check(`${label}: no CSP violations or errors`, problems.length === 0, [...new Set(problems)].join(' | '));
+  await page.close();
+}
+// Background effects in the production build: the engine, worker, WebAssembly and model load under the CSP
+// (no 'unsafe-eval', no blob: workers) and blur frames from a drawn test track. allow-software: CI has no GPU.
+{
+  const page = await browser.newPage();
+  const problems = [];
+  page.on('console', (m) => /Content Security Policy|Refused to/.test(m.text()) && problems.push(m.text().slice(0, 160)));
+  page.on('pageerror', (e) => problems.push(e.message.slice(0, 160)));
+  await page.goto(`http://localhost:${PORT}/?debug=true&effects=allow-software`, { waitUntil: 'networkidle0' }).catch(() => undefined);
+  const result = await page.evaluate(() => window.__dmeetEffectsSelfTest?.() ?? { missing: true }).catch((err) => ({ error: String(err) }));
+  check('effects: the self-test hook exists (?debug=true)', !result.missing);
+  check('effects: not blocked by the CSP', result.reason !== 'blocked-by-csp', JSON.stringify(result));
+  check('effects: blurred frames come out', result.supported === true && result.frames > 0 && !result.error, JSON.stringify(result));
+  check('effects: no CSP violations or errors', problems.length === 0, [...new Set(problems)].join(' | '));
   await page.close();
 }
 await browser.close();

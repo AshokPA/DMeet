@@ -1,10 +1,11 @@
-import { Ellipsis, Hand, Lock, MessageSquareText, Mic, MicOff, ScreenShare, ScreenShareOff, Settings, Users, Video, VideoOff } from 'lucide-react';
+import { Ellipsis, Hand, Lock, MessageSquareText, Mic, MicOff, ScreenShare, ScreenShareOff, Settings, Sparkles, Users, Video, VideoOff } from 'lucide-react';
 import { useLocalMedia, useLocalParticipant, useMeeting, useMeetingStore } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
 import { Button, IconButton, Menu, MenuItem, MenuSeparator, Popover, Tooltip, Typography } from '@/components/ui';
 import { useIsDesktop } from '@/hooks/use-media-query';
 import { useRunAction } from '@dmeet/shared';
 import { useRoomUi } from '@dmeet/shared';
+import { useVideoEffectsSupport } from '../../effects/use-video-effects';
 import { ControlButton } from './ControlButton';
 import { LayoutButton, LayoutChoices } from './LayoutMenu';
 import { LeaveButton } from './LeaveButton';
@@ -27,6 +28,8 @@ export function ControlBar() {
   const waitingCount = useMeetingStore((s) => (s.canModerate ? s.waitingRoom.length : 0));
   const { panel, unreadChat, togglePanel, setSettingsOpen } = useRoomUi();
   const handRaised = !!local?.handRaised;
+  const effectsSupport = useVideoEffectsSupport();
+  const showBackgrounds = !!effectsSupport.data && effectsSupport.data.reason !== 'no-engine';
 
   const toggleHand = () => run(() => (handRaised ? meeting.lowerHand() : meeting.raiseHand()));
   const toggleScreen = () => run(() => (isScreenSharing ? meeting.stopScreenShare() : meeting.startScreenShare()));
@@ -63,6 +66,15 @@ export function ControlBar() {
           data-testid="control-camera"
           onClick={() => void run(() => meeting.setCameraEnabled(!isCameraEnabled))}
         />
+        {isDesktop && showBackgrounds && (
+          <ControlButton
+            icon={Sparkles}
+            state={panel === 'backgrounds' ? 'active' : 'on'}
+            label={t('controls.backgrounds')}
+            data-testid="control-backgrounds"
+            onClick={() => togglePanel('backgrounds')}
+          />
+        )}
         {isDesktop && canShareScreen && (
           <ControlButton
             icon={isScreenSharing ? ScreenShareOff : ScreenShare}
@@ -124,6 +136,17 @@ export function ControlBar() {
                     togglePanel('chat');
                   }}
                 />
+                {showBackgrounds && (
+                  <MenuItem
+                    icon={Sparkles}
+                    label={t('controls.backgrounds')}
+                    data-testid="control-backgrounds"
+                    onSelect={() => {
+                      close();
+                      togglePanel('backgrounds');
+                    }}
+                  />
+                )}
                 <MenuItem
                   icon={Settings}
                   label={t('controls.settings')}

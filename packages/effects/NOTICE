@@ -1,0 +1,20 @@
+@dmeet/effects
+Copyright DMeet. All rights reserved.
+
+This package includes third-party software and data:
+
+1. MediaPipe tasks-vision (@mediapipe/tasks-vision 1.4.0), bundled into dist/worker.js, and its
+   WebAssembly build (dist/assets/vision_wasm_module_internal.js and .wasm).
+   Copyright The MediaPipe Authors.
+   Licensed under the Apache License, Version 2.0. The licence text and MediaPipe's own NOTICE file are
+   in dist/assets/third-party/mediapipe/LICENSE and dist/assets/third-party/mediapipe/NOTICE.
+
+2. The MediaPipe selfie segmentation model, landscape variant (assets/selfie_segmenter_landscape.tflite,
+   copied to dist/assets/).
+   Copyright Google LLC.
+   Licensed under the Apache License, Version 2.0 (model card: MediaPipe Image Segmenter, Selfie
+   Landscape). The file is unmodified.
+
+You may obtain a copy of the Apache License, Version 2.0 at http://www.apache.org/licenses/LICENSE-2.0.
+Unless required by applicable law or agreed to in writing, software distributed under that License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.

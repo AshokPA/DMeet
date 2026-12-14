@@ -164,6 +164,13 @@ Reserved for the rest of the suite: 60-69 messaging and chat, 70-79 calendar, 80
 | 30205 | `SCREEN_SHARE_UNREADABLE` | `media-error` |  | `NotReadableError`: the screen could not be read (a protected window, or an OS fault). | Your screen couldn't be captured. Pick another window or screen, then try again. |
 | 30206 | `SCREEN_SHARE_FAILED` | `media-error` |  | Any other screen sharing failure. The browser's own error is the `cause`. | Screen sharing couldn't start. Try again. |
 | 30301 | `DEVICE_SWITCH_FAILED` | `media-error` |  | Swapping the camera or microphone track on the sending connection failed (`replaceTrack`). | Couldn't switch to that device. Try again, or pick another one. |
+| 30401 | `VIDEO_EFFECT_NOT_SUPPORTED` | `media-error` |  | This browser or device can't run background effects. `reason` says why: no-webgl2, software-renderer, mobile-browser, no-worker or no-wasm. | Background effects aren't supported on this browser or device. |
+| 30402 | `VIDEO_EFFECT_BLOCKED_BY_CSP` | `media-error` |  | The page's Content-Security-Policy blocks the effects engine: `'wasm-unsafe-eval'` or `worker-src` is missing. | This site's security settings block background effects. Contact your DMeet admin. |
+| 30403 | `VIDEO_EFFECT_LOAD_FAILED` | `media-error` |  | The effects engine's model, WebAssembly or worker couldn't be downloaded (offline, or a wrong asset URL). | Couldn't load background effects. Check your connection and try again. |
+| 30404 | `VIDEO_EFFECT_IMAGE_INVALID` | `media-error` |  | The background image couldn't be read: a type other than JPEG, PNG or WebP, a corrupt file, or a URL that failed. | Couldn't read that background image. Choose a JPEG, PNG or WebP image. |
+| 30405 | `VIDEO_EFFECT_IMAGE_TOO_LARGE` | `media-error` |  | The background image is over the size limit (`maxMb`). | That background image is over {{maxMb}} MB. Choose a smaller one. |
+| 30406 | `VIDEO_EFFECT_START_FAILED` | `media-error` |  | Any other failure while starting a background effect. The camera was turned off so the raw background isn't sent. | Your background couldn't start, so your camera was turned off. Turn it on again, or try another background. |
+| 30407 | `VIDEO_EFFECT_STOPPED` | `media-error` |  | A running background effect failed (GPU context lost, frames stalled). The camera was turned off so the raw background isn't sent. | Your background effect stopped, so your camera was turned off. Turn it on again, or choose the effect again. |
 
 ## 31 Sending and receiving media
 
@@ -237,4 +244,6 @@ Reserved for the rest of the suite: 60-69 messaging and chat, 70-79 calendar, 80
 | 91006 | `NOT_IN_MEETING_STATE` | `invalid-state` |  | A method that needs you in the meeting was called in another state (connecting, waiting, ended…). | That can't be done right now: you're not in the meeting. Try again once you're in. |
 | 91007 | `NOT_SENDING_SOURCE` | `invalid-state` |  | A track swap for a source that has no sending slot yet. | That device isn't ready yet. Try again in a moment. |
 | 91008 | `SERVER_URL_INVALID` | `connection-failed` |  | `serverUrl` isn't a URL the platform's WebSocket accepts. The URL is in the `cause`. | The meeting server address in this app isn't valid. Contact your DMeet admin. |
+| 91009 | `VIDEO_EFFECTS_NOT_CONFIGURED` | `invalid-state` |  | `setVideoEffect()` or `JoinOptions.videoEffect` with an effect, but no `videoEffects` engine was passed to `new DMeet()`. | Background effects aren't set up in this app. |
+| 91010 | `VIDEO_EFFECT_INVALID` | `invalid-request` |  | A background effect with an unknown `type`, a `strength` outside 0 to 1, or no `source`. `field` is where. | That background setting isn't valid. |
 

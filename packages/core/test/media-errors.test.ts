@@ -73,7 +73,11 @@ describe('toMediaError', () => {
     assert.equal(toMediaError('boom', 'camera').errorId, 30010);
   });
 
-  it('tells no device for ids outside 300xx-302xx', () => {
+  it('counts background effect failures (304xx) as camera problems', () => {
+    for (let id = 30401; id <= 30407; id++) assert.equal(deviceOfErrorId(id), 'camera');
+  });
+
+  it('tells no device for ids outside 300xx-302xx and 304xx', () => {
     assert.equal(deviceOfErrorId(30301), null);
     assert.equal(deviceOfErrorId(undefined), null);
   });

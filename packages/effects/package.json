@@ -1,0 +1,45 @@
+{
+  "name": "@dmeet/effects",
+  "version": "0.1.0",
+  "description": "Background blur and image backgrounds for the DMeet SDK in browsers: on-device segmentation (MediaPipe, self-hosted) in a Worker, composited with WebGL2. Pass it to new DMeet({ videoEffects }).",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./worker": "./dist/worker.js",
+    "./assets/*": "./dist/assets/*"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "NOTICE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup && node scripts/copy-assets.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test --test-force-exit test/*.test.ts"
+  },
+  "keywords": [
+    "dmeet",
+    "background-blur",
+    "virtual-background",
+    "webrtc"
+  ],
+  "peerDependencies": {
+    "@dmeet/core": "^0.3.0"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.4.0"
+  },
+  "devDependencies": {
+    "tsup": "^9.0.0",
+    "typescript": "^5.9.3"
+  }
+}

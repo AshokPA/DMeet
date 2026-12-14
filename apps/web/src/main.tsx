@@ -6,6 +6,7 @@ import { usePreferences } from '@dmeet/shared';
 import { AppProviders } from '@/app/providers';
 import { router } from '@/app/router';
 import '@/styles/index.css';
+import '@/lib/effects-debug';
 
 // Shared translations (@dmeet/i18n) in the saved language. Only English is in the main bundle,
 // so another language is fetched first and the first screen is already in it.

@@ -20,6 +20,9 @@ export function useMeetingStoreShallow<T>(selector: (state: MeetingStoreState) =
   return useStore(useMeetingContext().store, useShallow(selector));
 }
 
+/** Your camera's background effect: `{ type: 'none' }`, a blur or an image (see meeting.setVideoEffect). */
+export const useVideoEffect = () => useMeetingStore((s) => s.videoEffect);
+
 /** 'idle' | 'connecting' | 'waiting' | 'joined' | 'reconnecting' | 'ended' */
 export const useMeetingState = () => useMeetingStore((s) => s.state);
 

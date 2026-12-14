@@ -13,7 +13,7 @@
     "node": ">=22.12 <23"
   },
   "scripts": {
-    "build": "npm run build -w @dmeet/core && npm run build -w @dmeet/react && npm run build -w dmeet-middleware && npm run build -w @dmeet/api && npm run build -w @dmeet/worker && npm run build -w @dmeet/web",
+    "build": "npm run build -w @dmeet/core && npm run build -w @dmeet/effects && npm run build -w @dmeet/react && npm run build -w dmeet-middleware && npm run build -w @dmeet/api && npm run build -w @dmeet/worker && npm run build -w @dmeet/web",
     "dev:middleware": "npm run dev -w dmeet-middleware",
     "dev:api": "npm run dev -w @dmeet/api",
     "dev:worker": "npm run dev -w @dmeet/worker",
@@ -24,7 +24,7 @@
     "test:pair": "npm run pair -w dmeet-e2e",
     "test:web": "npm run web -w dmeet-e2e",
     "test:portal": "npm run portal -w dmeet-e2e",
-    "test:unit": "npm test -w @dmeet/core -w @dmeet/react -w @dmeet/shared -w dmeet-middleware -w @dmeet/worker -w @dmeet/api",
+    "test:unit": "npm test -w @dmeet/core -w @dmeet/effects -w @dmeet/react -w @dmeet/shared -w dmeet-middleware -w @dmeet/worker -w @dmeet/api",
     "dev:web": "npm run dev -w @dmeet/web",
     "build:web": "npm run build -w @dmeet/web",
     "preview:web": "npm run build -w @dmeet/web && npm run preview -w @dmeet/web",

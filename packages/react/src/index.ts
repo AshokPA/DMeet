@@ -20,6 +20,7 @@ export {
   useRaisedHandCount,
   selectRaisedHandCount,
   useMeetingEvent,
+  useVideoEffect,
 } from './hooks.js';
 export { useMeetingSession, type MeetingSession } from './use-meeting-session.js';
 export { createMeetingStore, bindMeetingStore, toParticipantView, type MeetingStore, type MeetingStoreState, type ParticipantView } from './store.js';

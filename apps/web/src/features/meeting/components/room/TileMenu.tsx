@@ -1,9 +1,10 @@
-import { Ellipsis, FlashlightOff, Pin, PinOff, ScreenShareOff, Spotlight } from 'lucide-react';
+import { Ellipsis, FlashlightOff, Pin, PinOff, ScreenShareOff, Sparkles, Spotlight } from 'lucide-react';
 import { useMeeting, useMeetingStore } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
 import { useRoomUi, useRunAction, type StageSource } from '@dmeet/shared';
 import { IconButton, Menu, MenuItem, Popover } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { useVideoEffectsSupport } from '../../effects/use-video-effects';
 
 interface TileActionsProps {
   participantId: string;
@@ -28,6 +29,10 @@ export function TileActionItems({ participantId, source, close }: TileActionsPro
     const me = s.localId ? s.participants[s.localId] : undefined;
     return source === 'screen' && s.canModerate && !!target && !target.isLocal && (me?.isHost === true || target.role !== 'host');
   });
+  // Your own camera tile: backgrounds.
+  const isMine = useMeetingStore((s) => s.localId === participantId) && source === 'camera';
+  const effectsSupport = useVideoEffectsSupport();
+  const canBackgrounds = isMine && !!effectsSupport.data && effectsSupport.data.reason !== 'no-engine';
   const act = (fn: () => void) => () => {
     close();
     fn();
@@ -51,6 +56,9 @@ export function TileActionItems({ participantId, source, close }: TileActionsPro
         ) : (
           <MenuItem icon={Spotlight} label={t('room.spotlight')} data-testid="tile-spotlight" onSelect={act(() => void run(() => meeting.spotlightParticipant(participantId)))} />
         ))}
+      {canBackgrounds && (
+        <MenuItem icon={Sparkles} label={t('controls.backgrounds')} data-testid="tile-backgrounds" onSelect={act(() => useRoomUi.setState({ panel: 'backgrounds' }))} />
+      )}
       {canStopShare && (
         <MenuItem
           icon={ScreenShareOff}

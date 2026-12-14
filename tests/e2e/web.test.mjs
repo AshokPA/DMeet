@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { axeProblems } from './a11y.mjs';
 import { DEV_ACCOUNT, devAccount, ensureAccount } from './lib/api.mjs';
+import { effectsChecks } from './effects.web.mjs';
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('./shots', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
@@ -905,6 +906,9 @@ await click(a, '[data-testid="remove-confirm"]');
 check('Ravi (a guest) is removed', await waitFor(c, () => !!document.querySelector('[data-testid="ended-title"]')));
 check('Ashok is offered to lock the meeting', await toastWith(a, 'lock the meeting to keep them out'));
 await a.page.evaluate(() => window.meeting.endForAll());
+
+// ---------------------------------------------------------------- background effects (a meeting of their own)
+await effectsChecks({ BASE, OUT, browser, check, waitFor, shot, click, sleep, remoteVideoRaw });
 
 for (const u of [a, b, c, lina]) {
   const errs = u.errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED|Download the React DevTools/.test(e));

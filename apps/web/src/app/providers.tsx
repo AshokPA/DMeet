@@ -33,7 +33,7 @@ function AppChrome({ children }: { children: ReactNode }) {
             description: '!text-fg-muted',
             actionButton: '!rounded-lg !bg-primary !px-3 !font-semibold !text-primary-fg',
             closeButton: '!border-border !bg-surface !text-fg-muted',
-            error: '!text-danger',
+            error: '!text-danger-text',
             success: '[&_[data-icon]]:!text-success',
             warning: '[&_[data-icon]]:!text-warning',
           },

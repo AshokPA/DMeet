@@ -92,8 +92,8 @@ export function toMediaError(err: unknown, device: MediaDevice): DMeetError {
   return fail(device === 'screen' ? screenError(cause) : (device === 'camera' ? CAMERA : MICROPHONE)[cause], { cause: err });
 }
 
-/** Which device an id is about, from its block (300 camera, 301 microphone, 302 screen). */
+/** Which device an id is about, from its block (300 camera, 301 microphone, 302 screen, 304 camera background effects). */
 export function deviceOfErrorId(errorId: number | undefined): MediaDevice | null {
   const block = errorId === undefined ? -1 : Math.floor(errorId / 100);
-  return block === 300 ? 'camera' : block === 301 ? 'microphone' : block === 302 ? 'screen' : null;
+  return block === 300 || block === 304 ? 'camera' : block === 301 ? 'microphone' : block === 302 ? 'screen' : null;
 }

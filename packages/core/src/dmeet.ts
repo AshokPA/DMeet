@@ -1,6 +1,8 @@
 import { createLogger, type Logger, type LogLevel } from './logger.js';
 import { Meeting } from './meeting.js';
+import { VIDEO_EFFECT_LOAD_FAILED } from './error-ids.js';
 import { toMediaError } from './media/media-errors.js';
+import { toVideoEffectError, type VideoEffectsEngine, type VideoEffectsOption, type VideoEffectsSupport } from './media/video-effects.js';
 import type { TelemetryOptions } from './media/telemetry.js';
 import type { IceServer } from './protocol.js';
 import { isWebRTCSupported, resolveWebRTC, type WebRTCImplementation } from './webrtc.js';
@@ -35,6 +37,12 @@ export interface DMeetOptions {
    * Viewers need nothing: every SDK asks for sizes, and the server ignores that for one-size senders.
    */
   simulcast?: boolean;
+  /**
+   * The engine for background blur and image backgrounds (`meeting.setVideoEffect()`). Browsers: pass
+   * `() => import('@dmeet/effects').then((m) => m.createVideoEffects())` so it downloads only when used.
+   * It's loaded once per DMeet. Without it, effects are off (`checkVideoEffectsSupport()` says 'no-engine').
+   */
+  videoEffects?: VideoEffectsOption;
 }
 
 export interface DeviceList {
@@ -58,6 +66,7 @@ export class DMeet {
   readonly devices: Devices;
   private readonly log: Logger;
   private implCache: WebRTCImplementation | null = null;
+  private engineLoad: Promise<VideoEffectsEngine> | null = null;
 
   constructor(private readonly options: DMeetOptions) {
     if (!options?.serverUrl) throw new TypeError('DMeet: serverUrl is required');
@@ -68,6 +77,21 @@ export class DMeet {
   /** True when this environment has WebRTC without extra setup (always false on React Native). */
   static isSupported(): boolean {
     return isWebRTCSupported();
+  }
+
+  /**
+   * Whether background effects can run here, and at which tier. Never rejects: without an engine, or when
+   * it can't be loaded, the answer is `{ supported: false, reason: 'no-engine' }`.
+   */
+  async checkVideoEffectsSupport(): Promise<VideoEffectsSupport> {
+    const load = this.videoEffectsLoader();
+    if (!load) return { supported: false, reason: 'no-engine' };
+    try {
+      return await (await load()).checkSupport();
+    } catch (err) {
+      this.log.warn('background effects engine unavailable', err);
+      return { supported: false, reason: 'no-engine' };
+    }
   }
 
   /** Get a meeting object. Add your listeners, then call `join()`. */
@@ -82,7 +106,23 @@ export class DMeet {
       telemetry: this.options.telemetry === false ? false : this.options.telemetry === true || !this.options.telemetry ? {} : this.options.telemetry,
       log: this.log,
       simulcast: this.options.simulcast === true,
+      videoEffects: this.videoEffectsLoader(),
     });
+  }
+
+  /** Loads the engine once; a failed load (offline) is tried again next time. */
+  private videoEffectsLoader(): (() => Promise<VideoEffectsEngine>) | null {
+    const option = this.options.videoEffects;
+    if (!option) return null;
+    return () => {
+      this.engineLoad ??= Promise.resolve()
+        .then(() => (typeof option === 'function' ? option() : option))
+        .catch((err: unknown) => {
+          this.engineLoad = null;
+          throw toVideoEffectError(err, VIDEO_EFFECT_LOAD_FAILED);
+        });
+      return this.engineLoad;
+    };
   }
 
   private impl(): WebRTCImplementation {

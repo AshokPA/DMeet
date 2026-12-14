@@ -2,12 +2,16 @@ import { useRef } from 'react';
 import { useMeeting, useMeetingEvent } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
 import { useNotifier } from '../notify/notifier';
+import { NO_BACKGROUND } from '../lib/background-effects';
+import { usePreferences } from '../stores/preferences';
 import { useRoomUi } from '../stores/room-ui';
 import { useErrorDetails } from './use-error-details';
 import { useRunAction } from './use-run-action';
 
 /** Id of the "new message" notification: the newest replaces the previous one. */
 export const CHAT_NOTIFICATION_ID = 'chat';
+/** Id of the background effect failure notification: a repeat replaces it. */
+export const VIDEO_EFFECT_NOTIFICATION_ID = 'video-effect';
 /** Id of the "you can't unmute" notification: "Mute all" changes the features, then mutes, and only one notice shows. */
 export const MIC_LOCKED_NOTIFICATION_ID = 'mic-locked';
 
@@ -104,5 +108,13 @@ export function useMeetingNotifications(): void {
   useMeetingEvent('mediaError', (err) => {
     const { message, reference } = errorDetails(err);
     notifier.error(message, { reference });
+  });
+
+  // The SDK has already turned the camera off (fail closed); say why. The saved choice goes too, so the
+  // next meeting doesn't start with an effect that fails.
+  useMeetingEvent('videoEffectError', (err) => {
+    const { message, reference } = errorDetails(err);
+    notifier.error(message, { reference, id: VIDEO_EFFECT_NOTIFICATION_ID });
+    usePreferences.getState().setVideoEffect(NO_BACKGROUND);
   });
 }

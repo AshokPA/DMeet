@@ -42,6 +42,7 @@ As of 2026-12-09. Everything below is built and working in the code today. Items
 - [x] Stopping a share from the browser's own "Stop sharing" bar also works
 - [x] Switch microphone, camera or speaker in the middle of a call, without reconnecting
 - [x] Flip between front and back camera (phones)
+- [x] Background effects: slight or full blur, six DMeet pictures, or your own images (kept on this device), chosen on the pre-join screen with a live preview or during the call from a side panel; the engine warms up while you're on the pre-join screen, and if an effect fails the camera turns off instead of showing your real background (desktop browsers; [design](designs/background-effects.md))
 - [x] Camera and mic are released before joining, for cameras that can't be opened twice
 - [x] Video gallery that resizes to the number of people
 - [x] Presentation layout while someone shares their screen, with a filmstrip of cameras

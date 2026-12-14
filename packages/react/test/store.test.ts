@@ -97,6 +97,20 @@ describe('meeting store', () => {
   });
 });
 
+describe('background effect in the store', () => {
+  it('mirrors videoEffectChanged, and is none for SDKs without effects', () => {
+    const m = fakeMeeting();
+    const store = createMeetingStore(m as unknown as Meeting);
+    const off = bindMeetingStore(m as unknown as Meeting, store);
+    assert.deepEqual(store.getState().videoEffect, { type: 'none' }, 'older SDK: no videoEffect field');
+    m.emit('videoEffectChanged', { effect: { type: 'background-blur', strength: 0.5 }, previous: { type: 'none' } });
+    assert.deepEqual(store.getState().videoEffect, { type: 'background-blur', strength: 0.5 });
+    m.emit('videoEffectChanged', { effect: { type: 'none' }, previous: { type: 'background-blur', strength: 0.5 } });
+    assert.equal(store.getState().videoEffect.type, 'none', 'the reset after a failure too');
+    off();
+  });
+});
+
 describe('useSpotlight', () => {
   it('lists the spotlighted people who are here, in order, and nobody for older servers', () => {
     const m = fakeMeeting();

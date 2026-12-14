@@ -25,10 +25,12 @@ This is an npm-workspaces monorepo. `apps/*` are things you run, and `packages/*
 | `packages/contracts` | `@dmeet/contracts` (internal): REST shapes (zod), roles and permissions, meeting options (v1) and the live-session event records shared by the API, worker, DMeet server and apps. |
 | `packages/api-client` | `@dmeet/api-client`: typed client for the REST API, global `fetch` only (web, Electron, React Native). |
 | `packages/db` | `@dmeet/db`: Drizzle schema and migrations for PostgreSQL 18 (`npm run db:migrate`, `npm run db:generate` after a schema change). |
-| `services/api` | `@dmeet/api`: the DMeet API (Fastify) on port 4100 under `/api/v1`: accounts, companies, invitations, meetings, join tickets, Insights. `npm run grant-admin -w @dmeet/api -- <email>` makes a platform admin. |
+| `services/api` | `@dmeet/api`: the DMeet API (Fastify) on port 4100 under `/api/v1`: accounts, companies, invitations, meetings, join tickets, Insights. `npm run grant-admin -w @dmeet/api -- <email>` makes a platform admin; `npm run create-account -w @dmeet/api` creates one (sign-up is invite-only). |
 | `services/worker` | `@dmeet/worker`: reads live-session events from Valkey into PostgreSQL, runs the Insights detector (BullMQ) and the email queue (logged only, no provider yet). |
 | `packages/i18n` | `@dmeet/i18n`: shared localization for every platform. `locales/en.json` + `ar.json`, language metadata (RTL), `initI18n()`, error message keys. |
 | `packages/core` | `@dmeet/core` SDK (TypeScript, built with tsup into ESM, CJS, IIFE `window.DMeetSDK` and type definitions). Integration guide: `packages/core/README.md` |
+| `packages/core/src/error-ids.ts` | The one error registry: every error's 5-digit id (first 2 digits = kind), code and message, exported as `@dmeet/core/errors`. After adding an id, run `npx tsx packages/core/scripts/error-docs.ts` (updates `docs/errors.md`), then `npx tsup` in `packages/core`: the DMeet server and API load it from `packages/core/dist`. Don't use `npm run build` for this, as it deletes dist and can crash the running servers. |
+| `packages/effects` | `@dmeet/effects` (sellable, browser only): background blur and image backgrounds, MediaPipe in a Worker, self-hosted and lazy-loaded. Apps plug it into the SDK through the `videoEffects` option; `@dmeet/core` keeps zero dependencies. |
 | `packages/core/src/protocol.ts` | The `dmeet.v1` wire protocol: the only definition of requests, events and models. The SDK and the server both import it. |
 | `middleware` | The DMeet server (Node, `ws`, `pino`, `zod`). WebSocket on port 4000; `/health` reports status. |
 | `middleware/src/media` | The DMeet server's client for StreamHub. `wire.ts` holds StreamHub's wire strings (`streamhub-protocol`, `streamhub.plugin.videoroom`). |
@@ -98,4 +100,5 @@ StreamHub, in WSL: `wsl -d Ubuntu -u root -- bash /mnt/c/Users/Ashok/Docs/DMeet/
   - Others can subscribe to a publisher only after its `webrtcup` event (`mediaUp`).
   - A subscriber handle whose first join failed must be detached.
   - Clear `p.media` before destroying a session, otherwise the lost-session handler fires.
-- **Headless Chrome's fake camera** sometimes stalls at 2×2 pixels when several instances run at once. `npm run test:pair` shows it as `local: 2`. A failed video check right after a "fake camera stalled" line is the test environment, not a DMeet bug: re-run before debugging.
+- **Headless Chrome's fake camera** sometimes stalls at 2×2 pixels when several instances run at once. `npm run test:pair` shows it as `local: 2`. A failed video check right after a "fake camera stalled" line is the test environment, not a DMeet bug: re-run before debugging. Chrome sometimes also reports "No camera was found" (error 30006) in tests; that is the same environment problem.
+- **Content Security Policy:** the production policy (`deploy/install.sh`, mirrored in `tests/e2e/prod.test.mjs`) allows `'wasm-unsafe-eval'` and `worker-src 'self'` for background effects. Keep scripts, WASM and models self-hosted; a CDN won't load.

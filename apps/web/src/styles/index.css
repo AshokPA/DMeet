@@ -42,6 +42,8 @@
   --danger-fg: #ffffff;
   --danger-soft: #fdeaea;
   --danger-soft-fg: #b4262b;
+  /* Red text on any surface (WCAG AA 4.5:1 on canvas, surface, muted and hover). --danger is for fills and icons. */
+  --danger-text: #b4262b;
   --success: #1f9b57;
   --warning: #e8950f;
   /* Warning and success as text (badges, labels, log lines): the plain colors are too light to read on light backgrounds. */
@@ -89,6 +91,7 @@
   --danger-fg: #ffffff;
   --danger-soft: #3b1619;
   --danger-soft-fg: #ffb3b5;
+  --danger-text: #ff6a6f;
   --success: #3cc47a;
   --warning: #f2b04a;
   --warning-soft-fg: #f2b04a;
@@ -131,6 +134,7 @@
   --color-danger-fg: var(--danger-fg);
   --color-danger-soft: var(--danger-soft);
   --color-danger-soft-fg: var(--danger-soft-fg);
+  --color-danger-text: var(--danger-text);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-accent-soft-fg: var(--accent-soft-fg);

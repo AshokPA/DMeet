@@ -158,6 +158,13 @@ export type DMeetErrorId =
   | 30205
   | 30206
   | 30301
+  | 30401
+  | 30402
+  | 30403
+  | 30404
+  | 30405
+  | 30406
+  | 30407
   | 31001
   | 31002
   | 31003
@@ -200,7 +207,9 @@ export type DMeetErrorId =
   | 91005
   | 91006
   | 91007
-  | 91008;
+  | 91008
+  | 91009
+  | 91010;
 // error-id-union:end
 
 /** The category of each two-digit prefix. Ranges not listed are reserved. */
@@ -661,6 +670,33 @@ export const SCREEN_SHARE_UNREADABLE = { id: 30205, code: MEDIA_ERROR, message: 
 export const SCREEN_SHARE_FAILED = { id: 30206, code: MEDIA_ERROR, message: 'Screen sharing failed to start.' } as const satisfies ErrorDef;
 /** Swapping the camera or microphone track on the sending connection failed (`replaceTrack`). */
 export const DEVICE_SWITCH_FAILED = { id: 30301, code: MEDIA_ERROR, message: 'Could not switch the device.' } as const satisfies ErrorDef;
+/**
+ * This browser or device can't run background effects. `reason` says why: no-webgl2, software-renderer,
+ * mobile-browser, no-worker or no-wasm.
+ */
+export const VIDEO_EFFECT_NOT_SUPPORTED = {
+  id: 30401,
+  code: MEDIA_ERROR,
+  message: 'Background effects are not supported here ({{reason}}).',
+  params: ['reason'],
+} as const satisfies ErrorDef;
+/** The page's Content-Security-Policy blocks the effects engine: `'wasm-unsafe-eval'` or `worker-src` is missing. */
+export const VIDEO_EFFECT_BLOCKED_BY_CSP = { id: 30402, code: MEDIA_ERROR, message: 'The Content-Security-Policy blocks background effects.' } as const satisfies ErrorDef;
+/** The effects engine's model, WebAssembly or worker couldn't be downloaded (offline, or a wrong asset URL). */
+export const VIDEO_EFFECT_LOAD_FAILED = { id: 30403, code: MEDIA_ERROR, message: 'The background effects engine could not be loaded.' } as const satisfies ErrorDef;
+/** The background image couldn't be read: a type other than JPEG, PNG or WebP, a corrupt file, or a URL that failed. */
+export const VIDEO_EFFECT_IMAGE_INVALID = { id: 30404, code: MEDIA_ERROR, message: 'The background image could not be read.' } as const satisfies ErrorDef;
+/** The background image is over the size limit (`maxMb`). */
+export const VIDEO_EFFECT_IMAGE_TOO_LARGE = {
+  id: 30405,
+  code: MEDIA_ERROR,
+  message: 'The background image is over {{maxMb}} MB.',
+  params: ['maxMb'],
+} as const satisfies ErrorDef;
+/** Any other failure while starting a background effect. The camera was turned off so the raw background isn't sent. */
+export const VIDEO_EFFECT_START_FAILED = { id: 30406, code: MEDIA_ERROR, message: 'The background effect could not start.' } as const satisfies ErrorDef;
+/** A running background effect failed (GPU context lost, frames stalled). The camera was turned off so the raw background isn't sent. */
+export const VIDEO_EFFECT_STOPPED = { id: 30407, code: MEDIA_ERROR, message: 'The background effect stopped.' } as const satisfies ErrorDef;
 
 // ============================================================ 31 Sending and receiving media
 
@@ -785,3 +821,11 @@ export const NOT_IN_MEETING_STATE = { id: 91006, code: INVALID_STATE, message: '
 export const NOT_SENDING_SOURCE = { id: 91007, code: INVALID_STATE, message: 'Not sending {{source}} media yet.', params: ['source'] } as const satisfies ErrorDef;
 /** `serverUrl` isn't a URL the platform's WebSocket accepts. The URL is in the `cause`. */
 export const SERVER_URL_INVALID = { id: 91008, code: CONNECTION_FAILED, message: 'Invalid server URL.' } as const satisfies ErrorDef;
+/** `setVideoEffect()` or `JoinOptions.videoEffect` with an effect, but no `videoEffects` engine was passed to `new DMeet()`. */
+export const VIDEO_EFFECTS_NOT_CONFIGURED = {
+  id: 91009,
+  code: INVALID_STATE,
+  message: 'No background effects engine: pass `videoEffects` to new DMeet().',
+} as const satisfies ErrorDef;
+/** A background effect with an unknown `type`, a `strength` outside 0 to 1, or no `source`. `field` is where. */
+export const VIDEO_EFFECT_INVALID = { id: 91010, code: INVALID_REQUEST, message: 'Invalid background effect "{{field}}".', params: ['field'] } as const satisfies ErrorDef;

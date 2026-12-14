@@ -37,12 +37,26 @@ export {
 } from './lib/stage-layout';
 export { nextStageSpeaker, INITIAL_SPEAKER, CONFIRM_MS, MIN_HOLD_MS, type SpeakerState, type SpeakerInput } from './lib/stage-speaker';
 export { videoQualityFor } from './lib/video-quality';
+export {
+  BACKGROUND_PRESETS,
+  UPLOAD_LIMITS,
+  BLUR_STRENGTH,
+  NO_BACKGROUND,
+  checkBackgroundUpload,
+  toVideoEffect,
+  backgroundKey,
+  parseBackgroundChoice,
+  type BackgroundChoice,
+  type BackgroundImages,
+  type PresetId,
+  type UploadProblem,
+} from './lib/background-effects';
 export { portalPages, PORTAL_PAGES, type PortalPage } from './lib/portal-access';
 export { roleLabel, membershipLabel, BUILT_IN_ROLE_LABELS } from './lib/role-label';
 export { meetingPermissions, type MeetingPermissions } from './lib/meeting-permissions';
 
 // Hooks
-export { useMeetingNotifications, CHAT_NOTIFICATION_ID, MIC_LOCKED_NOTIFICATION_ID } from './hooks/use-meeting-notifications';
+export { useMeetingNotifications, CHAT_NOTIFICATION_ID, MIC_LOCKED_NOTIFICATION_ID, VIDEO_EFFECT_NOTIFICATION_ID } from './hooks/use-meeting-notifications';
 export { useRunAction } from './hooks/use-run-action';
 export { useVideoQualityHint } from './hooks/use-video-quality-hint';
 export { useStageLayout } from './hooks/use-stage-layout';

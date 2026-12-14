@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { detectLanguage, type Language } from '@dmeet/i18n';
+import { NO_BACKGROUND, parseBackgroundChoice, type BackgroundChoice } from '../lib/background-effects';
 import type { LayoutChoice } from '../lib/stage-layout';
 import { persistStorage, rehydrators } from './storage';
 
@@ -20,6 +21,8 @@ export interface PreferencesState {
   speakerId: string;
   /** Call layout: gallery (default), speaker, or auto (speaker view once gallery tiles get small). */
   layout: LayoutChoice;
+  /** The camera background on this device, used for the next meeting too. */
+  videoEffect: BackgroundChoice;
   setTheme: (theme: ThemePreference) => void;
   setLanguage: (language: Language) => void;
   setDisplayName: (name: string) => void;
@@ -27,6 +30,7 @@ export interface PreferencesState {
   setCameraEnabled: (on: boolean) => void;
   setDevice: (kind: DeviceKind, id: string) => void;
   setLayout: (layout: LayoutChoice) => void;
+  setVideoEffect: (choice: BackgroundChoice) => void;
 }
 
 /** User preferences, persisted as "dmeet.preferences" on every platform. */
@@ -42,6 +46,7 @@ export const usePreferences = create<PreferencesState>()(
       cameraId: '',
       speakerId: '',
       layout: 'gallery',
+      videoEffect: NO_BACKGROUND,
       setTheme: (theme) => set({ theme }),
       setLanguage: (language) => set({ language }),
       setDisplayName: (displayName) => set({ displayName }),
@@ -49,9 +54,19 @@ export const usePreferences = create<PreferencesState>()(
       setCameraEnabled: (cameraEnabled) => set({ cameraEnabled }),
       setDevice: (kind, id) => set({ [kind]: id }),
       setLayout: (layout) => set({ layout }),
+      setVideoEffect: (videoEffect) => set({ videoEffect }),
     }),
-    // Version stays 1: persist fills in fields that older saved data doesn't have (layout) from the defaults.
-    { name: 'dmeet.preferences', version: 1, storage: createJSONStorage(() => persistStorage) },
+    // Version stays 1: persist fills in fields that older saved data doesn't have (layout, videoEffect) from the
+    // defaults. A saved background that doesn't parse (edited, or from a later version) becomes none.
+    {
+      name: 'dmeet.preferences',
+      version: 1,
+      storage: createJSONStorage(() => persistStorage),
+      merge: (saved, current) => {
+        const merged = { ...current, ...(saved as Partial<PreferencesState> | undefined) };
+        return { ...merged, videoEffect: parseBackgroundChoice(merged.videoEffect) };
+      },
+    },
   ),
 );
 rehydrators.push(() => usePreferences.persist.rehydrate());

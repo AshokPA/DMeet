@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { StageItem } from '../lib/stage-layout';
 
-export type RoomPanel = 'people' | 'chat' | null;
+export type RoomPanel = 'people' | 'chat' | 'backgrounds' | null;
 
 export interface FloatingReaction {
   key: number;

@@ -24,7 +24,7 @@ const typography = cva('', {
       muted: 'text-fg-muted',
       subtle: 'text-fg-subtle',
       primary: 'text-primary',
-      danger: 'text-danger',
+      danger: 'text-danger-text',
       success: 'text-success',
       inverse: 'text-tile-fg',
       inherit: 'text-inherit',

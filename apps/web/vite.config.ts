@@ -20,11 +20,17 @@ export default defineConfig({
       { find: /^@dmeet\/core$/, replacement: pkg('core/src/index.ts') },
       { find: /^@dmeet\/core\/errors$/, replacement: pkg('core/src/error-ids.ts') },
       { find: /^@dmeet\/react$/, replacement: pkg('react/src/index.ts') },
+      // Background effects: the engine, its worker (imported with ?worker&url) and the model (?url).
+      { find: /^@dmeet\/effects$/, replacement: pkg('effects/src/index.ts') },
+      { find: /^@dmeet\/effects\/worker/, replacement: pkg('effects/src/worker/worker.ts') },
+      { find: /^@dmeet\/effects\/assets\//, replacement: pkg('effects/assets/') },
     ],
   },
   // Pre-bundle deps the workspace packages pull in (zod via @dmeet/contracts), so Vite never
   // re-optimizes mid-session and serves two copies of React.
-  optimizeDeps: { include: ['zod', 'zustand', 'zustand/middleware', 'react', 'react-dom', 'react-dom/client', 'react-i18next', 'i18next'] },
+  optimizeDeps: { include: ['zod', 'zustand', 'zustand/middleware', 'react', 'react-dom', 'react-dom/client', 'react-i18next', 'i18next', '@mediapipe/tasks-vision'] },
+  // The effects worker imports MediaPipe as a module (code-split, no blob: workers).
+  worker: { format: 'es' },
   server: {
     port: 5173,
     // The DMeet API (npm run dev:api). Same origin, so the refresh cookie just works.

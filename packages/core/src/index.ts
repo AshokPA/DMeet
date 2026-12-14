@@ -10,6 +10,16 @@ export type { Logger, LogLevel } from './logger.js';
 export type { Listener } from './emitter.js';
 export type { TelemetryOptions } from './media/telemetry.js';
 export type {
+  VideoEffect,
+  ActiveVideoEffect,
+  VideoEffectsEngine,
+  VideoEffectProcessor,
+  VideoEffectsOption,
+  VideoEffectsSupport,
+  VideoEffectsUnsupportedReason,
+} from './media/video-effects.js';
+export { MAX_EFFECT_IMAGE_BYTES } from './media/video-effects.js';
+export type {
   Role,
   TrackSource,
   ChatMessage,

@@ -25,6 +25,7 @@
     "@dmeet/api-client": "*",
     "@dmeet/contracts": "*",
     "@dmeet/core": "*",
+    "@dmeet/effects": "*",
     "@dmeet/i18n": "*",
     "@dmeet/react": "*",
     "@dmeet/shared": "*",

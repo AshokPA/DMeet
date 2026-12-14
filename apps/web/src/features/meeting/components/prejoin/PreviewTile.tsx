@@ -1,4 +1,4 @@
-import { Mic, MicOff, Settings, Video, VideoOff } from 'lucide-react';
+import { Mic, MicOff, Settings, Sparkles, Video, VideoOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Avatar, IconButton, Spinner, Typography } from '@/components/ui';
 import { cn } from '@/lib/cn';
@@ -15,21 +15,26 @@ export interface PreviewTileProps {
   onToggleMic: () => void;
   onToggleCamera: () => void;
   onOpenSettings: () => void;
+  /** The background effect is starting (first use warms the engine up). */
+  applyingEffect?: boolean;
+  /** Shows the backgrounds button; it opens the picker. */
+  onToggleEffects?: () => void;
+  effectsOpen?: boolean;
 }
 
 /** Your camera preview with mic/camera toggles, before joining. */
 export function PreviewTile(props: PreviewTileProps) {
   const { t } = useTranslation();
-  const { name, stream, starting, micEnabled, cameraEnabled, micLevel } = props;
+  const { name, stream, starting, micEnabled, cameraEnabled, micLevel, applyingEffect } = props;
   return (
     <div className="relative aspect-video w-full overflow-hidden rounded-3xl bg-tile text-tile-fg shadow-float" data-testid="preview">
       {cameraEnabled && stream ? (
         <VideoView stream={stream} muted mirror className="absolute inset-0" />
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
-          {starting ? <Spinner className="size-8 text-white" /> : <Avatar name={name || '?'} size="xl" />}
+          {starting && cameraEnabled ? <Spinner className="size-8 text-white" /> : <Avatar name={name || '?'} size="xl" />}
           <Typography variant="body-sm" tone="inverse" className="opacity-80">
-            {starting ? t('prejoin.cameraStarting') : t('prejoin.cameraOff')}
+            {!starting || !cameraEnabled ? t('prejoin.cameraOff') : applyingEffect ? t('effects.preparing') : t('prejoin.cameraStarting')}
           </Typography>
         </div>
       )}
@@ -60,6 +65,18 @@ export function PreviewTile(props: PreviewTileProps) {
           className={cn(cameraEnabled && 'bg-white/15 text-white hover:bg-white/25')}
           onClick={props.onToggleCamera}
         />
+        {props.onToggleEffects && (
+          <IconButton
+            icon={Sparkles}
+            label={t('controls.backgrounds')}
+            variant={props.effectsOpen ? 'soft' : 'secondary'}
+            size="lg"
+            aria-pressed={!!props.effectsOpen}
+            className={cn(!props.effectsOpen && 'bg-white/15 text-white hover:bg-white/25')}
+            data-testid="effects-open"
+            onClick={props.onToggleEffects}
+          />
+        )}
         <IconButton
           icon={Settings}
           label={t('common.settings')}

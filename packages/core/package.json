@@ -1,6 +1,6 @@
 {
   "name": "@dmeet/core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "DMeet SDK: add video meetings to any web or React Native app.",
   "license": "UNLICENSED",
   "type": "module",

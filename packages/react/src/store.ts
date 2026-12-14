@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { BlockedParticipant, ChatMessage, DMeetError, EndReason, Meeting, MeetingInfo, MeetingState, Participant, Role, WaitingParticipant } from '@dmeet/core';
+import type { BlockedParticipant, ChatMessage, DMeetError, EndReason, Meeting, MeetingInfo, MeetingState, Participant, Role, VideoEffect, WaitingParticipant } from '@dmeet/core';
 
 /**
  * An immutable snapshot of a participant. A new object is created whenever
@@ -51,7 +51,11 @@ export interface MeetingStoreState {
   isCameraEnabled: boolean;
   isScreenSharing: boolean;
   canModerate: boolean;
+  /** Your camera's background effect (`{ type: 'none' }` when off). */
+  videoEffect: VideoEffect;
 }
+
+const NO_EFFECT: VideoEffect = { type: 'none' };
 
 export type MeetingStore = StoreApi<MeetingStoreState>;
 
@@ -100,6 +104,8 @@ function snapshot(meeting: Meeting): Omit<MeetingStoreState, 'endReason' | 'endE
     isCameraEnabled: meeting.isCameraEnabled,
     isScreenSharing: meeting.isScreenSharing,
     canModerate: meeting.canModerate,
+    // SDKs before 0.3.0 have no effects.
+    videoEffect: meeting.videoEffect ?? NO_EFFECT,
   };
 }
 
@@ -177,6 +183,7 @@ export function bindMeetingStore(meeting: Meeting, store: MeetingStore): () => v
     meeting.on('chatMessage', () => store.setState({ messages: [...meeting.messages] })),
     meeting.on('waitingRoomUpdated', (list) => store.setState({ waitingRoom: [...list] })),
     meeting.on('blockedParticipantsUpdated', (list) => store.setState({ blocked: [...list] })),
+    meeting.on('videoEffectChanged', ({ effect }) => store.setState({ videoEffect: effect })),
   ];
 
   return () => {

@@ -75,6 +75,7 @@ new DMeet({
   reconnect: true,           // rejoin automatically after a dropped connection
   telemetry: true,           // connection quality and client events for Meeting Insights; or { sampleIntervalMs, sendIntervalMs }; false to turn off
   simulcast: false,          // true: send your camera in three sizes, so each viewer gets the one that fits
+  videoEffects: () => import('@dmeet/effects').then((m) => m.createVideoEffects()), // background blur and images, see below
 });
 ```
 
@@ -89,6 +90,7 @@ new DMeet({
 | `devices.requestPermissions({ audio, video })` | Asks for permission up front, for example on a device-check screen. Rejects with a `DMeetError` with its 30xxx id (about the camera when `video` is asked for). |
 | `devices.onChange(fn)` | Called when a device is plugged in or removed. Returns an unsubscribe function. |
 | `DMeet.isSupported()` | `false` if this environment has no WebRTC. |
+| `checkVideoEffectsSupport()` | `{ supported, reason?, tier? }`: whether background effects can run here. Never rejects. `reason` is `no-engine` without a `videoEffects` option (or when it couldn't be loaded), otherwise the engine's (`no-webgl2`, `software-renderer`, `mobile-browser`, `blocked-by-csp`…). See [Background effects](#background-effects). |
 
 ## `Meeting`
 
@@ -101,6 +103,7 @@ await meeting.join({
   video: { facingMode: 'user' },     // or true / false / { deviceId, width, height, frameRate }
   micMuted: false,                   // join muted (the mic is still captured, so unmuting is instant)
   cameraOff: false,                  // join with the camera off (the camera isn't opened)
+  videoEffect: { type: 'background-blur' }, // optional: the camera is processed before anything is sent
   token,                             // join ticket, for company meetings (see below)
 });
 await meeting.leave();
@@ -159,6 +162,8 @@ The ticket sets your name, role (the organizer joins as host, co-hosts as co-hos
 | `startScreenShare({ audio })` / `stopScreenShare()` | Shares alongside your camera. Stopping from the browser's own "Stop sharing" bar also works. Rejects with `forbidden`, before the screen picker opens, when `canShareScreen` is false; the DMeet server checks again. |
 | `switchMicrophone(deviceId)` / `switchCamera(deviceId)` | Changes device mid-call without renegotiating. |
 | `flipCamera()` | Switches between front and back camera (mobile). |
+| `setVideoEffect(effect)` | Blurs or replaces your camera's background: `{ type: 'background-blur', strength? }` (0 to 1, default 1), `{ type: 'background-image', source }` (a URL or the image bytes) or `{ type: 'none' }`. Works before `join()` too (applied at join) and while the camera is off (applied when it comes on). Needs the `videoEffects` option: otherwise anything but `none` rejects with 91009. If the effect can't start, your camera turns off rather than sending the unprocessed video, and it rejects (304xx). See [Background effects](#background-effects). |
+| `videoEffect` | The effect in use (`{ type: 'none' }` when there is none) |
 | `setVideoQuality(participantId, quality)` | `'low'`, `'medium'` or `'high'`: the size of someone's camera you want to receive, for example `'low'` for a thumbnail. Has an effect for people who send simulcast; for others it is kept and does nothing. The SDK also steps quality down by itself when your network loses packets, and back up when it recovers; you get the lower of the two. Rejects with `not-found` for someone not in the meeting. `participantId` `'*'` sets the default for everyone you haven't asked about, in one request: `setVideoQuality('*', 'low')` makes cameras you show no tile for arrive small, while each tile asks for its own size. Kept across reconnects; servers before this release reject `'*'` with `not-found`. |
 
 ### Interaction
@@ -227,6 +232,8 @@ The first person to join becomes the host. If the host leaves, someone else is p
 | `waitingRoomUpdated` | `WaitingParticipant[]` | Hosts and co-hosts: someone is waiting, or the list changed |
 | `blockedParticipantsUpdated` | `BlockedParticipant[]` | Hosts and co-hosts: the list of people removed and blocked changed |
 | `mediaError` | `DMeetError` | A device failed (`errorId` 30xxx says which device and why). The meeting goes on without it. |
+| `videoEffectChanged` | `{ effect, previous }` | Your background effect changed, including when a failure reset it to `none` |
+| `videoEffectError` | `DMeetError` | Your background effect failed (304xx) while starting or running. Your camera is already off: nothing unprocessed was sent. Tell the person; they can turn the camera on without the effect, or choose it again. |
 
 ## `Participant`
 
@@ -341,6 +348,13 @@ The ids the SDK and the DMeet server produce (the DMeet API's own ids, 10xxx to 
 | 30205 | `SCREEN_SHARE_UNREADABLE` | `media-error` | `NotReadableError`: the screen could not be read (a protected window, or an OS fault). |
 | 30206 | `SCREEN_SHARE_FAILED` | `media-error` | Any other screen sharing failure. The browser's own error is the `cause`. |
 | 30301 | `DEVICE_SWITCH_FAILED` | `media-error` | Swapping the camera or microphone track on the sending connection failed (`replaceTrack`). |
+| 30401 | `VIDEO_EFFECT_NOT_SUPPORTED` | `media-error` | This browser or device can't run background effects. `reason` says why: no-webgl2, software-renderer, mobile-browser, no-worker or no-wasm. |
+| 30402 | `VIDEO_EFFECT_BLOCKED_BY_CSP` | `media-error` | The page's Content-Security-Policy blocks the effects engine: `'wasm-unsafe-eval'` or `worker-src` is missing. |
+| 30403 | `VIDEO_EFFECT_LOAD_FAILED` | `media-error` | The effects engine's model, WebAssembly or worker couldn't be downloaded (offline, or a wrong asset URL). |
+| 30404 | `VIDEO_EFFECT_IMAGE_INVALID` | `media-error` | The background image couldn't be read: a type other than JPEG, PNG or WebP, a corrupt file, or a URL that failed. |
+| 30405 | `VIDEO_EFFECT_IMAGE_TOO_LARGE` | `media-error` | The background image is over the size limit (`maxMb`). |
+| 30406 | `VIDEO_EFFECT_START_FAILED` | `media-error` | Any other failure while starting a background effect. The camera was turned off so the raw background isn't sent. |
+| 30407 | `VIDEO_EFFECT_STOPPED` | `media-error` | A running background effect failed (GPU context lost, frames stalled). The camera was turned off so the raw background isn't sent. |
 | 31001 | `MEDIA_SERVER_UNREACHABLE` | `media-server-error` | The DMeet server couldn't open a session on the media server. |
 | 31002 | `MEDIA_ROOM_CREATE_FAILED` | `media-server-error` | The media server refused to create the meeting's media room. |
 | 31003 | `MEDIA_ROOM_JOIN_FAILED` | `media-server-error` | The media server refused to put you into the meeting's media room. |
@@ -384,6 +398,8 @@ The ids the SDK and the DMeet server produce (the DMeet API's own ids, 10xxx to 
 | 91006 | `NOT_IN_MEETING_STATE` | `invalid-state` | A method that needs you in the meeting was called in another state (connecting, waiting, ended…). |
 | 91007 | `NOT_SENDING_SOURCE` | `invalid-state` | A track swap for a source that has no sending slot yet. |
 | 91008 | `SERVER_URL_INVALID` | `connection-failed` | `serverUrl` isn't a URL the platform's WebSocket accepts. The URL is in the `cause`. |
+| 91009 | `VIDEO_EFFECTS_NOT_CONFIGURED` | `invalid-state` | `setVideoEffect()` or `JoinOptions.videoEffect` with an effect, but no `videoEffects` engine was passed to `new DMeet()`. |
+| 91010 | `VIDEO_EFFECT_INVALID` | `invalid-request` | A background effect with an unknown `type`, a `strength` outside 0 to 1, or no `source`. `field` is where. |
 
 <!-- error-ids:end -->
 
@@ -403,6 +419,31 @@ Older code checks, still valid:
 | `ticket-required`, `ticket-invalid` | The meeting needs a join ticket, or the one given is wrong or expired |
 | `not-found`, `invalid-request`, `not-joined`, `already-joined` | Bad request |
 | `media-server-error`, `internal-error` | A server-side problem |
+
+## Background effects
+
+Blur your background or replace it with a picture. The video is processed on the device, before it's sent: other people (and the DMeet server) only ever get the processed video, and receivers need nothing new.
+
+The engine is a separate package, `@dmeet/effects`, so the SDK stays small and dependency-free. Pass it to `new DMeet()`, ideally as a loader so it downloads only when someone first uses an effect:
+
+```ts
+const dmeet = new DMeet({
+  serverUrl,
+  videoEffects: () => import('@dmeet/effects').then((m) => m.createVideoEffects()),
+});
+
+const support = await dmeet.checkVideoEffectsSupport(); // { supported: true, tier: 'full' }
+if (support.supported) await meeting.setVideoEffect({ type: 'background-blur', strength: 0.5 });
+await meeting.setVideoEffect({ type: 'background-image', source: '/backgrounds/office.webp' });
+await meeting.setVideoEffect({ type: 'none' });
+```
+
+- **Fail closed.** If an effect can't start, or fails while it runs (for example the GPU is reset), the camera turns off instead of sending the unprocessed video. `setVideoEffect` (or the `videoEffectError` event) gives the reason: 30401 not supported here, 30402 blocked by the page's Content-Security-Policy, 30403 the engine couldn't be downloaded, 30404/30405 the picture can't be read or is over 15 MB, 30406 the effect couldn't start, 30407 it stopped while running. The effect is reset to `none`; the person can turn the camera back on.
+- **Camera changes keep the effect.** Switching or flipping the camera, turning it off and on, and reconnecting all keep it, without sending a single unprocessed frame. Effect changes are queued: the last call wins.
+- **Pre-join.** Pass `videoEffect` to `join()` so the first frame sent is already processed. A preview before joining can use the engine directly (`createVideoEffects()`'s `start(track, effect)`); stop it before `join()`, as you release a preview camera.
+- **Your own engine.** `videoEffects` takes any `VideoEffectsEngine` (`checkSupport()` and `start(track, effect)` returning a processor with `output`, `setInput`, `update`, `onError`, `stats` and `stop`). React Native has no engine yet: `checkVideoEffectsSupport()` says `no-engine`.
+
+`@dmeet/effects` runs in desktop Chrome, Edge, Firefox and Safari, on a GPU (mobile browsers aren't supported yet). It needs `'wasm-unsafe-eval'` in `script-src` and `worker-src 'self'` in your Content-Security-Policy; its README has the details.
 
 ## Reconnecting
 
@@ -428,7 +469,7 @@ export function useMeeting(meeting: Meeting) {
   useEffect(() => {
     const events = ['stateChanged', 'participantJoined', 'participantLeft', 'participantUpdated',
       'meetingUpdated', 'chatMessage', 'waitingRoomUpdated', 'activeSpeakerChanged', 'spotlightChanged',
-      'featuresChanged', 'blockedParticipantsUpdated'] as const;
+      'featuresChanged', 'blockedParticipantsUpdated', 'videoEffectChanged'] as const;
     const offs = events.map((e) => meeting.on(e, rerender));
     return () => offs.forEach((off) => off());
   }, [meeting]);
@@ -502,6 +543,6 @@ See react-native-webrtc's screen-sharing guide for both.
 
 ## Browser support
 
-The SDK uses only standard WebRTC APIs, so it's meant for current Chrome, Edge, Firefox and Safari. Screen sharing needs a desktop browser.
+The SDK uses only standard WebRTC APIs, so it's meant for current Chrome, Edge, Firefox and Safari. Screen sharing needs a desktop browser, and so do background effects (`@dmeet/effects`).
 
 Tested so far: Chrome on Windows, through the automated end-to-end suite. Firefox, Safari and React Native haven't been tested yet.

@@ -1,5 +1,5 @@
 {
-  "//": "dist/dmeet.global.js size in bytes before error ids (SDK 0.1.0). check.sh fails when the build grows more than the budget over it.",
-  "dmeet.global.js": 38076,
+  "//": "dist/dmeet.global.js size in bytes at SDK 0.3.0 (error ids + background effects). check.sh fails when the build grows more than the budget over it. Re-record only on purpose, after a size review.",
+  "dmeet.global.js": 52123,
   "budgetBytes": 4096
 }

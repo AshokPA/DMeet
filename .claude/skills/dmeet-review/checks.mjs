@@ -75,7 +75,8 @@ const checks = {
     const base = json('packages/core/size-baseline.json');
     const size = statSync(file).size;
     const grew = size - base['dmeet.global.js'];
-    if (grew > base.budgetBytes) console.log(`${file}: ${size} bytes, ${grew} over the ${base['dmeet.global.js']}-byte baseline (budget ${base.budgetBytes})`);
+    if (grew > base.budgetBytes)
+      console.log(`SDK browser build dmeet.global.js: ${size} bytes, ${grew} over the ${base['dmeet.global.js']}-byte baseline (budget ${base.budgetBytes})`);
   },
   /** F13: server data is fetched through hooks in @dmeet/shared, not in app pages. */
   'shared-queries'() {
