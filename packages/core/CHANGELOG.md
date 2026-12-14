@@ -17,12 +17,18 @@ More host controls, and background effects. Needs a DMeet server with this relea
 - **Lower all hands:** `lowerAllHands()`.
 - The rules as functions, for apps: `resolveFeatures`, `mayUnmute`, `mayChat`, `mayReact`, `mayShareScreen` and `DEFAULT_FEATURES`.
 - Error ids 20007 (removed and blocked), 21103 (unmuting turned off) and 21302 (a co-host can't stop the host's share).
+- **Ask to turn on camera:** `meeting.requestVideo(id)` (hosts and co-hosts). The person gets `videoRequested` (`{ by }`) and chooses; the SDK never turns a camera on by itself. A person gets at most one prompt every 10 seconds, whoever asks.
+- **Turn off chat for one person:** `meeting.setParticipantChatBlocked(id, blocked)` (hosts and co-hosts). The person can still read, but can't send public or private messages (`forbidden`, 21104); they get `chatBlockChanged` (`{ blocked, by }`, also after a reconnect), and `canChat` follows. `Participant.chatBlocked`. A signed-in person stays blocked if they rejoin this session; hosts and co-hosts can't be blocked (21105), and a promotion lifts the block.
+- `meeting.supports(capability)` and `meeting.capabilities`: which newer host actions the connected server understands (`'request-video'`, `'chat-block'`). Type `ServerCapability`. `mayChat()` takes an optional third argument, `chatBlocked`.
+- Error ids 21104 (your chat is turned off), 21105 (hosts and co-hosts can always chat) and 21303 (a co-host can't turn off the host's camera).
 
 ### Changed
 
 - `setMicEnabled(true)` while `canUnmute` is false asks the server before turning the track on, so a refusal changes nothing and sends no audio. When unmuting is allowed it still turns the track on first, so unmuting stays instant.
 - `sendMessage()` and `sendReaction()` reject at once with `forbidden` (21101, 21102) when chat or reactions are off for you. Chat and reactions turned off (in the meeting's options or during the call) now limit participants only: hosts and co-hosts can still send.
 - "Mute all" and "Lower all hands" reach everyone as one event, applied in one pass; you still get one `participantUpdated` per person.
+- `stopParticipantVideo(id)` from a co-host to the host is refused (`forbidden`, 21303), as for stopping the host's share.
+- `requestUnmute(id)` shows a person at most one prompt every 10 seconds, whoever asks. Under hard mute it still lets them unmute every time.
 - A person muted by a host who reconnects comes back muted (before, they could show as unmuted while the media server still dropped their audio).
 
 ### Fixed
@@ -32,7 +38,7 @@ More host controls, and background effects. Needs a DMeet server with this relea
 ### With older versions
 
 - An older SDK on a new server: it ignores the new bulk event, so mute icons and hands after "Mute all" or "Lower all hands" can look stale for that viewer until the next change or a reconnect. Its unmute under hard mute is refused (and the media server keeps the mic muted).
-- This SDK on an older server: the new methods reject with `invalid-request`, `features.selfUnmute` is absent (treat it as allowed), and `removeParticipant` resolves with `{ blocked: false }`.
+- This SDK on an older server: `supports()` is false for every capability, `requestVideo` and `setParticipantChatBlocked` reject with `invalid-request` (90101), and a co-host can still turn off the host's camera. The other new methods reject with `invalid-request`, `features.selfUnmute` is absent (treat it as allowed), and `removeParticipant` resolves with `{ blocked: false }`.
 
 ## 0.2.0
 

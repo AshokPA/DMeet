@@ -48,6 +48,11 @@ export interface ParticipantInfo {
    * them again, on "Mute all", or when self-unmute is turned back on. Absent from older servers: false.
    */
   unmuteAllowed?: boolean;
+  /**
+   * A host or co-host turned off chat for this person: they can still read, but not send (public or
+   * private). Never set on hosts or co-hosts. Sent only when true; absent means false (and on older servers).
+   */
+  chatBlocked?: boolean;
 }
 
 export interface MeetingInfo {
@@ -84,6 +89,12 @@ export interface MeetingFeatures {
    */
   selfUnmute?: boolean;
 }
+
+/**
+ * Host actions a server understands beyond the base protocol (see JoinedResult.capabilities). Clients
+ * ignore names they don't know.
+ */
+export type ServerCapability = 'request-video' | 'chat-block';
 
 /** Someone a host removed and blocked from rejoining this session. Sent only to hosts and co-hosts. */
 export interface BlockedParticipant {
@@ -158,6 +169,8 @@ export interface JoinedResult {
   mediaKept: boolean;
   /** Hosts and co-hosts only: people blocked from rejoining. Absent for others and on older servers. */
   blocked?: BlockedParticipant[];
+  /** Host actions this server understands. Absent on older servers: none. */
+  capabilities?: ServerCapability[];
 }
 
 /** Which camera layer a viewer receives from someone who sends simulcast. */
@@ -332,7 +345,19 @@ export interface Requests {
   'mute-all': { params: { selfUnmute?: boolean }; result: Record<string, never> };
   /** Ask someone to unmute. While self-unmute is off, this also lets that one person unmute (unmuteAllowed). */
   'request-unmute': { params: { participantId: string }; result: Record<string, never> };
+  /** Turn off someone's camera. A co-host can't turn off the host's. The person can turn it back on. */
   'stop-video': { params: { participantId: string }; result: Record<string, never> };
+  /**
+   * Ask someone to turn their camera on ('video-requested' to them only); they choose. The server never
+   * turns a camera on. Nothing happens when their camera is already on, they are reconnecting, or anyone
+   * asked them within the last 10 seconds.
+   */
+  'request-video': { params: { participantId: string }; result: Record<string, never> };
+  /**
+   * Turn chat off (`blocked: true`) or back on for one participant. They can still read. Not for hosts and
+   * co-hosts. A signed-in user stays blocked if they leave and rejoin this session.
+   */
+  'set-chat-blocked': { params: { participantId: string; blocked: boolean }; result: Record<string, never> };
   'lower-hand': { params: { participantId: string }; result: Record<string, never> };
   /** Lower every raised hand at once. Goes out as one 'participants-changed'. */
   'lower-all-hands': { params: Record<string, never>; result: Record<string, never> };
@@ -392,6 +417,10 @@ export interface Events {
   'muted-by-host': { byId: string };
   'video-stopped-by-host': { byId: string };
   'unmute-requested': { byId: string };
+  /** A host or co-host asks you to turn your camera on. Never turn it on without the person choosing to. */
+  'video-requested': { byId: string };
+  /** A host or co-host turned your chat off or back on (sent to each of your devices in the meeting). */
+  'chat-block-changed': { byId: string; blocked: boolean };
   'screen-share-stopped-by-host': { byId: string; reason: ScreenShareStopReason };
   /** blocked: you can't rejoin this session. Absent from older servers. */
   removed: { byId: string; blocked?: boolean };
@@ -449,9 +478,9 @@ export function mayUnmute(role: Role, features: MeetingFeatures | null | undefin
   return canModerate(role) || features?.selfUnmute !== false || unmuteAllowed;
 }
 
-/** See {@link mayUnmute}. */
-export function mayChat(role: Role, features: MeetingFeatures | null | undefined): boolean {
-  return canModerate(role) || features?.chat !== false;
+/** See {@link mayUnmute}. Participants also not while a host turned off their chat (`chatBlocked`). */
+export function mayChat(role: Role, features: MeetingFeatures | null | undefined, chatBlocked = false): boolean {
+  return canModerate(role) || (!chatBlocked && features?.chat !== false);
 }
 
 /** See {@link mayUnmute}. */

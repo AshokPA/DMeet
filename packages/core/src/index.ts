@@ -27,6 +27,7 @@ export type {
   MeetingFeatures,
   BlockedParticipant,
   ScreenShareStopReason,
+  ServerCapability,
   WaitingParticipant,
   IceServer,
   VideoQuality,

@@ -149,7 +149,8 @@ The ticket sets your name, role (the organizer joins as host, co-hosts as co-hos
 | `canShareScreen` | False when the meeting lets only hosts and co-hosts share (`info.features.screenShare === "hosts"`) and you aren't one. Use it to turn off your Present button. |
 | `features` | `info.features` with defaults filled in (everything allowed, `selfUnmute: true`) for older servers |
 | `canUnmute` | False while a host has turned off self-unmute and you are a participant they haven't asked to speak. Show why your mic can't come on. |
-| `canChat` / `canReact` | False when a host turned chat or reactions off and you aren't a host or co-host. You can still read chat. |
+| `canChat` / `canReact` | False when a host turned chat or reactions off and you aren't a host or co-host. You can still read chat. `canChat` is also false while a host turned off chat for you alone (`local.chatBlocked`). |
+| `supports(capability)` / `capabilities` | Whether the connected server understands a newer host action: `'request-video'` (`requestVideo`) or `'chat-block'` (`setParticipantChatBlocked`). Checked again on every (re)join, as a reconnect can reach a different server version. Hide the action when it's false. |
 | `blockedParticipants` | Hosts and co-hosts: people removed and blocked from rejoining this session (`{ id, displayName, blockedAt, byId }`). Empty for others. |
 | `isSimulcast` | You send your camera in three sizes (the `simulcast` option of `new DMeet()`) |
 
@@ -170,7 +171,7 @@ The ticket sets your name, role (the organizer joins as host, co-hosts as co-hos
 
 | Method | Description |
 |---|---|
-| `sendMessage(text, { toId })` | Sends chat to everyone, or privately to one person with `toId`. Rejects with `forbidden` (21101) while `canChat` is false. |
+| `sendMessage(text, { toId })` | Sends chat to everyone, or privately to one person with `toId`. Rejects with `forbidden` while `canChat` is false: 21104 when a host turned off chat for you, otherwise 21101. |
 | `raiseHand()` / `lowerHand()` | Raises or lowers your hand. |
 | `sendReaction(emoji)` | A short-lived reaction, for example `'👍'`. Rejects with `forbidden` (21102) while `canReact` is false. |
 
@@ -181,11 +182,13 @@ These need `meeting.canModerate` to be true. Otherwise they reject with `forbidd
 | Method | Description |
 |---|---|
 | `muteParticipant(id)` / `muteAll({ allowSelfUnmute })` | Mutes one person, or everyone except you. People can unmute themselves afterwards, unless you pass `allowSelfUnmute: false` (hard mute): then participants stay muted until a host turns `selfUnmute` back on or asks them to unmute. Left out, self-unmute stays as it is. Hosts and co-hosts can always unmute. The server enforces it, also at the media server. |
-| `requestUnmute(id)` | Asks someone to unmute. They get an `unmuteRequested` event. While self-unmute is off, this also lets that one person unmute (`participant.unmuteAllowed`), until a host mutes them again. Hosts never unmute anyone directly. |
+| `requestUnmute(id)` | Asks someone to unmute. They get an `unmuteRequested` event. While self-unmute is off, this also lets that one person unmute (`participant.unmuteAllowed`), until a host mutes them again. Hosts never unmute anyone directly. A person gets at most one prompt every 10 seconds, whoever asks (the permission is still given). |
 | `setFeatures({ chat, reactions, screenShare, selfUnmute })` | Changes what participants may do, for this call only. Fields you leave out keep their values. `screenShare: 'hosts'` also stops participants' running shares. Hosts and co-hosts are never limited. Everyone gets `meetingUpdated` and `featuresChanged`, late joiners included. |
 | `stopParticipantScreenShare(id)` | Stops someone's screen share; they get `screenShareStoppedByHost`. Nothing happens if they aren't sharing. They can share again unless sharing is hosts-only. Co-hosts can't stop the host's share (`forbidden`, 21302). |
 | `lowerAllHands()` | Lowers every raised hand at once. |
-| `stopParticipantVideo(id)` | Turns off someone's camera. |
+| `stopParticipantVideo(id)` | Turns off someone's camera; they get `videoStoppedByHost` and can turn it back on. Co-hosts can't turn off the host's camera (`forbidden`, 21303). |
+| `requestVideo(id)` | Asks someone to turn their camera on; they get `videoRequested` and choose. Nobody can turn on someone else's camera. Resolves even when no prompt was shown: their camera is already on, they are reconnecting, or anyone asked them in the last 10 seconds. Needs `supports('request-video')`. |
+| `setParticipantChatBlocked(id, blocked)` | Turns chat off (`true`) or back on for one participant, public and private messages alike. They can still read, and get `chatBlockChanged`. A signed-in person stays blocked if they leave and rejoin this session, on every device; a guest only while their seat is held after a drop. Hosts and co-hosts can always chat (`forbidden`, 21105), and making someone co-host or host lifts their block for good. Needs `supports('chat-block')`. |
 | `lowerParticipantHand(id)` | Lowers someone's raised hand. |
 | `removeParticipant(id, { block })` | Removes someone from the meeting. They get `ended` with reason `removed`. By default (`block: true`) a signed-in person also can't rejoin this live session, on any device: their `ended` carries `error` 20007, and a rejoin is refused with `denied` (20007). Resolves with `{ blocked }`: `false` for a guest (no account to block: lock the meeting to keep them out) and for the meeting's organizer, who is never blocked. |
 | `unblockParticipant(id)` | Lets someone you blocked join again (an id from `blockedParticipants`). |
@@ -195,7 +198,7 @@ These need `meeting.canModerate` to be true. Otherwise they reject with `forbidd
 | `spotlightParticipant(id)` | Spotlights someone for everyone (yourself included): apps show them on the main tile. One at a time: a new spotlight replaces the current one. Rejects with `not-found` for someone not in the meeting (or still in the waiting room), and with `invalid-request` on a server without spotlight. |
 | `removeSpotlight(id)` / `clearSpotlight()` | Removes one spotlight, or all. Nothing happens if there is none. |
 
-Feature switches, hard mute and blocks last for this live session: a new session of the same meeting starts from its saved options, with nobody blocked.
+Feature switches, hard mute, blocks and chat blocks last for this live session: a new session of the same meeting starts from its saved options, with nobody blocked.
 
 A spotlight is meeting state on the server: late joiners and people who reconnect get it, and it stays while the spotlighted person reconnects (30 seconds). It goes when they leave for good, or when a host removes it. Pinning someone on your own screen, and choosing gallery or speaker view, are up to your app.
 
@@ -229,6 +232,8 @@ The first person to join becomes the host. If the host leaves, someone else is p
 | `videoStoppedByHost` | `{ by }` | A host turned off your camera |
 | `screenShareStoppedByHost` | `{ by, reason }` | A host stopped your share (`reason: 'host'`), or sharing became hosts-only (`'hosts-only'`). Your share has already stopped. |
 | `unmuteRequested` | `{ by }` | A host asked you to unmute. Ask the user first, then call `setMicEnabled(true)`. |
+| `videoRequested` | `{ by }` | A host asked you to turn your camera on. The SDK doesn't touch the camera: ask the user, and call `setCameraEnabled(true)` only if they agree. Never turn it on automatically. |
+| `chatBlockChanged` | `{ blocked, by }` | A host turned your chat off (`blocked: true`; you can still read) or back on. `canChat` is already updated. Also fires after a reconnect if it changed meanwhile, with `by` null. |
 | `waitingRoomUpdated` | `WaitingParticipant[]` | Hosts and co-hosts: someone is waiting, or the list changed |
 | `blockedParticipantsUpdated` | `BlockedParticipant[]` | Hosts and co-hosts: the list of people removed and blocked changed |
 | `mediaError` | `DMeetError` | A device failed (`errorId` 30xxx says which device and why). The meeting goes on without it. |
@@ -243,6 +248,7 @@ The first person to join becomes the host. If the host leaves, someone else is p
 | `role`, `isHost`, `canModerate` | `role` is `host`, `cohost` or `participant` |
 | `micMuted`, `cameraOff`, `screenSharing`, `handRaised`, `speaking` | Live state |
 | `unmuteAllowed` | While self-unmute is off: a host asked them to unmute, so they may |
+| `chatBlocked` | A host or co-host turned off their chat: they can still read, but not send. Never true for hosts and co-hosts. Every app receives it; DMeet's own apps show it only to hosts, co-hosts and the person. |
 | `reconnecting` | Their connection dropped (for example a network change); they're expected back in place within a few seconds, so show it on their tile rather than removing it |
 | `stream` | Camera video, plus audio for remote people. `null` when there's nothing to show. |
 | `screenStream` | Screen video, plus screen audio if shared. Otherwise `null`. |
@@ -314,6 +320,8 @@ The ids the SDK and the DMeet server produce (the DMeet API's own ids, 10xxx to 
 | 21101 | `CHAT_OFF` | `forbidden` | Chat is turned off in this meeting's settings, and someone sent a chat message. |
 | 21102 | `REACTIONS_OFF` | `forbidden` | Reactions are turned off in this meeting's settings, and someone sent one. |
 | 21103 | `UNMUTE_NOT_ALLOWED` | `forbidden` | A host turned off self-unmute, and a participant who wasn't asked to speak tried to unmute. |
+| 21104 | `CHAT_BLOCKED` | `forbidden` | A host or co-host turned off chat for this one participant, and they sent a message (public or private). |
+| 21105 | `CANNOT_BLOCK_MODERATOR_CHAT` | `forbidden` | A host or co-host tried to turn off chat for a host or co-host (or themselves): they can always chat. |
 | 21201 | `PARTICIPANT_NOT_FOUND` | `not-found` | The person an action names isn't in the meeting (they left). |
 | 21202 | `WAITING_PERSON_GONE` | `not-found` | Admitting or denying someone who is no longer waiting: already let in or turned away (maybe by another host), or they left. |
 | 21203 | `CANNOT_REMOVE_SELF` | `invalid-request` | A host or co-host tries to remove themselves (that's leaving). |
@@ -321,6 +329,7 @@ The ids the SDK and the DMeet server produce (the DMeet API's own ids, 10xxx to 
 | 21205 | `CANNOT_CHANGE_OWN_ROLE` | `invalid-request` | The host tries to change their own role (hand over host to someone else instead). |
 | 21301 | `SCREEN_SHARE_HOSTS_ONLY` | `forbidden` | Screen sharing is for hosts and co-hosts in this meeting, and a participant tried to share. |
 | 21302 | `COHOST_CANNOT_STOP_HOST_SHARE` | `forbidden` | A co-host tried to stop the host's screen share. |
+| 21303 | `COHOST_CANNOT_STOP_HOST_VIDEO` | `forbidden` | A co-host tried to turn off the host's camera. |
 | 30001 | `CAMERA_BLOCKED_BY_BROWSER` | `media-permission-denied` | `NotAllowedError`: the site's camera permission is set to Block in the browser. |
 | 30002 | `CAMERA_BLOCKED_BY_SYSTEM` | `media-permission-denied` | `NotAllowedError` "by system": the operating system's privacy settings block the camera for the browser. |
 | 30003 | `CAMERA_PROMPT_DISMISSED` | `media-permission-denied` | `NotAllowedError` "dismissed": the permission prompt was closed without a choice. Asking again can work. |

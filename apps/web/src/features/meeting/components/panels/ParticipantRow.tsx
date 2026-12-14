@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Crown, EllipsisVertical, Hand, Mic, MicOff, ScreenShareOff, ShieldCheck, ShieldOff, UserRoundMinus, VideoOff } from 'lucide-react';
-import { useLocalParticipant, useMeeting, type ParticipantView } from '@dmeet/react';
+import { Crown, EllipsisVertical, Hand, MessageSquare, MessageSquareOff, Mic, MicOff, ScreenShareOff, ShieldCheck, ShieldOff, UserRoundMinus, Video, VideoOff } from 'lucide-react';
+import { useLocalParticipant, useMeeting, useServerSupports, type ParticipantView } from '@dmeet/react';
 import { useTranslation } from 'react-i18next';
 import { Avatar, IconButton, Menu, MenuItem, MenuSeparator, Popover, Typography } from '@/components/ui';
 import { AudioBars } from '../room/AudioBars';
 import { TileActionItems } from '../room/TileMenu';
-import { useRunAction } from '@dmeet/shared';
+import { useNotifier, useRunAction } from '@dmeet/shared';
 import { RemoveDialog } from './RemoveDialog';
 
 /** One person in the People panel: pin (and spotlight) for everyone, host actions when you're allowed to use them. */
@@ -14,12 +14,20 @@ export function ParticipantRow({ participant: p }: { participant: ParticipantVie
   const meeting = useMeeting();
   const local = useLocalParticipant();
   const run = useRunAction();
+  const notifier = useNotifier();
+  const canAskVideo = useServerSupports('request-video');
+  const canBlockChat = useServerSupports('chat-block');
   const canModerate = !!local?.canModerate && !p.isLocal;
   const isHost = !!local?.isHost;
   const role = p.role === 'host' ? t('people.host') : p.role === 'cohost' ? t('people.cohost') : null;
   const canRemove = isHost || p.role !== 'host';
   // A co-host can't stop the host's share (the server refuses it too).
   const canStopShare = canModerate && p.screenSharing && (isHost || p.role !== 'host');
+  // The same rule for the camera, and hosts and co-hosts can always chat.
+  const canStopVideo = canModerate && !p.cameraOff && (isHost || p.role !== 'host');
+  const canChangeChat = canModerate && canBlockChat && p.role === 'participant';
+  // Only hosts, co-hosts and the person themself see that someone's chat is off.
+  const showChatBlocked = p.chatBlocked && (!!local?.canModerate || p.isLocal);
   const [removing, setRemoving] = useState(false);
 
   return (
@@ -37,12 +45,20 @@ export function ParticipantRow({ participant: p }: { participant: ParticipantVie
       </div>
 
       <div className="flex items-center gap-1 text-fg-subtle">
+        {showChatBlocked && <MessageSquareOff aria-label={t('people.chatBlocked')} className="size-[18px] text-fg-subtle" data-testid="row-chat-blocked" />}
         {p.handRaised && <Hand aria-label={t('room.handRaised')} className="size-[18px] text-warning" />}
         {canModerate ? (
           p.micMuted ? (
-            <IconButton icon={MicOff} label={t('people.askUnmute')} size="sm" className="text-danger" onClick={() => void run(() => meeting.requestUnmute(p.id))} />
+            <IconButton
+              icon={MicOff}
+              label={t('people.askUnmute')}
+              size="sm"
+              tooltipAlign="end"
+              className="text-danger"
+              onClick={() => void run(() => meeting.requestUnmute(p.id))}
+            />
           ) : (
-            <IconButton icon={Mic} label={t('people.mute')} size="sm" onClick={() => void run(() => meeting.muteParticipant(p.id))} />
+            <IconButton icon={Mic} label={t('people.mute')} size="sm" tooltipAlign="end" onClick={() => void run(() => meeting.muteParticipant(p.id))} />
           )
         ) : p.micMuted ? (
           <MicOff aria-label={t('room.muted')} className="mx-1.5 size-[18px] text-danger" />
@@ -57,6 +73,7 @@ export function ParticipantRow({ participant: p }: { participant: ParticipantVie
               icon={EllipsisVertical}
               label={t('people.moreActions', { name: p.displayName })}
               tooltip={!open}
+              tooltipAlign="end"
               size="sm"
               aria-expanded={open}
               aria-haspopup="menu"
@@ -77,7 +94,34 @@ export function ParticipantRow({ participant: p }: { participant: ParticipantVie
                 {canStopShare && (
                   <MenuItem icon={ScreenShareOff} label={t('people.stopShare')} data-testid="row-stop-share" onSelect={act(() => meeting.stopParticipantScreenShare(p.id))} />
                 )}
-                {canModerate && !p.cameraOff && <MenuItem icon={VideoOff} label={t('people.stopVideo')} onSelect={act(() => meeting.stopParticipantVideo(p.id))} />}
+                {canStopVideo && <MenuItem icon={VideoOff} label={t('people.stopVideo')} data-testid="row-stop-video" onSelect={act(() => meeting.stopParticipantVideo(p.id))} />}
+                {canModerate && canAskVideo && p.cameraOff && !p.reconnecting && (
+                  <MenuItem
+                    icon={Video}
+                    label={t('people.askVideo')}
+                    data-testid="row-ask-video"
+                    onSelect={act(async () => {
+                      await meeting.requestVideo(p.id);
+                      notifier.success(t('people.askedVideo', { name: p.displayName }));
+                    })}
+                  />
+                )}
+                {canChangeChat &&
+                  (p.chatBlocked ? (
+                    <MenuItem
+                      icon={MessageSquare}
+                      label={t('people.allowChatAgain')}
+                      data-testid="row-allow-chat"
+                      onSelect={act(() => meeting.setParticipantChatBlocked(p.id, false))}
+                    />
+                  ) : (
+                    <MenuItem
+                      icon={MessageSquareOff}
+                      label={t('people.blockChat')}
+                      data-testid="row-block-chat"
+                      onSelect={act(() => meeting.setParticipantChatBlocked(p.id, true))}
+                    />
+                  ))}
                 {canModerate && p.handRaised && <MenuItem icon={Hand} label={t('people.lowerHand')} onSelect={act(() => meeting.lowerParticipantHand(p.id))} />}
                 {canModerate && isHost && p.role === 'participant' && (
                   <MenuItem icon={ShieldCheck} label={t('people.makeCohost')} onSelect={act(() => meeting.setRole(p.id, 'cohost'))} />

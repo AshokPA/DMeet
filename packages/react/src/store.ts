@@ -1,5 +1,18 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { BlockedParticipant, ChatMessage, DMeetError, EndReason, Meeting, MeetingInfo, MeetingState, Participant, Role, VideoEffect, WaitingParticipant } from '@dmeet/core';
+import type {
+  BlockedParticipant,
+  ChatMessage,
+  DMeetError,
+  EndReason,
+  Meeting,
+  MeetingInfo,
+  MeetingState,
+  Participant,
+  Role,
+  ServerCapability,
+  VideoEffect,
+  WaitingParticipant,
+} from '@dmeet/core';
 
 /**
  * An immutable snapshot of a participant. A new object is created whenever
@@ -21,6 +34,8 @@ export interface ParticipantView {
   reconnecting: boolean;
   /** While self-unmute is off: a host asked them to unmute, so they may. */
   unmuteAllowed: boolean;
+  /** A host or co-host turned off their chat (they can still read). */
+  chatBlocked: boolean;
   speaking: boolean;
   /** True when there is live camera video to show. */
   hasVideo: boolean;
@@ -53,9 +68,12 @@ export interface MeetingStoreState {
   canModerate: boolean;
   /** Your camera's background effect (`{ type: 'none' }` when off). */
   videoEffect: VideoEffect;
+  /** Host actions the connected server understands (see meeting.supports). Refreshed on every (re)join. */
+  capabilities: readonly ServerCapability[];
 }
 
 const NO_EFFECT: VideoEffect = { type: 'none' };
+const NONE: readonly ServerCapability[] = [];
 
 export type MeetingStore = StoreApi<MeetingStoreState>;
 
@@ -74,6 +92,7 @@ export function toParticipantView(p: Participant): ParticipantView {
     handRaised: p.handRaised,
     reconnecting: p.reconnecting,
     unmuteAllowed: p.unmuteAllowed,
+    chatBlocked: p.chatBlocked === true, // SDKs before 0.3.0 don't have it
     speaking: p.speaking,
     hasVideo: !!p.videoTrack && !p.cameraOff,
     stream: p.stream,
@@ -106,6 +125,7 @@ function snapshot(meeting: Meeting): Omit<MeetingStoreState, 'endReason' | 'endE
     canModerate: meeting.canModerate,
     // SDKs before 0.3.0 have no effects.
     videoEffect: meeting.videoEffect ?? NO_EFFECT,
+    capabilities: meeting.capabilities ?? NONE,
   };
 }
 

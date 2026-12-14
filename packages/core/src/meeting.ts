@@ -31,6 +31,7 @@ import {
   type RequestResult,
   type Role,
   type ScreenShareStopReason,
+  type ServerCapability,
   type TrackSource,
   type VideoQuality,
   type WaitingParticipant,
@@ -109,6 +110,16 @@ export interface MeetingEvents {
   /** A host asked you to unmute. Call setMicEnabled(true) if the user agrees (it works even while self-unmute is off). */
   unmuteRequested: { by: Participant | null };
   /**
+   * A host or co-host asks you to turn your camera on. The SDK doesn't touch the camera: ask the user,
+   * and call setCameraEnabled(true) only if they agree. Never turn it on automatically.
+   */
+  videoRequested: { by: Participant | null };
+  /**
+   * A host or co-host turned your chat off (`blocked: true`; you can still read) or back on. Also fires
+   * after a reconnect when it changed meanwhile; `by` is null then.
+   */
+  chatBlockChanged: { blocked: boolean; by: Participant | null };
+  /**
    * A host stopped your screen share (`reason: 'host'`), or sharing became hosts-only (`'hosts-only'`).
    * The SDK has already stopped sending your screen when this fires.
    */
@@ -166,6 +177,8 @@ export class Meeting extends Emitter<MeetingEvents> {
   /** The most recent person to speak. Stays on them while everyone is silent; null when they leave. */
   activeSpeaker: Participant | null = null;
   private blocked: BlockedParticipant[] = [];
+  /** Host actions the connected server understands (from the last join). */
+  private serverCapabilities: ServerCapability[] = [];
 
   private readonly remotes = new Map<string, Participant>();
   private signaling: SignalingClient | null = null;
@@ -280,9 +293,25 @@ export class Meeting extends Emitter<MeetingEvents> {
     return this.local === null || mayUnmute(this.local.role, this.info?.features, this.local.unmuteAllowed);
   }
 
-  /** False when a host turned chat off and you aren't a host or co-host. You can still read messages. */
+  /**
+   * False when a host turned chat off for the meeting, or for you (`local.chatBlocked`), and you aren't a
+   * host or co-host. You can still read messages.
+   */
   get canChat(): boolean {
-    return this.local === null || mayChat(this.local.role, this.info?.features);
+    return this.local === null || mayChat(this.local.role, this.info?.features, this.local.chatBlocked);
+  }
+
+  /** Host actions the connected server understands. Empty before joining and on older servers. */
+  get capabilities(): readonly ServerCapability[] {
+    return this.serverCapabilities;
+  }
+
+  /**
+   * Whether the connected server understands a host action ('request-video', 'chat-block'). Checked
+   * again on every (re)join, as a reconnect can reach a different server version. Hide the action when false.
+   */
+  supports(capability: ServerCapability): boolean {
+    return this.serverCapabilities.includes(capability);
   }
 
   /** False when a host turned reactions off and you aren't a host or co-host. */
@@ -556,7 +585,7 @@ export class Meeting extends Emitter<MeetingEvents> {
   /** Send a chat message to everyone, or privately with `toId`. */
   async sendMessage(text: string, options: { toId?: string } = {}): Promise<ChatMessage> {
     this.assertJoined();
-    if (!this.canChat) throw fail(E.CHAT_OFF); // the server checks again
+    if (!this.canChat) throw fail(this.local?.chatBlocked ? E.CHAT_BLOCKED : E.CHAT_OFF); // the server checks again
     const { message } = await this.request('send-chat', { text, toId: options.toId ?? null });
     this.messages.push(message);
     this.emit('chatMessage', message);
@@ -609,9 +638,27 @@ export class Meeting extends Emitter<MeetingEvents> {
     await this.moderate('set-features', patch);
   }
 
-  /** Turn off someone's camera. */
+  /** Turn off someone's camera. They can turn it back on. Co-hosts can't turn off the host's (21303). */
   async stopParticipantVideo(participantId: string): Promise<void> {
     await this.moderate('stop-video', { participantId });
+  }
+
+  /**
+   * Ask someone to turn their camera on; they choose ('videoRequested' on their side). Nobody can turn
+   * on someone else's camera. Resolves even when no prompt was shown: their camera is already on, or
+   * someone asked them in the last 10 seconds. Check `supports('request-video')` first.
+   */
+  async requestVideo(participantId: string): Promise<void> {
+    await this.moderate('request-video', { participantId });
+  }
+
+  /**
+   * Turn chat off (`blocked: true`) or back on for one participant. They can still read messages, and
+   * a signed-in person stays blocked if they leave and rejoin this session. Hosts and co-hosts can always
+   * chat (21105). Check `supports('chat-block')` first.
+   */
+  async setParticipantChatBlocked(participantId: string, blocked: boolean): Promise<void> {
+    await this.moderate('set-chat-blocked', { participantId, blocked });
   }
 
   async lowerParticipantHand(participantId: string): Promise<void> {
@@ -735,7 +782,9 @@ export class Meeting extends Emitter<MeetingEvents> {
     this.iceServers = this.ctx.iceServers ?? result.iceServers;
     const spotlightBefore = this.spotlightIds;
     const featuresBefore = this.info ? this.features : null;
+    const chatBlockedBefore = this.local ? this.local.chatBlocked : null;
     this.info = result.meeting;
+    this.serverCapabilities = result.capabilities ?? [];
     this.messages = result.messages;
     this.waitingRoom = result.waiting;
     this.blocked = result.blocked ?? [];
@@ -774,6 +823,7 @@ export class Meeting extends Emitter<MeetingEvents> {
     // A change missed while reconnecting comes from this snapshot.
     this.emitSpotlightIfChanged(spotlightBefore);
     if (featuresBefore) this.emitFeaturesIfChanged(featuresBefore);
+    if (chatBlockedBefore !== null && chatBlockedBefore !== this.local.chatBlocked) this.emit('chatBlockChanged', { blocked: this.local.chatBlocked, by: null });
 
     this.setState('joined');
     this.telemetry?.start(this.iceServers);
@@ -971,6 +1021,17 @@ export class Meeting extends Emitter<MeetingEvents> {
       case 'unmute-requested':
         this.emit('unmuteRequested', { by: this.getParticipant((msg.data as { byId: string }).byId) });
         break;
+      case 'video-requested':
+        // Never turns the camera on: the app asks the user.
+        this.emit('videoRequested', { by: this.getParticipant((msg.data as Events['video-requested']).byId) });
+        break;
+      case 'chat-block-changed': {
+        const { byId, blocked } = msg.data as Events['chat-block-changed'];
+        // Ahead of the 'participant-updated' that follows: canChat is already right when the event fires.
+        if (this.local?._setChatBlocked(blocked)) this.emit('participantUpdated', this.local);
+        this.emit('chatBlockChanged', { blocked, by: this.getParticipant(byId) });
+        break;
+      }
       case 'waiting-room-updated':
         this.waitingRoom = (msg.data as { waiting: WaitingParticipant[] }).waiting;
         this.emit('waitingRoomUpdated', this.waitingRoom);

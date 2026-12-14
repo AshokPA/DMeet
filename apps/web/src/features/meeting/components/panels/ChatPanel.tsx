@@ -16,7 +16,7 @@ export function ChatPanel() {
   const messages = useChatMessages();
   const localId = useMeetingStore((s) => s.localId);
   const others = useParticipants().filter((p) => !p.isLocal);
-  const { canChat } = useLocalMedia();
+  const { canChat, chatBlocked } = useLocalMedia();
   const [text, setText] = useState('');
   const [toId, setToId] = useState('');
   const listRef = useRef<HTMLOListElement>(null);
@@ -79,8 +79,8 @@ export function ChatPanel() {
 
       {!canChat ? (
         <div className="border-t border-border p-3">
-          <Typography variant="caption" as="p" className="rounded-2xl bg-surface-muted px-4 py-3" data-testid="chat-off-notice">
-            {t('chat.offNotice')}
+          <Typography variant="caption" as="p" className="rounded-2xl bg-surface-muted px-4 py-3" data-testid="chat-off-notice" data-reason={chatBlocked ? 'blocked' : 'meeting'}>
+            {t(chatBlocked ? 'chat.blockedNotice' : 'chat.offNotice')}
           </Typography>
         </div>
       ) : (

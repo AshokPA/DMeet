@@ -1,7 +1,18 @@
 import { useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import { mayChat, mayReact, mayShareScreen, mayUnmute, resolveFeatures, type BlockedParticipant, type Meeting, type MeetingEvents, type MeetingFeatures } from '@dmeet/core';
+import {
+  mayChat,
+  mayReact,
+  mayShareScreen,
+  mayUnmute,
+  resolveFeatures,
+  type BlockedParticipant,
+  type Meeting,
+  type MeetingEvents,
+  type MeetingFeatures,
+  type ServerCapability,
+} from '@dmeet/core';
 import { useMeetingContext } from './context.js';
 import type { MeetingStoreState, ParticipantView } from './store.js';
 
@@ -92,8 +103,10 @@ export function selectLocalMedia(s: MeetingStoreState) {
     canShareScreen: s.canModerate || mayShareScreen(role, features),
     /** False while a host turned off self-unmute and hasn't asked you to speak. */
     canUnmute: s.canModerate || mayUnmute(role, features, local?.unmuteAllowed),
-    /** False when a host turned chat off for participants. */
-    canChat: s.canModerate || mayChat(role, features),
+    /** False when a host turned chat off for participants, or for you. */
+    canChat: s.canModerate || mayChat(role, features, local?.chatBlocked),
+    /** A host or co-host turned off your chat (you can still read): lets the composer say why. */
+    chatBlocked: !s.canModerate && !!local?.chatBlocked,
     /** False when a host turned reactions off for participants. */
     canReact: s.canModerate || mayReact(role, features),
   };
@@ -101,6 +114,11 @@ export function selectLocalMedia(s: MeetingStoreState) {
 
 export function useLocalMedia() {
   return useMeetingStoreShallow(selectLocalMedia);
+}
+
+/** Whether the connected server understands a host action ('request-video', 'chat-block'): hide it when false. */
+export function useServerSupports(capability: ServerCapability): boolean {
+  return useMeetingStore((s) => s.capabilities.includes(capability));
 }
 
 /**

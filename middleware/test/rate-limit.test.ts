@@ -27,6 +27,7 @@ describe('broadcast limit', () => {
   });
 
   it('covers the host controls that reach everyone', () => {
-    for (const method of ['mute-all', 'remove-participant', 'stop-screen-share', 'set-features', 'lower-all-hands']) assert.ok(BROADCAST_LIMIT.methods.has(method), method);
+    for (const method of ['mute-all', 'remove-participant', 'stop-screen-share', 'set-features', 'lower-all-hands', 'set-chat-blocked'])
+      assert.ok(BROADCAST_LIMIT.methods.has(method), method);
   });
 });

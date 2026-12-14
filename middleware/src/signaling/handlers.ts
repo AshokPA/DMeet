@@ -102,6 +102,8 @@ const schemas = {
   'mute-all': z.object({ selfUnmute: z.boolean().optional() }),
   'request-unmute': z.object({ participantId: id }),
   'stop-video': z.object({ participantId: id }),
+  'request-video': z.object({ participantId: id }),
+  'set-chat-blocked': z.object({ participantId: id, blocked: z.boolean() }),
   'lower-hand': z.object({ participantId: id }),
   'lower-all-hands': empty,
   'stop-screen-share': z.object({ participantId: id }),
@@ -192,6 +194,8 @@ const handlers: { [M in Exclude<Method, 'join'>]: { moderator?: boolean; run: Ha
     moderator: true,
     run: async ({ meeting, me }, p) => (await meeting.stopVideo(me, p.participantId), ok),
   },
+  'request-video': { moderator: true, run: ({ meeting, me }, p) => (meeting.requestVideo(me, p.participantId), ok) },
+  'set-chat-blocked': { moderator: true, run: ({ meeting, me }, p) => (meeting.setChatBlocked(me, p.participantId, p.blocked), ok) },
   'lower-hand': { moderator: true, run: ({ meeting, me }, p) => (meeting.lowerHand(me, p.participantId), ok) },
   'lower-all-hands': { moderator: true, run: ({ meeting, me }) => (meeting.lowerAllHands(me), ok) },
   'stop-screen-share': {

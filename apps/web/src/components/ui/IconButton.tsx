@@ -12,6 +12,8 @@ export type IconButtonProps = Omit<ButtonProps, 'startIcon' | 'endIcon' | 'child
   /** Show the label as a tooltip on hover/focus. Default true. */
   tooltip?: boolean;
   tooltipSide?: 'top' | 'bottom';
+  /** end: the tooltip opens inward from the button's end edge (buttons at a panel's edge). */
+  tooltipAlign?: 'center' | 'end';
   /** Mirror the icon in right-to-left languages (arrows, send). */
   flipInRtl?: boolean;
   /** A small dot or count in the corner. */
@@ -20,7 +22,23 @@ export type IconButtonProps = Omit<ButtonProps, 'startIcon' | 'endIcon' | 'child
 
 /** A square button with only an icon. <IconButton icon={Mic} label="Mute" variant="secondary" /> */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { icon: Icon, label, tooltip = true, tooltipSide = 'top', flipInRtl, badge, variant = 'ghost', size, shape, loading, disabled, className, type = 'button', ...props },
+  {
+    icon: Icon,
+    label,
+    tooltip = true,
+    tooltipSide = 'top',
+    tooltipAlign = 'center',
+    flipInRtl,
+    badge,
+    variant = 'ghost',
+    size,
+    shape,
+    loading,
+    disabled,
+    className,
+    type = 'button',
+    ...props
+  },
   ref,
 ) {
   // A visible count is part of the name ("Chat 3"), so voice control users can say what they see.
@@ -41,7 +59,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
     </button>
   );
   return tooltip ? (
-    <Tooltip content={label} side={tooltipSide}>
+    <Tooltip content={label} side={tooltipSide} align={tooltipAlign}>
       {button}
     </Tooltip>
   ) : (

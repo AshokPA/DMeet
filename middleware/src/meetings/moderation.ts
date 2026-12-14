@@ -6,6 +6,8 @@ import type { Participant } from './participant.js';
 export const MAX_BLOCKED = 1000;
 /** Media server requests in flight at once for a bulk action ("Mute all"). */
 export const BULK_CONCURRENCY = 16;
+/** A person gets at most one "turn on camera" or "unmute" prompt this often, whichever host asks. */
+export const ASK_COOLDOWN_MS = 10_000;
 
 /**
  * Signed-in users a host removed and kept out of this live session, by user id. Kept in memory with the
@@ -42,6 +44,33 @@ export class Blocklist {
   /** Oldest first, for hosts and co-hosts. */
   list(): BlockedParticipant[] {
     return [...this.byUser.values()];
+  }
+}
+
+/**
+ * Signed-in users whose chat a host turned off, by user id, so the block survives a rejoin in this live
+ * session. In memory like the Blocklist (same lifetime and cap); guests are blocked on their seat only.
+ */
+export class ChatBlocks {
+  private readonly byUser = new Map<string, { byId: string; at: number }>();
+
+  has(userId: string): boolean {
+    return this.byUser.has(userId);
+  }
+
+  /** Past the cap, the oldest entry makes way. */
+  set(userId: string, byId: string): void {
+    this.byUser.delete(userId);
+    this.byUser.set(userId, { byId, at: Date.now() });
+    while (this.byUser.size > MAX_BLOCKED) {
+      const oldest = this.byUser.keys().next().value;
+      if (oldest === undefined) break;
+      this.byUser.delete(oldest);
+    }
+  }
+
+  delete(userId: string): void {
+    this.byUser.delete(userId);
   }
 }
 

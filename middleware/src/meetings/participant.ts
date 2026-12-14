@@ -69,6 +69,12 @@ export class Participant {
   moderated = { audio: false, video: false, screen: false };
   /** While self-unmute is off: a host asked this person to unmute, so they may (see moderation.mayUnmute). */
   unmuteAllowed = false;
+  /** A host or co-host turned off this person's chat (see Meeting.setChatBlocked). Never true for hosts and co-hosts. */
+  chatBlocked = false;
+  /** When a host last asked them to turn their camera on: repeat asks inside the cooldown are dropped. */
+  lastVideoAskAt = 0;
+  /** When a host last asked them to unmute: repeat prompts inside the cooldown are dropped. */
+  lastUnmuteAskAt = 0;
 
   client: ClientConnection | null = null;
   media: MediaResources | null = null;
@@ -115,6 +121,7 @@ export class Participant {
       streams: this.streams,
       // Only when true, to keep messages small: absent means false.
       ...(this.unmuteAllowed ? { unmuteAllowed: true } : {}),
+      ...(this.chatBlocked ? { chatBlocked: true } : {}),
     };
   }
 

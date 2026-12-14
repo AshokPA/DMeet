@@ -40,6 +40,11 @@ export class Participant extends Emitter<ParticipantEvents> {
    * otherwise (and on older servers).
    */
   unmuteAllowed: boolean;
+  /**
+   * A host or co-host turned off this person's chat: they can still read, but not send. Never true for
+   * hosts and co-hosts. False on older servers.
+   */
+  chatBlocked: boolean;
 
   private readonly tracks = new Map<TrackSource, MediaStreamTrack>();
   private cachedStream: MediaStream | null = null;
@@ -63,6 +68,7 @@ export class Participant extends Emitter<ParticipantEvents> {
     this.handRaised = info.handRaised;
     this.reconnecting = info.reconnecting === true; // older servers don't send it
     this.unmuteAllowed = info.unmuteAllowed === true; // sent only when true
+    this.chatBlocked = info.chatBlocked === true; // sent only when true
   }
 
   get isHost(): boolean {
@@ -118,7 +124,8 @@ export class Participant extends Emitter<ParticipantEvents> {
       this.screenSharing !== info.screenSharing ||
       this.handRaised !== info.handRaised ||
       this.reconnecting !== (info.reconnecting === true) ||
-      this.unmuteAllowed !== (info.unmuteAllowed === true);
+      this.unmuteAllowed !== (info.unmuteAllowed === true) ||
+      this.chatBlocked !== (info.chatBlocked === true);
     this.displayName = info.displayName;
     this.role = info.role;
     this.micMuted = info.micMuted;
@@ -127,6 +134,7 @@ export class Participant extends Emitter<ParticipantEvents> {
     this.handRaised = info.handRaised;
     this.reconnecting = info.reconnecting === true;
     this.unmuteAllowed = info.unmuteAllowed === true;
+    this.chatBlocked = info.chatBlocked === true;
     if (changed) this._notify();
     return changed;
   }
@@ -154,6 +162,14 @@ export class Participant extends Emitter<ParticipantEvents> {
   _setLocalState(state: Partial<Pick<Participant, 'micMuted' | 'cameraOff' | 'screenSharing' | 'handRaised'>>): void {
     Object.assign(this, state);
     this._notify();
+  }
+
+  /** @internal A host turned your chat off or on ('chat-block-changed'). Returns true if it changed. */
+  _setChatBlocked(blocked: boolean): boolean {
+    if (this.chatBlocked === blocked) return false;
+    this.chatBlocked = blocked;
+    this._notify();
+    return true;
   }
 
   /** @internal */

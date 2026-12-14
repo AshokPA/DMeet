@@ -15,6 +15,7 @@ export {
   useWaitingRoom,
   useLocalMedia,
   selectLocalMedia,
+  useServerSupports,
   useMeetingFeatures,
   useBlockedParticipants,
   useRaisedHandCount,

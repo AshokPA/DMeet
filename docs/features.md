@@ -101,6 +101,8 @@ As of 2026-12-09. Everything below is built and working in the code today. Items
 - [x] Notification for a new chat message, with the text
 - [x] Notification when a host mutes you or turns off your camera
 - [x] "Asking you to unmute" notification with an Unmute button
+- [x] "Asking you to turn on your camera" notification with a "Turn on camera" button
+- [x] Notification when a host turns your chat off or back on
 - [x] "Wants to join" notification for hosts, with an Admit button
 - [x] "Meeting link copied" confirmation
 - [x] Device and media errors shown as readable messages
@@ -112,8 +114,10 @@ Hosts and co-hosts can do everything here; making someone host and ending for al
 - [x] Mute one person
 - [x] Mute everyone except yourself
 - [x] Mute everyone and stop them unmuting themselves (hard mute); "Ask to unmute" lets one person speak, and a switch lets everyone unmute again
-- [x] Ask someone to unmute (they choose)
-- [x] Turn off someone's camera
+- [x] Ask someone to unmute (they choose); one prompt every 10 seconds at most
+- [x] Turn off someone's camera (co-hosts can't turn off the host's)
+- [x] Ask someone to turn on their camera (they choose; one prompt every 10 seconds at most) (2026-12-14, [design](designs/host-controls-3.md))
+- [x] Turn off chat for one person: they can still read, but can't send public or private messages; signed-in people stay blocked if they rejoin this session; only hosts, co-hosts and the person see it (2026-12-14, [design](designs/host-controls-3.md))
 - [x] Lower someone's raised hand
 - [x] Lower all raised hands at once
 - [x] Stop someone's screen share (they can share again unless sharing is hosts only)

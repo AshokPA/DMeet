@@ -72,7 +72,8 @@ function Sidebar() {
     <div className="flex h-full flex-col gap-4 p-4" data-testid="portal-sidebar">
       <Logo className="px-2 py-1" />
       <CompanySwitcher />
-      <nav aria-label={t('portal.navLabel')} className="flex-1 space-y-1 overflow-y-auto">
+      {/* -mx-1 px-1: room for the items' 2px hover nudge, so the scrolling nav doesn't grow a horizontal scrollbar. */}
+      <nav aria-label={t('portal.navLabel')} className="-mx-1 flex-1 space-y-1 overflow-y-auto px-1">
         {NAV.filter((n) => pages.has(n.page)).map(({ page, to, icon: Icon }) => (
           <Link
             key={page}

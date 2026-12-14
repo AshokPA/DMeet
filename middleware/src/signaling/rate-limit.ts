@@ -41,6 +41,7 @@ export const BROADCAST_LIMIT = {
     'stop-screen-share',
     'set-features',
     'lower-all-hands',
+    'set-chat-blocked',
   ]),
   perSec: 3,
   burst: 10,

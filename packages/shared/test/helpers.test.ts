@@ -224,6 +224,11 @@ describe('meeting permissions', () => {
     assert.deepEqual(row(meetingPermissions('participant', ALL, false)), [true, true, true, true]);
   });
 
+  it('a chat block stops a participant chatting, never a host or co-host', () => {
+    assert.deepEqual(row(meetingPermissions('participant', ALL, false, true)), [true, false, true, true]);
+    for (const role of ['host', 'cohost'] as const) assert.deepEqual(row(meetingPermissions(role, NONE, false, true)), [true, true, true, true], role);
+  });
+
   it('allows everything on an older server (no features, or no selfUnmute)', () => {
     assert.deepEqual(row(meetingPermissions('participant', undefined)), [true, true, true, true]);
     assert.deepEqual(row(meetingPermissions('participant', { chat: true, reactions: true, screenShare: 'everyone' })), [true, true, true, true]);

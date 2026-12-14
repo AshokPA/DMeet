@@ -45,11 +45,7 @@ export const ParticipantTile = memo(function ParticipantTile({ participantId, co
       style={style}
       data-participant={p.id}
       data-testid={p.isLocal ? 'tile-local' : 'tile-remote'}
-      className={cn(
-        'group relative isolate overflow-hidden rounded-2xl bg-tile text-tile-fg transition-shadow duration-200',
-        speaking ? 'ring-[3px] ring-primary shadow-[0_0_0_6px_color-mix(in_oklab,var(--primary)_25%,transparent)]' : 'ring-1 ring-white/5',
-        className,
-      )}
+      className={cn('group relative isolate overflow-hidden rounded-2xl bg-tile text-tile-fg ring-1 ring-white/5', className)}
     >
       {/* Video only: everyone's microphone plays through <RemoteAudio>, so it works with the camera off. */}
       <VideoView stream={p.stream} muted mirror={p.isLocal} className={cn('absolute inset-0', !p.hasVideo && 'opacity-0')} />
@@ -100,6 +96,17 @@ export const ParticipantTile = memo(function ParticipantTile({ participantId, co
         </span>
       </div>
 
+      {/* The speaking ring is drawn inside the tile: a ring outside it is cut off wherever the tile sits in a
+          scrolling container (the speaker-view filmstrip) or touches the stage's edge. */}
+      <span
+        aria-hidden
+        data-testid={speaking ? 'speaking-ring' : undefined}
+        className={cn(
+          'pointer-events-none absolute inset-0 z-10 rounded-[inherit] ring-[3px] ring-inset ring-primary transition-opacity duration-200',
+          'shadow-[inset_0_0_0_5px_color-mix(in_oklab,var(--primary)_30%,transparent)]',
+          speaking ? 'opacity-100' : 'opacity-0',
+        )}
+      />
       <FloatingReactions participantId={p.id} />
     </div>
   );

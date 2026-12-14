@@ -200,3 +200,33 @@ describe('host controls 2 in the store', () => {
     assert.equal(selectRaisedHandCount(store.getState()), 1);
   });
 });
+
+describe('host controls 3 in the store', () => {
+  it('mirrors chatBlocked on participants and in useLocalMedia', async () => {
+    const m = fakeMeeting();
+    (m.local as { role: string }).role = 'participant';
+    m.canModerate = false;
+    const ben = person('ben');
+    m.allParticipants.push(ben);
+    const store = createMeetingStore(m as unknown as Meeting);
+    const off = bindMeetingStore(m as unknown as Meeting, store);
+    const media = () => selectLocalMedia(store.getState());
+    assert.equal(store.getState().participants.ben?.chatBlocked, false);
+    assert.deepEqual([media().canChat, media().chatBlocked], [true, false]);
+    (ben as { chatBlocked: boolean }).chatBlocked = true;
+    (m.local as { chatBlocked: boolean }).chatBlocked = true;
+    m.emit('participantUpdated', ben);
+    m.emit('participantUpdated', m.local);
+    await flush();
+    assert.equal(store.getState().participants.ben?.chatBlocked, true);
+    assert.deepEqual([media().canChat, media().chatBlocked], [false, true]);
+    off();
+  });
+
+  it('takes the server capabilities from the snapshot, none for older SDKs', () => {
+    const m = fakeMeeting();
+    assert.deepEqual(createMeetingStore(m as unknown as Meeting).getState().capabilities, []);
+    const store = createMeetingStore({ ...m, capabilities: ['request-video', 'chat-block'] } as unknown as Meeting);
+    assert.deepEqual(store.getState().capabilities, ['request-video', 'chat-block']);
+  });
+});

@@ -14,6 +14,10 @@ export const CHAT_NOTIFICATION_ID = 'chat';
 export const VIDEO_EFFECT_NOTIFICATION_ID = 'video-effect';
 /** Id of the "you can't unmute" notification: "Mute all" changes the features, then mutes, and only one notice shows. */
 export const MIC_LOCKED_NOTIFICATION_ID = 'mic-locked';
+/** Id of the "turn on your camera" prompt: a repeat ask replaces it instead of stacking. */
+export const VIDEO_REQUEST_NOTIFICATION_ID = 'video-request';
+/** Id of the "your chat is off / on again" notice: the newest replaces the previous one. */
+export const CHAT_BLOCK_NOTIFICATION_ID = 'chat-block';
 
 /**
  * Turns meeting events into notifications, unread counts and floating reactions.
@@ -89,6 +93,19 @@ export function useMeetingNotifications(): void {
       action: { label: t('notify.unmute'), onClick: () => void run(() => meeting.setMicEnabled(true)) },
     }),
   );
+
+  // Only the person chooses: the camera turns on from the action, never by itself.
+  useMeetingEvent('videoRequested', ({ by }) =>
+    notifier.info(t('notify.videoRequested', { name: nameOf(by) }), {
+      id: VIDEO_REQUEST_NOTIFICATION_ID,
+      duration: 10_000,
+      action: { label: t('notify.turnOnCamera'), onClick: () => void run(() => meeting.setCameraEnabled(true)) },
+    }),
+  );
+  useMeetingEvent('chatBlockChanged', ({ blocked, by }) => {
+    if (blocked) notifier.warning(t('notify.chatBlocked', { name: nameOf(by) }), { id: CHAT_BLOCK_NOTIFICATION_ID });
+    else notifier.info(t('notify.chatUnblocked'), { id: CHAT_BLOCK_NOTIFICATION_ID });
+  });
 
   useMeetingEvent('waitingRoomUpdated', (waiting) => {
     const ids = new Set(waiting.map((w) => w.id));

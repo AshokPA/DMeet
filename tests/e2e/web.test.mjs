@@ -96,6 +96,13 @@ const shot = (u, file) => u.page.screenshot({ path: `${OUT}/web-${file}.png` });
 // A real click; if a toast happens to cover the spot, click the element directly.
 const click = (u, selector) => u.page.click(selector).catch((err) => (/covered/.test(err.message) ? u.page.$eval(selector, (el) => el.click()) : Promise.reject(err)));
 
+// The host controls start collapsed: open them before using a switch inside.
+const expandHostControls = (u) =>
+  u.page.evaluate(() => {
+    const toggle = document.querySelector('[data-testid="host-controls-toggle"]');
+    if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click();
+  });
+
 async function join(u, { expectWaiting = false } = {}) {
   await u.page.goto(`${BASE}/${CODE}?debug=true`);
   await u.page.waitForSelector('[data-testid="display-name"]');
@@ -366,6 +373,24 @@ check('Priya never saw Ashok leave', await b.page.evaluate(() => !window.__seen.
 // ---------------------------------------------------------------- people panel and host actions
 await click(a, '[data-testid="control-people"]');
 await a.page.waitForSelector('[data-testid="participant-row"]');
+check(
+  'Host controls start collapsed (Mute all still in the header)',
+  await a.page.evaluate(
+    () =>
+      document.querySelector('[data-testid="host-controls-toggle"]')?.getAttribute('aria-expanded') === 'false' &&
+      !document.querySelector('[data-testid="feature-chat"]') &&
+      !!document.querySelector('[data-testid="mute-all"]'),
+  ),
+);
+const peopleOverflow = () =>
+  a.page.evaluate(() => {
+    let c = document.querySelector('[data-testid="participant-row"]').parentElement;
+    while (c && !/(auto|scroll)/.test(getComputedStyle(c).overflowY)) c = c.parentElement;
+    return c.scrollWidth - c.clientWidth;
+  });
+check('People panel has no horizontal scroll', (await peopleOverflow()) === 0, `${await peopleOverflow()} px wider`);
+await click(a, '[data-testid="host-controls-toggle"]');
+check('Clicking "Host controls" opens the switches', await waitFor(a, () => !!document.querySelector('[data-testid="feature-chat"]')));
 await shot(a, '8-people-panel');
 const muteBtn = await a.page.$('[data-testid="participant-row"] + [data-testid="participant-row"] button[aria-label="Mute"]');
 if (muteBtn) {
@@ -802,16 +827,19 @@ check('The toast’s Unmute turns Priya’s mic on', unmuteAction && (await wait
 check('Ravi still can’t unmute', await c.page.evaluate(() => !window.meeting.canUnmute));
 
 // Let people unmute again.
+await expandHostControls(a);
 await click(a, '[data-testid="feature-selfUnmute"]');
 check('Ravi can unmute again', await waitFor(c, () => window.meeting.canUnmute && !document.querySelector('[data-testid="mic-locked"]')));
 check('Ravi is told he can unmute again', await toastWith(c, 'You can unmute yourself again'));
 
 // Chat on, reactions off.
+await expandHostControls(a);
 await click(a, '[data-testid="feature-chat"]');
 check('Chat turns on for Ravi', await waitFor(c, () => window.meeting.canChat));
 await click(c, '[data-testid="control-chat"]');
 check('Ravi gets the composer back', await waitFor(c, () => !!document.querySelector('[data-testid="chat-input"]')));
 await click(c, '[data-testid="control-chat"]');
+await expandHostControls(a);
 await click(a, '[data-testid="feature-reactions"]');
 check('Reactions off: Ravi’s reaction button is turned off', await waitFor(c, () => document.querySelector('[data-testid="control-react"]')?.disabled === true));
 check(
@@ -823,8 +851,142 @@ check(
     ),
   )) === 'forbidden 21102',
 );
+await expandHostControls(a);
 await click(a, '[data-testid="feature-reactions"]');
 check('Reactions back on', await waitFor(c, () => document.querySelector('[data-testid="control-react"]')?.disabled === false));
+
+// ---- host controls 3: turn off chat for one person, ask to turn on camera
+/** Opens someone's row menu in Ashok's People panel and picks an item. */
+const rowMenuItem = async (id, testId) => {
+  await openPeople();
+  await click(a, `${row(id)} [data-testid="row-menu"]`);
+  await a.page.waitForSelector(`[data-testid="${testId}"]`);
+  await click(a, `[data-testid="${testId}"]`);
+};
+/** The test ids in someone's row menu (the menu is closed again afterwards). */
+const rowMenuIds = async (u, id) => {
+  await click(u, `${row(id)} [data-testid="row-menu"]`);
+  await u.page.waitForSelector('[role="menu"]');
+  const ids = await u.page.$$eval('[role="menu"] [data-testid]', (els) => els.map((el) => el.dataset.testid));
+  await u.page.keyboard.press('Escape');
+  return ids;
+};
+const chatNoticeReason = (u) =>
+  waitFor(u, () => document.querySelector('[data-testid="chat-off-notice"]')?.dataset.reason === 'blocked' && !document.querySelector('[data-testid="chat-input"]'));
+const sendRefusal = (u) =>
+  u.page.evaluate(() =>
+    window.meeting.sendMessage('x').then(
+      () => 'sent',
+      (e) => `${e.code} ${e.errorId}`,
+    ),
+  );
+
+await rowMenuItem(hc.Ravi, 'row-block-chat');
+await click(c, '[data-testid="control-chat"]');
+check('Chat block: Ravi sees "a host turned off chat for you" instead of the composer', await chatNoticeReason(c));
+check('Ravi is told a host turned off his chat', await toastWith(c, 'turned off chat for you'));
+check('The SDK refuses Ravi’s message (21104)', (await sendRefusal(c)) === 'forbidden 21104');
+const blockedRefusal = await c.page.evaluate(() => {
+  Object.defineProperty(window.meeting, 'canChat', { get: () => true, configurable: true });
+  return window.meeting.sendMessage('psst', { toId: window.meeting.participants.find((p) => p.displayName === 'Ashok').id }).then(
+    () => 'sent',
+    (e) => `${e.code} ${e.errorId} ${e.ref ?? ''}`,
+  );
+});
+await c.page.evaluate(() => delete window.meeting.canChat);
+check('The DMeet server refuses Ravi’s private message too (21104, with a ref)', /^forbidden 21104 [0-9A-HJKMNP-TV-Z]{10}$/.test(blockedRefusal), blockedRefusal);
+await click(b, '[data-testid="control-chat"]');
+check('Priya still has the composer', await waitFor(b, () => !!document.querySelector('[data-testid="chat-input"]')));
+await b.page.type('[data-testid="chat-input"]', 'Ravi can still read this');
+await b.page.keyboard.press('Enter');
+check('Ravi still receives Priya’s message', await waitFor(c, () => document.querySelector('[data-testid="meeting-room"]').textContent.includes('Ravi can still read this')));
+check('Ashok sees the chat-off mark on Ravi’s row', await waitFor(a, (sel) => !!document.querySelector(sel), `${row(hc.Ravi)} [data-testid="row-chat-blocked"]`));
+await click(b, '[data-testid="control-people"]');
+await b.page.waitForSelector(row(hc.Ravi));
+check('Priya (a participant) doesn’t see the mark', !(await b.page.$(`${row(hc.Ravi)} [data-testid="row-chat-blocked"]`)));
+await click(b, '[data-testid="control-people"]');
+await sleep(500);
+await shot(c, '13d-chat-blocked');
+problems = await axeProblems(c.page);
+check('Chat turned off for one person (light): no serious accessibility problems', !problems, problems);
+await rowMenuItem(hc.Lina, 'row-block-chat');
+await click(lina, '[data-testid="control-chat"]');
+check('Arabic: Lina sees her chat-off notice', await chatNoticeReason(lina));
+await sleep(500);
+await shot(lina, '13e-chat-blocked-dark-ar');
+problems = await axeProblems(lina.page);
+check('Chat turned off for one person (dark, Arabic): no serious accessibility problems', !problems, problems);
+await rowMenuItem(hc.Lina, 'row-allow-chat');
+check('Lina gets the composer back', await waitFor(lina, () => !!document.querySelector('[data-testid="chat-input"]')));
+await click(lina, '[data-testid="control-chat"]');
+
+// The block holds across a rejoin (signed in) and a network change (guest).
+await rowMenuItem(hc.Priya, 'row-block-chat');
+check('Priya’s chat is turned off', await waitFor(b, () => window.meeting.local?.chatBlocked === true));
+await b.page.evaluate(() => window.meeting.leave());
+check('Priya (signed in) leaves and rejoins', await rejoin(b));
+await click(b, '[data-testid="control-chat"]');
+check('Priya’s chat is still off after rejoining', await chatNoticeReason(b));
+await click(b, '[data-testid="control-chat"]');
+const raviSockets3 = await c.page.evaluate(() => {
+  window.__sockets.at(-1).close();
+  return window.__sockets.length;
+});
+check('Ravi reconnects after a network change', await waitFor(c, (n) => window.meeting.state === 'joined' && window.__sockets.length > n, raviSockets3, 20000));
+check('Ravi’s chat is still off after reconnecting', await c.page.evaluate(() => window.meeting.local?.chatBlocked === true && !window.meeting.canChat));
+
+// Let Ravi chat again.
+await rowMenuItem(hc.Ravi, 'row-allow-chat');
+check('Ravi gets the composer back', await waitFor(c, () => !!document.querySelector('[data-testid="chat-input"]')));
+check('Ravi is told he can chat again', await toastWith(c, 'You can chat again'));
+await click(c, '[data-testid="control-chat"]');
+
+// Making Priya co-host lifts her block; co-hosts can't be blocked, and can't turn off the host's camera.
+await a.page.evaluate((id) => window.meeting.setRole(id, 'cohost'), hc.Priya);
+check('A promotion lifts Priya’s chat block', await waitFor(b, () => window.meeting.canChat && window.meeting.local?.chatBlocked === false));
+await openPeople();
+check('No "Turn off their chat" for a co-host', !(await rowMenuIds(a, hc.Priya)).includes('row-block-chat'));
+const ashokId = await b.page.evaluate(() => window.meeting.participants.find((p) => p.displayName === 'Ashok')?.id);
+await click(b, '[data-testid="control-people"]');
+await b.page.waitForSelector(row(ashokId));
+check('Co-host Priya isn’t offered to turn off the host’s camera', !(await rowMenuIds(b, ashokId)).includes('row-stop-video'));
+await click(b, '[data-testid="control-people"]');
+check(
+  'The DMeet server refuses a co-host turning off the host’s camera (21303)',
+  (await b.page.evaluate(
+    (id) =>
+      window.meeting.stopParticipantVideo(id).then(
+        () => 'stopped',
+        (e) => `${e.code} ${e.errorId}`,
+      ),
+    ashokId,
+  )) === 'forbidden 21303',
+);
+await a.page.evaluate((id) => window.meeting.setRole(id, 'participant'), hc.Priya);
+check('Priya is a participant again, and can chat', await waitFor(b, () => !window.meeting.canModerate && window.meeting.canChat));
+
+// Ask to turn on camera: one prompt, the camera stays off until Ravi chooses.
+await c.page.evaluate(() => {
+  window.__videoAsks = 0;
+  window.meeting.on('videoRequested', () => window.__videoAsks++);
+  return window.meeting.setCameraEnabled(false);
+});
+check('Ashok sees Ravi’s camera off', await waitFor(a, (id) => window.meeting.getParticipant(id)?.cameraOff === true, hc.Ravi));
+await rowMenuItem(hc.Ravi, 'row-ask-video');
+check('Ravi is asked to turn on his camera', await toastWith(c, 'asking you to turn on your camera'));
+check('Ashok is told he asked', await toastWith(a, 'Asked Ravi to turn on their camera'));
+await sleep(1000);
+check('Ravi’s camera stays off until he chooses', await c.page.evaluate(() => !window.meeting.isCameraEnabled));
+await rowMenuItem(hc.Ravi, 'row-ask-video');
+await sleep(1000);
+check('A second ask right away shows no second prompt', (await c.page.evaluate(() => window.__videoAsks)) === 1);
+const cameraAction = await waitFor(c, () => [...document.querySelectorAll('[data-sonner-toast] button')].some((x) => x.textContent.trim() === 'Turn on camera'));
+if (cameraAction) await c.page.evaluate(() => [...document.querySelectorAll('[data-sonner-toast] button')].find((x) => x.textContent.trim() === 'Turn on camera').click());
+check('The toast’s "Turn on camera" turns Ravi’s camera on', cameraAction && (await waitFor(c, () => window.meeting.isCameraEnabled)));
+check('Ashok sees Ravi’s video again', await remoteVideo(a, 'Ravi'));
+await waitFor(a, (id) => window.meeting.getParticipant(id)?.cameraOff === false, hc.Ravi);
+const raviMenu = await rowMenuIds(a, hc.Ravi);
+check('Ravi’s menu now offers "Turn off camera", not "Ask to turn on camera"', raviMenu.includes('row-stop-video') && !raviMenu.includes('row-ask-video'), raviMenu.join(','));
 
 // A participant can't change what people can do.
 check(
@@ -863,6 +1025,7 @@ if (raviShare === 'ok') {
   check('Ravi can share again after a host stopped it', reshare === 'ok', reshare);
   check('Priya sees Ravi’s new share', await waitFor(b, () => !!document.querySelector('[data-testid="tile-screen"]')));
   await openPeople();
+  await expandHostControls(a);
   await click(a, '[data-testid="feature-screenShare"]');
   check('Only hosts may share now: Ravi’s share stops', await waitFor(c, () => !window.meeting.isScreenSharing && !window.meeting.canShareScreen));
   check('Ravi is told only hosts can share now', await toastWith(c, 'Only hosts can share now'));

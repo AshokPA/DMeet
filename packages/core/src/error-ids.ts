@@ -124,6 +124,8 @@ export type DMeetErrorId =
   | 21101
   | 21102
   | 21103
+  | 21104
+  | 21105
   | 21201
   | 21202
   | 21203
@@ -131,6 +133,7 @@ export type DMeetErrorId =
   | 21205
   | 21301
   | 21302
+  | 21303
   | 30001
   | 30002
   | 30003
@@ -579,6 +582,10 @@ export const CHAT_OFF = { id: 21101, code: FORBIDDEN, message: 'Chat is turned o
 export const REACTIONS_OFF = { id: 21102, code: FORBIDDEN, message: 'Reactions are turned off in this meeting.' } as const satisfies ErrorDef;
 /** A host turned off self-unmute, and a participant who wasn't asked to speak tried to unmute. */
 export const UNMUTE_NOT_ALLOWED = { id: 21103, code: FORBIDDEN, message: 'A host turned off unmuting in this meeting.' } as const satisfies ErrorDef;
+/** A host or co-host turned off chat for this one participant, and they sent a message (public or private). */
+export const CHAT_BLOCKED = { id: 21104, code: FORBIDDEN, message: 'A host turned off chat for this participant.' } as const satisfies ErrorDef;
+/** A host or co-host tried to turn off chat for a host or co-host (or themselves): they can always chat. */
+export const CANNOT_BLOCK_MODERATOR_CHAT = { id: 21105, code: FORBIDDEN, message: 'Hosts and co-hosts can always chat.' } as const satisfies ErrorDef;
 /** The person an action names isn't in the meeting (they left). */
 export const PARTICIPANT_NOT_FOUND = { id: 21201, code: NOT_FOUND, message: 'That person is not in the meeting.' } as const satisfies ErrorDef;
 /** Admitting or denying someone who is no longer waiting: already let in or turned away (maybe by another host), or they left. */
@@ -593,6 +600,8 @@ export const CANNOT_CHANGE_OWN_ROLE = { id: 21205, code: INVALID_REQUEST, messag
 export const SCREEN_SHARE_HOSTS_ONLY = { id: 21301, code: FORBIDDEN, message: 'Only hosts can share their screen in this meeting.' } as const satisfies ErrorDef;
 /** A co-host tried to stop the host's screen share. */
 export const COHOST_CANNOT_STOP_HOST_SHARE = { id: 21302, code: FORBIDDEN, message: "Co-hosts cannot stop the host's screen share." } as const satisfies ErrorDef;
+/** A co-host tried to turn off the host's camera. */
+export const COHOST_CANNOT_STOP_HOST_VIDEO = { id: 21303, code: FORBIDDEN, message: "Co-hosts cannot turn off the host's camera." } as const satisfies ErrorDef;
 
 // ============================================================ 30 Camera, microphone and screen capture (classified in the SDK)
 

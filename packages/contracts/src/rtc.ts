@@ -50,6 +50,7 @@ export const RTC_EVENT_TYPES = [
   'participant.removed', // participantId = by, targetParticipantId = removed; data: { blocked } (kept out of this session)
   'participant.unblocked', // participantId = by, targetParticipantId = let back in
   'participant.role_changed', // data: { role }
+  'participant.chat_blocked', // data: { blocked }; participantId = by, targetParticipantId = whose chat
   // connection
   'connection.opened', // data: { userAgent?, ipHash?, geoCountry? }
   'connection.closed', // data: { code, reason }
@@ -68,6 +69,8 @@ export const RTC_EVENT_TYPES = [
   'media.screen_share_stopped',
   'media.muted_by_host', // targetParticipantId = muted
   'media.screen_share_stopped_by_host', // data: { reason: 'host' | 'hosts-only' }; participantId = by, targetParticipantId = whose share
+  'media.video_stopped_by_host', // participantId = by, targetParticipantId = whose camera
+  'media.video_requested', // "Ask to turn on camera"; participantId = by, targetParticipantId = asked
   'media.slow_link', // data: { uplink, lost } (the media server saw many lost packets)
   // from the app (SDK telemetry)
   'client.media_error', // data: { code, name?, message }

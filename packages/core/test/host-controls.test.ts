@@ -397,3 +397,79 @@ describe('removing and blocking', () => {
     await meeting.leave();
   });
 });
+
+describe('host controls 3: ask to turn on camera, turn off chat for one person', () => {
+  it('sends request-video and set-chat-blocked, and they fail fast for participants', async () => {
+    const host = await joined('host');
+    await host.meeting.requestVideo('ben');
+    await host.meeting.setParticipantChatBlocked('cy', true);
+    assert.deepEqual(requests(host.socket(), 'request-video'), [{ participantId: 'ben' }]);
+    assert.deepEqual(requests(host.socket(), 'set-chat-blocked'), [{ participantId: 'cy', blocked: true }]);
+    await host.meeting.leave();
+    const { meeting, socket } = await joined('participant');
+    await rejectsWith(meeting.requestVideo('ben'), 'forbidden', 21002);
+    await rejectsWith(meeting.setParticipantChatBlocked('ben', true), 'forbidden', 21002);
+    assert.equal(requests(socket(), 'request-video').length + requests(socket(), 'set-chat-blocked').length, 0);
+    await meeting.leave();
+  });
+
+  it('video-requested fires videoRequested and never touches the camera', async () => {
+    const { meeting, socket } = await joined('participant');
+    const seen: (string | undefined)[] = [];
+    meeting.on('videoRequested', ({ by }) => seen.push(by?.id));
+    socket().event('video-requested', { byId: 'ben' });
+    await tick(20);
+    assert.deepEqual(seen, ['ben']);
+    assert.equal(meeting.isCameraEnabled, false);
+    assert.equal(requests(socket(), 'set-media-state').length, 0);
+    await meeting.leave();
+  });
+
+  it('chat-block-changed updates canChat before chatBlockChanged fires, and sendMessage says why', async () => {
+    const { meeting, socket } = await joined('participant');
+    const seen: { blocked: boolean; by?: string; canChat: boolean }[] = [];
+    meeting.on('chatBlockChanged', ({ blocked, by }) => seen.push({ blocked, by: by?.id, canChat: meeting.canChat }));
+    socket().event('chat-block-changed', { byId: 'ben', blocked: true });
+    assert.deepEqual(seen, [{ blocked: true, by: 'ben', canChat: false }]);
+    assert.equal(meeting.local?.chatBlocked, true);
+    await rejectsWith(meeting.sendMessage('hi'), 'forbidden', 21104);
+    await rejectsWith(meeting.sendMessage('psst', { toId: 'ben' }), 'forbidden', 21104);
+    socket().event('chat-block-changed', { byId: 'ben', blocked: false });
+    socket().event('meeting-updated', info({ ...OPEN, chat: false }));
+    await rejectsWith(meeting.sendMessage('hi'), 'forbidden', 21101);
+    assert.equal(requests(socket(), 'send-chat').length, 0);
+    await meeting.leave();
+  });
+
+  it('reads chatBlocked on others from participant-updated', async () => {
+    const { meeting, socket } = await joined('host');
+    socket().event('participant-updated', person('ben', 'participant', { chatBlocked: true }));
+    assert.equal(meeting.getParticipant('ben')?.chatBlocked, true);
+    socket().event('participant-updated', person('ben'));
+    assert.equal(meeting.getParticipant('ben')?.chatBlocked, false);
+    await meeting.leave();
+  });
+
+  it('supports() follows the capabilities of the server joined', async () => {
+    const older = await joined('host');
+    assert.equal(older.meeting.supports('request-video'), false);
+    await older.meeting.leave();
+    const { meeting } = await joined('host', OPEN, { capabilities: ['request-video', 'chat-block'] });
+    assert.equal(meeting.supports('request-video'), true);
+    assert.equal(meeting.supports('chat-block'), true);
+    await meeting.leave();
+  });
+
+  it('fires chatBlockChanged with by null after a reconnect whose snapshot differs', async () => {
+    const { meeting, server, socket } = await joined('participant');
+    const seen: { blocked: boolean; by: unknown }[] = [];
+    meeting.on('chatBlockChanged', ({ blocked, by }) => seen.push({ blocked, by }));
+    server.self = person('me', 'participant', { chatBlocked: true }); // blocked while we were away
+    socket().close(1006, 'network change');
+    for (let i = 0; i < 40 && !seen.length; i++) await tick(50);
+    assert.equal(meeting.state, 'joined');
+    assert.deepEqual(seen, [{ blocked: true, by: null }]);
+    assert.equal(meeting.canChat, false);
+    await meeting.leave();
+  });
+});

@@ -17,6 +17,7 @@ import {
   type RequestParams,
   type Role,
   type ScreenShareStopReason,
+  type ServerCapability,
   type SubscribedStream,
   type TelemetryReport,
   type TrackSource,
@@ -34,13 +35,15 @@ import { ROOM_PLUGIN } from '../media/wire.js';
 import type { ClientConnection } from '../signaling/client-connection.js';
 import { record, type EventInput } from '../valkey.js';
 import { ANONYMOUS, Participant, type Identity } from './participant.js';
-import { BULK_CONCURRENCY, Blocklist, mapLimit, mayUnmute, resolveFeatures } from './moderation.js';
+import { ASK_COOLDOWN_MS, BULK_CONCURRENCY, Blocklist, ChatBlocks, mapLimit, mayUnmute, resolveFeatures } from './moderation.js';
 import { SpotlightList } from './spotlight.js';
 
 const MAX_CHAT_HISTORY = 500;
 const SLOW_LINK_EVERY_MS = 10_000;
 /** Simulcast layer per quality. The media server numbers them from the smallest (0) up. */
 const SUBSTREAM: Record<VideoQuality, number> = { low: 0, medium: 1, high: 2 };
+/** Host actions this server understands beyond the base protocol (JoinedResult.capabilities). */
+const CAPABILITIES: ServerCapability[] = ['request-video', 'chat-block'];
 
 type JoinParams = RequestParams<'join'>;
 type WaitReason = 'lobby' | 'host-not-here';
@@ -99,6 +102,8 @@ export class Meeting {
   private readonly spotlight = new SpotlightList();
   /** Signed-in users a host removed and kept out of this session. */
   private readonly blocklist = new Blocklist();
+  /** Signed-in users whose chat a host turned off, so it stays off when they rejoin this session. */
+  private readonly chatBlocks = new ChatBlocks();
   private readonly log: Logger;
 
   constructor(
@@ -315,7 +320,12 @@ export class Meeting {
     p.clientInfoSent = false;
     client.attach(this, p);
     this.feeds.set(p.media.feedId, p);
-    if (!resumed) this.assignRole(p);
+    if (!resumed) {
+      this.assignRole(p);
+      // A resumed seat keeps its own flag; a new seat of a signed-in user gets their block back.
+      const userId = p.identity.userId;
+      p.chatBlocked = !isModerator(p.role) && !!userId && this.chatBlocks.has(userId);
+    }
     // Under hard mute they arrive muted, whatever they chose before joining (the mic is moderated once published).
     if (!mayUnmute(p, this.features)) p.micMuted = true;
     this.participants.set(p.id, p);
@@ -345,6 +355,7 @@ export class Meeting {
       messages: this.chat.filter((m) => m.toId === null || m.toId === p.id || m.fromId === p.id),
       waiting: isModerator(p.role) ? this.waitingList() : [],
       ...(isModerator(p.role) ? { blocked: this.blocklist.list() } : {}),
+      capabilities: CAPABILITIES,
       resumeToken: p.resumeToken,
       iceServers: iceServersFor(p.id),
       mediaKept,
@@ -914,6 +925,8 @@ export class Meeting {
   }
 
   sendChat(p: Participant, text: string, toId: string | null): ChatMessage {
+    // The more specific reason first: a host turned off this person's chat.
+    if (p.chatBlocked && !isModerator(p.role)) throw new RequestError(E.CHAT_BLOCKED);
     if (!mayChat(p.role, this.features)) throw new RequestError(E.CHAT_OFF);
     if (toId && !this.participants.has(toId)) throw new RequestError(E.PARTICIPANT_NOT_FOUND);
     const message: ChatMessage = {
@@ -973,14 +986,71 @@ export class Meeting {
     if (changed.size) this.broadcast('participants-changed', { participantIds: [...changed], changes: { micMuted: true, unmuteAllowed: false }, byId: by.id });
   }
 
-  /** Ask someone to unmute. While self-unmute is off, this is also what lets that one person unmute. */
+  /**
+   * Ask someone to unmute. While self-unmute is off, this is also what lets that one person unmute: that
+   * always happens, but they get at most one prompt per cooldown (ASK_COOLDOWN_MS), whichever host asks.
+   */
   requestUnmute(by: Participant, targetId: string): void {
     const t = this.target(targetId);
     if (!mayUnmute(t, this.features)) {
       t.unmuteAllowed = true;
       this.broadcast('participant-updated', t.info());
     }
-    t.client?.send('unmute-requested', { byId: by.id });
+    const now = Date.now();
+    if (!t.client || now - t.lastUnmuteAskAt < ASK_COOLDOWN_MS) return;
+    t.lastUnmuteAskAt = now;
+    t.client.send('unmute-requested', { byId: by.id });
+  }
+
+  /**
+   * Ask someone to turn their camera on: a prompt to them only, and they choose. Nothing changes here but
+   * the time of the ask. Ignored for yourself, a camera that's on, someone reconnecting, or a repeat ask
+   * inside the cooldown (from any host).
+   */
+  requestVideo(by: Participant, targetId: string): void {
+    const t = this.target(targetId);
+    const now = Date.now();
+    if (t === by || !t.cameraOff || !t.client || now - t.lastVideoAskAt < ASK_COOLDOWN_MS) return;
+    t.lastVideoAskAt = now;
+    t.client.send('video-requested', { byId: by.id });
+    this.emit('media.video_requested', { participantId: by.id, targetParticipantId: t.id });
+  }
+
+  /**
+   * Turn chat off or back on for one participant (they can still read). A signed-in user's other seats
+   * (another device, a seat held after a drop) change with it, and the block is kept by user id so it
+   * comes back when they rejoin this session. Hosts and co-hosts can always chat.
+   */
+  setChatBlocked(by: Participant, targetId: string, blocked: boolean): void {
+    const t = this.target(targetId);
+    if (isModerator(t.role)) throw new RequestError(E.CANNOT_BLOCK_MODERATOR_CHAT);
+    if (t.chatBlocked === blocked) return;
+    const userId = t.identity.userId;
+    if (userId && blocked) this.chatBlocks.set(userId, by.id);
+    else if (userId) this.chatBlocks.delete(userId);
+    const seats = userId ? this.seatsOf(userId) : [t];
+    for (const seat of seats) {
+      if (isModerator(seat.role) || seat.chatBlocked === blocked) continue;
+      seat.chatBlocked = blocked;
+      if (this.participants.get(seat.id) !== seat) continue; // a held seat: they learn it when they rejoin
+      seat.client?.send('chat-block-changed', { byId: by.id, blocked });
+      this.broadcast('participant-updated', seat.info());
+    }
+    this.emit('participant.chat_blocked', { participantId: by.id, targetParticipantId: t.id, data: { blocked } });
+  }
+
+  /** Every seat of a signed-in user: in the meeting (any device, or away) and held after a drop. */
+  private seatsOf(userId: string): Participant[] {
+    const inMeeting = [...this.participants.values()].filter((p) => p.identity.userId === userId);
+    const held = [...this.resumable.values()].map((r) => r.participant).filter((p) => p.identity.userId === userId);
+    return [...inMeeting, ...held];
+  }
+
+  /** Hosts and co-hosts can always chat: a promotion lifts a chat block for good (a later demotion doesn't bring it back). */
+  private liftChatBlockOnPromotion(p: Participant): void {
+    if (!isModerator(p.role)) return;
+    p.chatBlocked = false;
+    if (p.identity.userId) this.chatBlocks.delete(p.identity.userId);
   }
 
   /**
@@ -1044,13 +1114,20 @@ export class Meeting {
     this.emit('meeting.hands_lowered', { participantId: by.id, data: { count: raised.length } });
   }
 
+  /**
+   * Turn off someone's camera. Flags first, then the media server: a 'set-media-state' that lands while
+   * this waits isn't overwritten. The person can turn it back on (soft off).
+   */
   async stopVideo(by: Participant, targetId: string): Promise<void> {
     const t = this.target(targetId);
-    await this.moderateStream(t, 'camera', true);
+    if (t.role === 'host' && by.role !== 'host') throw new RequestError(E.COHOST_CANNOT_STOP_HOST_VIDEO);
     t.moderated.video = true;
     t.cameraOff = true;
+    const muting = this.moderateStream(t, 'camera', true);
     t.client?.send('video-stopped-by-host', { byId: by.id });
+    this.emit('media.video_stopped_by_host', { participantId: by.id, targetParticipantId: t.id });
     this.broadcast('participant-updated', t.info());
+    await muting;
   }
 
   lowerHand(_by: Participant, targetId: string): void {
@@ -1196,6 +1273,7 @@ export class Meeting {
     } else {
       t.role = role;
     }
+    this.liftChatBlockOnPromotion(t);
     this.emit('participant.role_changed', { participantId: t.id, data: { role: t.role, by: by.id } });
     // No longer a host or co-host under hard mute: muted like everyone else.
     if (this.enforceHardMute(t)) t.client?.send('muted-by-host', { byId: by.id });
@@ -1356,6 +1434,7 @@ export class Meeting {
     const next = all.find((p) => p.role === 'cohost') ?? all.sort((a, b) => a.joinedAt - b.joinedAt)[0];
     if (!next) return;
     next.role = 'host';
+    this.liftChatBlockOnPromotion(next);
     this.log.info({ participant: next.id }, 'promoted to host');
     this.emit('participant.role_changed', { participantId: next.id, data: { role: 'host', reason: 'host_left' } });
     this.broadcast('participant-updated', next.info());

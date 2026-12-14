@@ -125,6 +125,8 @@ Reserved for the rest of the suite: 60-69 messaging and chat, 70-79 calendar, 80
 | 21101 | `CHAT_OFF` | `forbidden` |  | Chat is turned off in this meeting's settings, and someone sent a chat message. | Chat is turned off in this meeting. |
 | 21102 | `REACTIONS_OFF` | `forbidden` |  | Reactions are turned off in this meeting's settings, and someone sent one. | Reactions are turned off in this meeting. |
 | 21103 | `UNMUTE_NOT_ALLOWED` | `forbidden` |  | A host turned off self-unmute, and a participant who wasn't asked to speak tried to unmute. | A host turned off unmuting. Raise your hand to ask to speak. |
+| 21104 | `CHAT_BLOCKED` | `forbidden` |  | A host or co-host turned off chat for this one participant, and they sent a message (public or private). | A host turned off chat for you. You can still read messages. |
+| 21105 | `CANNOT_BLOCK_MODERATOR_CHAT` | `forbidden` |  | A host or co-host tried to turn off chat for a host or co-host (or themselves): they can always chat. | Hosts and co-hosts can always chat. |
 | 21201 | `PARTICIPANT_NOT_FOUND` | `not-found` |  | The person an action names isn't in the meeting (they left). | That person has left the meeting. |
 | 21202 | `WAITING_PERSON_GONE` | `not-found` |  | Admitting or denying someone who is no longer waiting: already let in or turned away (maybe by another host), or they left. | That person is no longer waiting. Another host may have let them in. |
 | 21203 | `CANNOT_REMOVE_SELF` | `invalid-request` |  | A host or co-host tries to remove themselves (that's leaving). | You can't remove yourself. Use Leave instead. |
@@ -132,6 +134,7 @@ Reserved for the rest of the suite: 60-69 messaging and chat, 70-79 calendar, 80
 | 21205 | `CANNOT_CHANGE_OWN_ROLE` | `invalid-request` |  | The host tries to change their own role (hand over host to someone else instead). | You can't change your own role. Make someone else host instead. |
 | 21301 | `SCREEN_SHARE_HOSTS_ONLY` | `forbidden` |  | Screen sharing is for hosts and co-hosts in this meeting, and a participant tried to share. | Only hosts can share their screen in this meeting. |
 | 21302 | `COHOST_CANNOT_STOP_HOST_SHARE` | `forbidden` |  | A co-host tried to stop the host's screen share. | Co-hosts can't stop the host's screen share. |
+| 21303 | `COHOST_CANNOT_STOP_HOST_VIDEO` | `forbidden` |  | A co-host tried to turn off the host's camera. | Co-hosts can't turn off the host's camera. |
 
 ## 30 Camera, microphone and screen capture
 

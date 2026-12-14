@@ -56,7 +56,14 @@ export { roleLabel, membershipLabel, BUILT_IN_ROLE_LABELS } from './lib/role-lab
 export { meetingPermissions, type MeetingPermissions } from './lib/meeting-permissions';
 
 // Hooks
-export { useMeetingNotifications, CHAT_NOTIFICATION_ID, MIC_LOCKED_NOTIFICATION_ID, VIDEO_EFFECT_NOTIFICATION_ID } from './hooks/use-meeting-notifications';
+export {
+  useMeetingNotifications,
+  CHAT_NOTIFICATION_ID,
+  CHAT_BLOCK_NOTIFICATION_ID,
+  MIC_LOCKED_NOTIFICATION_ID,
+  VIDEO_EFFECT_NOTIFICATION_ID,
+  VIDEO_REQUEST_NOTIFICATION_ID,
+} from './hooks/use-meeting-notifications';
 export { useRunAction } from './hooks/use-run-action';
 export { useVideoQualityHint } from './hooks/use-video-quality-hint';
 export { useStageLayout } from './hooks/use-stage-layout';
