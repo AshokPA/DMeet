@@ -35,7 +35,7 @@ const borderSharpness = (page, selector) =>
     return values.reduce((s, v) => s + (v - mean) ** 2, 0) / values.length;
   }, selector);
 
-/** Several samples (the fake camera's pattern moves): the median. */
+/** Several samples (the test camera's picture moves): the median. */
 async function sharpness(page, selector, sleep) {
   const samples = [];
   for (let i = 0; i < 5; i++) {

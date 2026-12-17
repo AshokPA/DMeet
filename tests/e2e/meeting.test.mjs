@@ -2,14 +2,13 @@
 // Needs the whole stack running (media server, DMeet server on :4000, reference app on :3000, and the
 // DMeet API with PostgreSQL and Valkey: the meeting is made there, and Ashok is its host by join ticket).
 // Usage: npm run test:e2e   (screenshots go to tests/e2e/shots)
-import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { launchChrome } from './lib/chrome.mjs';
 import { createMeeting, hostTicket } from './lib/api.mjs';
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('./shots', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
-const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const MEETING = (await createMeeting({ title: 'SDK e2e' })).code;
 const PAGE_URL = `http://localhost:3000/?m=${MEETING}&debug=true`;
 const results = [];
@@ -20,45 +19,14 @@ const check = (name, ok, detail = '') => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function user(name, url = PAGE_URL) {
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    const u = await launchUser(name, url);
-    // Headless Chrome's fake camera sometimes stalls at 2x2 px: probe it first, relaunch if so.
-    const good = await u.page.evaluate(async () => {
-      const s = await navigator.mediaDevices.getUserMedia({ video: true });
-      const v = document.createElement('video');
-      v.muted = true;
-      v.autoplay = true;
-      v.srcObject = s;
-      document.documentElement.append(v);
-      await new Promise((r) => setTimeout(r, 1500));
-      const ok = v.videoWidth > 2;
-      s.getTracks().forEach((t) => t.stop());
-      v.remove();
-      return ok;
-    });
-    if (good) {
-      await u.page.type('#display-name', name);
-      await u.page.click('#join-btn');
-      return u;
-    }
-    console.log('      (fake camera stalled for ' + name + ', relaunching browser)');
-    await u.browser.close();
-  }
-  throw new Error('fake camera keeps stalling');
+  const u = await launchUser(name, url);
+  await u.page.type('#display-name', name);
+  await u.page.click('#join-btn');
+  return u;
 }
 
 async function launchUser(name, url = PAGE_URL) {
-  const browser = await puppeteer.launch({
-    executablePath: CHROME,
-    headless: 'new',
-    args: [
-      '--use-fake-ui-for-media-stream',
-      '--use-fake-device-for-media-stream',
-      '--autoplay-policy=no-user-gesture-required',
-      '--auto-select-desktop-capture-source=Entire screen',
-      '--auto-accept-this-tab-capture',
-    ],
-  });
+  const browser = await launchChrome(['--auto-select-desktop-capture-source=Entire screen', '--auto-accept-this-tab-capture']);
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 720 });
   const errors = [];
@@ -79,18 +47,7 @@ async function waitFor(u, fn, arg, timeout = 10000) {
     return false;
   }
 }
-async function ensureCamera(u) {
-  for (let i = 0; i < 3; i++) {
-    const ok = await waitFor(u, () => (document.querySelector('.tile.local video')?.videoWidth ?? 0) > 2, null, 3000);
-    if (ok) return true;
-    console.log('      (fake camera stalled for ' + u.name + ', restarting it via setCameraEnabled)');
-    await ev(u, async () => {
-      await window.meeting.setCameraEnabled(false);
-      await window.meeting.setCameraEnabled(true);
-    }).catch((e) => console.log('      (restart failed: ' + String(e.message).slice(0, 80) + ')'));
-  }
-  return false;
-}
+const cameraPlaying = (u) => waitFor(u, () => (document.querySelector('.tile.local video')?.videoWidth ?? 0) > 2);
 const videoPlaying = (u, name) =>
   waitFor(
     u,
@@ -113,7 +70,7 @@ const a = await user('Ashok', `${PAGE_URL}&t=${await hostTicket(MEETING)}`);
 check('Ashok joined', await waitFor(a, () => window.meeting?.state === 'joined'));
 const b = await user('Priya');
 check('Priya joined', await waitFor(b, () => window.meeting?.state === 'joined'));
-check('Cameras capturing', (await ensureCamera(a)) && (await ensureCamera(b)));
+check('Cameras capturing', (await cameraPlaying(a)) && (await cameraPlaying(b)));
 check(
   'Ashok (host ticket) is host, Priya is participant',
   (await ev(a, () => window.meeting.local.role)) === 'host' && (await ev(b, () => window.meeting.local.role)) === 'participant',
@@ -166,7 +123,7 @@ check('Ashok sees Ravi waiting', await waitFor(a, () => window.meeting.waitingRo
 const raviId = await ev(a, () => window.meeting.waitingRoom[0].id);
 await ev(a, (id) => window.meeting.admit(id), raviId);
 check('Ravi admitted and joined', await waitFor(c, () => window.meeting.state === 'joined'));
-await ensureCamera(c);
+await cameraPlaying(c);
 check('Ravi sees Ashok video', await videoPlaying(c, 'Ashok'));
 check('Ravi sees Priya video', await videoPlaying(c, 'Priya'));
 check('Priya sees Ravi video', await videoPlaying(b, 'Ravi'));
@@ -230,8 +187,8 @@ fs.utimesSync(configPath, new Date(), new Date());
 check('Ashok went to reconnecting', await waitFor(a, () => window.__states.includes('reconnecting'), null, 15000));
 check('Ashok rejoined', await waitFor(a, () => window.meeting.state === 'joined' && window.__states.includes('reconnecting'), null, 30000));
 check('Priya rejoined', await waitFor(b, () => window.meeting.state === 'joined', null, 30000));
-await ensureCamera(a);
-await ensureCamera(b);
+await cameraPlaying(a);
+await cameraPlaying(b);
 check('After reconnect Ashok sees Priya video', await videoPlaying(a, 'Priya'));
 
 // 11. End for all

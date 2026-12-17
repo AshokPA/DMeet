@@ -7,17 +7,16 @@
 // passwords and email (email.portal.mjs, with its own API, worker and mail catcher).
 // Needs: media server, DMeet server (:4000), DMeet API (:4100), worker, web dev server (:5173).
 // Usage: npm run test:portal   (screenshots go to tests/e2e/shots/portal-*.png)
-import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { axeProblems } from './a11y.mjs';
 import { emailChecks } from './email.portal.mjs';
 import { call, ensureAccount } from './lib/api.mjs';
+import { launchChrome } from './lib/chrome.mjs';
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('./shots', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
-const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const BASE = process.env.WEB_URL ?? 'http://localhost:5173';
 const RUN = Date.now().toString(36);
 const DOMAIN = `acme-${RUN}.test`;
@@ -45,11 +44,7 @@ const tokenOf = (link) => link.split('/').pop();
 const local = (link) => link.replace(/^https?:\/\/[^/]+/, BASE);
 
 async function browser(name) {
-  const b = await puppeteer.launch({
-    executablePath: CHROME,
-    headless: 'new',
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
-  });
+  const b = await launchChrome();
   await b.defaultBrowserContext().overridePermissions(BASE, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
   const page = await b.newPage();
   await page.setViewport({ width: 1366, height: 860 });

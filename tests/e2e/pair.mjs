@@ -1,14 +1,10 @@
 // Quick media check: two users join; prints each one's local camera width and the remote video widths received.
 // Needs the DMeet API too: the meeting is made there (no host yet and join-before-host on, so both go straight in).
-import puppeteer from 'puppeteer-core';
+import { launchChrome } from './lib/chrome.mjs';
 import { createMeeting } from './lib/api.mjs';
 const M = (await createMeeting({ title: 'Pair check' })).code;
 async function user(name) {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    headless: 'new',
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
-  });
+  const browser = await launchChrome();
   const page = await browser.newPage();
   await page.goto(`http://localhost:3000/?m=${M}&debug=true`);
   await page.type('#display-name', name);

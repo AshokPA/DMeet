@@ -3,16 +3,15 @@
 // web app dev server (:5173). Ashok signs in as the development account (tests/e2e/lib/api.mjs) and
 // starts the meeting from the home page; everyone else joins as a guest.
 // Usage: npm run test:web   (screenshots go to tests/e2e/shots/web-*.png)
-import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { axeProblems } from './a11y.mjs';
+import { launchChrome } from './lib/chrome.mjs';
 import { DEV_ACCOUNT, devAccount, ensureAccount } from './lib/api.mjs';
 import { effectsChecks } from './effects.web.mjs';
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('./shots', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
-const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const BASE = process.env.WEB_URL ?? 'http://localhost:5173';
 let CODE = ''; // made by Ashok from the home page
 const results = [];
@@ -23,16 +22,7 @@ const check = (name, ok, detail = '') => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function browser(name, { theme = 'light', language = 'en' } = {}) {
-  const b = await puppeteer.launch({
-    executablePath: CHROME,
-    headless: 'new',
-    args: [
-      '--use-fake-ui-for-media-stream',
-      '--use-fake-device-for-media-stream',
-      '--autoplay-policy=no-user-gesture-required',
-      '--auto-select-desktop-capture-source=Entire screen',
-    ],
-  });
+  const b = await launchChrome(['--auto-select-desktop-capture-source=Entire screen']);
   // The error reference's copy button is checked by reading the clipboard.
   await b.defaultBrowserContext().overridePermissions(BASE, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
   const page = await b.newPage();
@@ -102,6 +92,16 @@ const expandHostControls = (u) =>
     const toggle = document.querySelector('[data-testid="host-controls-toggle"]');
     if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click();
   });
+
+// A switch shows what the server last said. Wait for its own page to show the change, not only the others':
+// a second click before that would send the same value again.
+const flipHostSwitch = async (u, testId) => {
+  await expandHostControls(u);
+  const selector = `[data-testid="${testId}"]`;
+  const before = await u.page.$eval(selector, (el) => el.getAttribute('aria-checked'));
+  await click(u, selector);
+  await waitFor(u, ([sel, was]) => document.querySelector(sel)?.getAttribute('aria-checked') !== was, [selector, before]);
+};
 
 async function join(u, { expectWaiting = false } = {}) {
   await u.page.goto(`${BASE}/${CODE}?debug=true`);
@@ -827,20 +827,17 @@ check('The toast’s Unmute turns Priya’s mic on', unmuteAction && (await wait
 check('Ravi still can’t unmute', await c.page.evaluate(() => !window.meeting.canUnmute));
 
 // Let people unmute again.
-await expandHostControls(a);
-await click(a, '[data-testid="feature-selfUnmute"]');
+await flipHostSwitch(a, 'feature-selfUnmute');
 check('Ravi can unmute again', await waitFor(c, () => window.meeting.canUnmute && !document.querySelector('[data-testid="mic-locked"]')));
 check('Ravi is told he can unmute again', await toastWith(c, 'You can unmute yourself again'));
 
 // Chat on, reactions off.
-await expandHostControls(a);
-await click(a, '[data-testid="feature-chat"]');
+await flipHostSwitch(a, 'feature-chat');
 check('Chat turns on for Ravi', await waitFor(c, () => window.meeting.canChat));
 await click(c, '[data-testid="control-chat"]');
 check('Ravi gets the composer back', await waitFor(c, () => !!document.querySelector('[data-testid="chat-input"]')));
 await click(c, '[data-testid="control-chat"]');
-await expandHostControls(a);
-await click(a, '[data-testid="feature-reactions"]');
+await flipHostSwitch(a, 'feature-reactions');
 check('Reactions off: Ravi’s reaction button is turned off', await waitFor(c, () => document.querySelector('[data-testid="control-react"]')?.disabled === true));
 check(
   'The SDK refuses a reaction with reactions off',
@@ -851,8 +848,7 @@ check(
     ),
   )) === 'forbidden 21102',
 );
-await expandHostControls(a);
-await click(a, '[data-testid="feature-reactions"]');
+await flipHostSwitch(a, 'feature-reactions');
 check('Reactions back on', await waitFor(c, () => document.querySelector('[data-testid="control-react"]')?.disabled === false));
 
 // ---- host controls 3: turn off chat for one person, ask to turn on camera
@@ -1025,8 +1021,7 @@ if (raviShare === 'ok') {
   check('Ravi can share again after a host stopped it', reshare === 'ok', reshare);
   check('Priya sees Ravi’s new share', await waitFor(b, () => !!document.querySelector('[data-testid="tile-screen"]')));
   await openPeople();
-  await expandHostControls(a);
-  await click(a, '[data-testid="feature-screenShare"]');
+  await flipHostSwitch(a, 'feature-screenShare');
   check('Only hosts may share now: Ravi’s share stops', await waitFor(c, () => !window.meeting.isScreenSharing && !window.meeting.canShareScreen));
   check('Ravi is told only hosts can share now', await toastWith(c, 'Only hosts can share now'));
 }

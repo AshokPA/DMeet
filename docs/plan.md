@@ -125,7 +125,7 @@ The backend and database design for all of this (accounts, companies, participan
 - **Environments:** `apps/web/.env.development` (local) and `.env.production` (deploy, and the single source of the domain).
 - **Tests:**
   - `npm run test:web`: the React app, across three browsers, with screenshots in both themes and both languages.
-  - `npm run test:e2e`: the reference app, 37 checks (meetings made through the API). Failures now come from Chrome's fake camera stalling, which is not a DMeet bug.
+  - `npm run test:e2e`: the reference app, 37 checks (meetings made through the API). Since 2026-12-17 all browser tests use a video file as Chrome's camera (`tests/e2e/lib/chrome.mjs`), because Chrome's built-in one broke when several browsers ran at once. A failed video check is now a real failure.
 - **Backend, delivery phases 0, 2 and 3 of [backend/plan.md §14](backend/plan.md#14-delivery-plan)** (phase 1 in part), 2026-12-05:
   - **Phase 0:** PostgreSQL 18 + Drizzle (`packages/db`, 15 tables, migrations), Valkey + BullMQ, `services/api` (Fastify, port 4100, `/api/v1`), `services/worker`, `packages/contracts` (zod shapes, roles, meeting options, event records), `packages/api-client`. Deploy installs PostgreSQL and Valkey, runs migrations, and adds `dmeet-api` and `dmeet-worker`; Caddy routes `/api/*`.
   - **Accounts and companies (part of phase 1):** register, sign in, refresh-token rotation, a personal workspace or a company, invitations by link, roles (owner, admin, member, guest; replaced by the role model of 2026-12-09) and platform admin, deactivation, a devices list, the audit log.

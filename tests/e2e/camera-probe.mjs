@@ -1,13 +1,9 @@
-// Fake-camera probe, no DMeet server involved: three headless browsers capture at once and print the video width.
-// width 2 = Chrome's fake camera stalled (test environment issue). Usage: npm run probe -w dmeet-e2e
-import puppeteer from 'puppeteer-core';
+// Camera probe, no DMeet server involved: three headless browsers use the test camera at once and print the
+// video width. Anything but 1280 means the test camera is broken, not DMeet. Usage: npm run probe -w dmeet-e2e
+import { launchChrome } from './lib/chrome.mjs';
 const variant = process.argv[2] || 'sdk';
 async function probe(i) {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    headless: 'new',
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
-  });
+  const browser = await launchChrome();
   const page = await browser.newPage();
   await page.goto('http://localhost:3000/?probe');
   const r = await page.evaluate(async (variant) => {
