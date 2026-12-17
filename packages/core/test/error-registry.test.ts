@@ -40,7 +40,13 @@ const WIRE_AND_SDK_CODES = [
 const API_CLIENT_CODES = ['unauthorized', 'network-error'];
 
 /** Ids kept as one on purpose, so nobody can learn what exists (see their JSDoc). Never split them. */
-const MERGED_ON_PURPOSE = { 10005: 'WRONG_EMAIL_OR_PASSWORD', 12001: 'MEETING_NOT_FOUND', 13002: 'SESSION_NOT_FOUND', 20102: 'JOIN_TICKET_INVALID' };
+const MERGED_ON_PURPOSE = {
+  10005: 'WRONG_EMAIL_OR_PASSWORD',
+  10108: 'PASSWORD_RESET_LINK_INVALID',
+  12001: 'MEETING_NOT_FOUND',
+  13002: 'SESSION_NOT_FOUND',
+  20102: 'JOIN_TICKET_INVALID',
+};
 
 const placeholders = (message: string) => [...message.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
 

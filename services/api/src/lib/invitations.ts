@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
-import type { FastifyRequest } from 'fastify';
-import { legacyRole, type InvitationDto } from '@dmeet/contracts';
-import { orgInvitations, orgMembers, organizations } from '@dmeet/db';
+import type { FastifyBaseLogger } from 'fastify';
+import { emailLocale, legacyRole, mailWorks, type InvitationDto } from '@dmeet/contracts';
+import { orgInvitations, orgMembers, organizations, users, type Db } from '@dmeet/db';
 import { config } from '../config.js';
 import { builtInRole, roleOrEmployee, roleRef, type RoleRow } from './company.js';
 import { randomToken, sha256 } from './crypto.js';
@@ -9,7 +9,8 @@ import { COMPANY_ALREADY_HAS_SUPER_ADMIN, INVITATION_NO_LONGER_VALID } from '@dm
 import { ApiError } from './errors.js';
 import type { Tx } from './personal-workspace.js';
 import { invitationExpiresAt, invitationStatus } from './registration.js';
-import type { EmailJob, Valkey } from './valkey.js';
+import { readMailStatus } from './mail-status.js';
+import type { Valkey } from './valkey.js';
 
 export type InvitationRow = typeof orgInvitations.$inferSelect;
 
@@ -65,9 +66,43 @@ export async function createInvitation(
   return { row: row!, link: `${config.publicWebUrl}/invite/${token}`, replaced };
 }
 
-/** Queues the invitation email (logged only until there is a provider). The link is returned to copy either way. */
-export async function queueInvitationEmail(valkey: Valkey, req: FastifyRequest, job: EmailJob) {
-  await valkey.emailQueue.add(job.template, job).catch((err: Error) => req.log.warn({ err: err.message, template: job.template }, 'could not queue the invitation email'));
+/** Invitation emails a company may send in a day: one company can't use up the mailbox for everyone. */
+const EMAILS_PER_COMPANY = 100;
+
+/**
+ * Emails an invitation, in the invited person's language if they have an account, otherwise the
+ * inviter's. False when it wasn't: email isn't working, or the company sent 100 today. The link is
+ * returned to copy either way.
+ */
+export async function emailInvitation(
+  { db, valkey, log }: { db: Db; valkey: Valkey; log: FastifyBaseLogger },
+  input: { row: InvitationRow; link: string; orgName: string; inviter: { displayName: string; locale: string }; role?: string },
+): Promise<boolean> {
+  const { row } = input;
+  if (!mailWorks((await readMailStatus(valkey, log))?.state)) return false;
+  try {
+    const key = `dmeet:mail:company:${row.orgId}`;
+    const results = await valkey.redis
+      .multi()
+      .incr(key)
+      .expire(key, 24 * 60 * 60, 'NX')
+      .exec();
+    if (Number(results?.[0]?.[1]) > EMAILS_PER_COMPANY) {
+      log.info({ org: row.orgId }, 'the company sent its invitation emails for today');
+      return false;
+    }
+  } catch (err) {
+    log.warn({ err: (err as Error).message }, 'invitation emails could not be counted');
+    return false;
+  }
+  const [account] = await db.select({ locale: users.locale }).from(users).where(eq(users.email, row.email));
+  return valkey.queueEmail({
+    template: row.grantsOwner ? 'owner-invitation' : 'invitation',
+    to: row.email,
+    locale: emailLocale.catch('en').parse(account?.locale ?? input.inviter.locale),
+    expiresAt: row.expiresAt.toISOString(),
+    params: { link: input.link, orgName: input.orgName, inviterName: input.inviter.displayName, ...(input.role ? { role: input.role } : {}) },
+  });
 }
 
 /**

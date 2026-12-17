@@ -6,18 +6,22 @@ import {
   type AcceptInvitationRequest,
   type AuditEntryDto,
   type AuthResponse,
+  type ChangePasswordRequest,
   type CreateCompanyRequest,
   type CreateMeetingRequest,
   type CreateRoleRequest,
   type DeviceSessionDto,
+  type EmailStatusDto,
   type MeetingView,
   type OwnerInvitationCreatedDto,
   type OwnerInvitationRequest,
   type PlatformCompanyCreatedDto,
   type RegistrationOptionsDto,
+  type ResetPasswordRequest,
   type RoleDto,
   type TransferOwnerRequest,
   type UpdateRoleRequest,
+  type ForgotPasswordRequest,
   type InvitationDto,
   type InvitationPreviewDto,
   type InviteRequest,
@@ -149,10 +153,17 @@ export class ApiClient {
     }
   }
 
+  /** Emails a reset link if the email has an account. The answer is the same either way. Code `service-unavailable` when email doesn't work. */
+  forgotPassword = (body: ForgotPasswordRequest) => this.call<void>('POST', '/auth/password/forgot', { body, auth: false });
+  /** Sets a new password with the token from the link, and signs out every device. Sign in with it next. */
+  resetPassword = (body: ResetPasswordRequest) => this.call<void>('POST', '/auth/password/reset', { body, auth: false });
+
   // ---------------------------------------------------------------- me
 
   me = () => this.call<MeResponse>('GET', '/me');
   updateMe = (body: UpdateMeRequest) => this.call<MeResponse>('PATCH', '/me', { body });
+  /** Needs the current password. Every other device is signed out; this one stays signed in. */
+  changePassword = (body: ChangePasswordRequest) => this.call<void>('POST', '/me/password', { body });
   async switchOrg(orgId: string): Promise<AuthResponse> {
     return this.accept(await this.call<AuthResponse>('POST', '/session/org', { body: { orgId } }));
   }
@@ -193,6 +204,9 @@ export class ApiClient {
   /** A new Super admin link (the email may change) for a company nobody has joined yet. */
   sendOwnerInvitation = (orgId: string, body: OwnerInvitationRequest) => this.call<OwnerInvitationCreatedDto>('POST', `/platform/companies/${orgId}/owner-invitation`, { body });
   revokeOwnerInvitation = (orgId: string) => this.call<void>('DELETE', `/platform/companies/${orgId}/owner-invitation`);
+
+  /** Whether the server can send email, and how much of the mailbox's daily limit is used. */
+  emailStatus = () => this.call<EmailStatusDto>('GET', '/platform/email-status');
 
   // ---------------------------------------------------------------- roles (the active company)
 
@@ -315,7 +329,7 @@ export class ApiClient {
       this.expiresAt = 1;
       if (await this.refresh()) return this.call<T>(method, path, { ...opts, retried: true });
     }
-    if (res.status === 204) return undefined as T;
+    if (res.status === 204 || res.status === 202) return undefined as T;
     if (opts.text && res.ok) return (await res.text()) as T;
     const json = (await res.json().catch(() => null)) as T | ApiErrorBody | null;
     if (!res.ok) {

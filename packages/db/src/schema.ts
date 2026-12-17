@@ -76,6 +76,27 @@ export const authSessions = pgTable(
   (t) => [index('auth_sessions_user_idx').on(t.userId), index('auth_sessions_prev_idx').on(t.previousTokenHash), index('auth_sessions_expires_idx').on(t.expiresAt)],
 );
 
+/**
+ * One-time links sent by email. One row per person and purpose: a newer link replaces the older one, and
+ * using it deletes the row. Deleted a day after it expires.
+ */
+export const verificationTokens = pgTable(
+  'verification_tokens',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** reset_password (later: verify_email) */
+    purpose: text('purpose').notNull(),
+    /** sha256 of the token in the link; the token itself is never stored. */
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: ts('expires_at').notNull(),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex('verification_tokens_user_purpose_uq').on(t.userId, t.purpose), index('verification_tokens_expires_idx').on(t.expiresAt)],
+);
+
 export interface OrgSettings {
   meetingDefaults?: Record<string, unknown>;
 }
@@ -146,7 +167,7 @@ export const orgMembers = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    /** Legacy (owner | admin | member | guest): no longer read; dropped in a later migration (0005). */
+    /** Legacy (owner | admin | member | guest): no longer read; dropped in a later migration (0006). */
     role: text('role'),
     /** The member's role. Null only for a personal workspace's person. */
     roleId: uuid('role_id').references(() => orgRoles.id, { onDelete: 'restrict' }),
@@ -173,7 +194,7 @@ export const orgInvitations = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     email: citext('email').notNull(),
-    /** Legacy: no longer read; dropped in a later migration (0005). */
+    /** Legacy: no longer read; dropped in a later migration (0006). */
     role: text('role'),
     roleId: uuid('role_id').references(() => orgRoles.id, { onDelete: 'restrict' }),
     invitedByMemberId: uuid('invited_by_member_id'),
@@ -203,7 +224,7 @@ export const orgInvitations = pgTable(
 
 /**
  * Work email domains a company listed for "Ask to join". Retired with invite-only registration
- * (docs/designs/invite-only-registration.md): nothing reads or writes it; dropped in a later migration (0005).
+ * (docs/designs/invite-only-registration.md): nothing reads or writes it; dropped in a later migration (0006).
  */
 export const orgDomains = pgTable(
   'org_domains',
@@ -225,7 +246,7 @@ export const orgDomains = pgTable(
   (t) => [uniqueIndex('org_domains_org_domain_uq').on(t.orgId, t.domain), index('org_domains_domain_idx').on(t.domain)],
 );
 
-/** "Ask to join" requests. Retired like org_domains: no longer used; dropped in a later migration (0005). */
+/** "Ask to join" requests. Retired like org_domains: no longer used; dropped in a later migration (0006). */
 export const orgJoinRequests = pgTable(
   'org_join_requests',
   {

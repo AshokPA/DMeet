@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { loginSchema, registerSchema, type AuthResponse, type RegistrationOptionsDto } from '@dmeet/contracts';
+import { loginSchema, mailWorks, registerSchema, type AuthResponse, type RegistrationOptionsDto } from '@dmeet/contracts';
 import { authAccounts, authSessions, orgInvitations, users } from '@dmeet/db';
 import type { Deps } from '../app.js';
 import { config } from '../config.js';
@@ -10,20 +10,23 @@ import { fakeVerify, hashPassword, sha256, verifyPassword } from '../lib/crypto.
 import { ACCOUNT_DEACTIVATED, ACCOUNT_EXISTS, ACCOUNT_NOT_ACTIVE, WRONG_EMAIL_OR_PASSWORD } from '@dmeet/core/errors';
 import { ApiError, parse } from '../lib/errors.js';
 import { joinWithInvitation } from '../lib/invitations.js';
+import { readMailStatus } from '../lib/mail-status.js';
 import { meResponse, memberships, pickOrg } from '../lib/me.js';
 import { pgCode, UNIQUE_VIOLATION } from '../lib/org-scope.js';
+import { clearPasswordTries, countPasswordTry } from '../lib/password-tries.js';
+import { assertUncommonPassword, holdCheckedPassword, passwordAccount } from '../lib/passwords.js';
 import { ensurePersonalWorkspace } from '../lib/personal-workspace.js';
 import { registrationDecision } from '../lib/registration.js';
 
 const authLimit = { rateLimit: { max: 10, timeWindow: '1 minute' } };
 const accountExists = () => new ApiError(ACCOUNT_EXISTS);
 
-export async function authRoutes(app: FastifyInstance, { db }: Deps) {
-  /** Public: whether an account can be made without an invitation (the sign-up page shows "invitation needed"). */
+export async function authRoutes(app: FastifyInstance, { db, valkey }: Deps) {
+  /** Public: whether an account can be made without an invitation (the sign-up page shows "invitation needed"), and whether email works. */
   app.get(
     '/auth/options',
     { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
-    async () => ({ registration: config.registrationMode }) satisfies RegistrationOptionsDto,
+    async (req) => ({ registration: config.registrationMode, email: mailWorks((await readMailStatus(valkey, req.log))?.state) }) satisfies RegistrationOptionsDto,
   );
 
   /**
@@ -40,12 +43,14 @@ export async function authRoutes(app: FastifyInstance, { db }: Deps) {
     const exists = await db.query.users.findFirst({ where: eq(users.email, body.email), columns: { id: true } });
     if (exists) throw accountExists();
 
+    assertUncommonPassword(body.password, body.email);
+
     const passwordHash = await hashPassword(body.password);
     const { user, orgId, joined } = await db
       .transaction(async (tx) => {
         const [user] = await tx
           .insert(users)
-          .values({ email: body.email, displayName: body.displayName, emailVerifiedAt: invitation ? new Date() : null })
+          .values({ email: body.email, displayName: body.displayName, emailVerifiedAt: invitation ? new Date() : null, locale: body.locale })
           .returning();
         await tx.insert(authAccounts).values({ userId: user!.id, provider: 'password', providerAccountId: body.email, passwordHash });
         // Everyone gets a personal workspace (their personal room lives there).
@@ -72,16 +77,22 @@ export async function authRoutes(app: FastifyInstance, { db }: Deps) {
 
   app.post('/auth/login', { config: authLimit }, async (req, reply) => {
     const body = parse(loginSchema, req.body);
+    const tries = { valkey, req, email: body.email };
+    await countPasswordTry(tries);
     const user = await db.query.users.findFirst({ where: eq(users.email, body.email) });
-    const account = user ? await db.query.authAccounts.findFirst({ where: and(eq(authAccounts.userId, user.id), eq(authAccounts.provider, 'password')) }) : null;
-    const ok = account?.passwordHash ? await verifyPassword(account.passwordHash, body.password) : await fakeVerify();
+    const account = user ? await passwordAccount(db, user.id) : null;
+    const ok = account ? await verifyPassword(account.passwordHash, body.password) : await fakeVerify();
     // One answer for both, so nobody can find out which emails have an account; the log says which.
-    if (!user || !ok) throw new ApiError(WRONG_EMAIL_OR_PASSWORD, { cause: user ? 'wrong password' : 'unknown email' });
+    if (!user || !account || !ok) throw new ApiError(WRONG_EMAIL_OR_PASSWORD, { cause: user ? 'wrong password' : 'unknown email' });
+    await clearPasswordTries(tries);
     if (user.status !== 'active') throw new ApiError(ACCOUNT_DEACTIVATED);
 
     const orgId = pickOrg(await memberships(db, user.id), user.lastActiveOrgId);
-    const [updated] = await db.update(users).set({ lastLoginAt: new Date(), lastActiveOrgId: orgId }).where(eq(users.id, user.id)).returning();
-    const session = await createSession(db, req, user.id, orgId);
+    const { updated, session } = await db.transaction(async (tx) => {
+      await holdCheckedPassword(tx, account);
+      const [updated] = await tx.update(users).set({ lastLoginAt: new Date(), lastActiveOrgId: orgId }).where(eq(users.id, user.id)).returning();
+      return { updated, session: await createSession(tx, req, user.id, orgId) };
+    });
     setRefreshCookie(reply, session.refreshToken);
     await audit(db, req, { orgId, actorUserId: user.id, action: 'user.signed_in', targetType: 'user', targetId: user.id });
     const token = await signAccessToken(user.id, session.sessionId, orgId);

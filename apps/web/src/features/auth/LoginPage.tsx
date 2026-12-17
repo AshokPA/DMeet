@@ -73,6 +73,11 @@ export function LoginPage({ redirect, invite }: { redirect?: string; invite?: st
           required
           data-testid="login-password"
         />
+        <div className="text-end">
+          <Link to="/forgot-password" state={{ email: email.trim() || undefined }} className="text-sm font-semibold text-primary hover:underline" data-testid="forgot-link">
+            {t('forgot.link')}
+          </Link>
+        </div>
         {error !== null && <FormError error={error} />}
         <Button type="submit" size="lg" fullWidth startIcon={LogIn} loading={busy} disabled={!email || !password} data-testid="login-submit">
           {t('auth.signIn')}

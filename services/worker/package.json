@@ -6,9 +6,10 @@
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch --env-file-if-exists=.env.local src/index.ts",
     "build": "tsup",
     "start": "node dist/index.js",
+    "mail-test": "tsx --env-file-if-exists=.env.local scripts/mail-test.ts",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
@@ -19,6 +20,7 @@
     "bullmq": "^6.7.12",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^6.1.1",
+    "nodemailer": "^10.6.7",
     "pino": "^10.4.0",
     "pino-pretty": "^13.2.0",
     "postgres": "^4.2.0",
@@ -28,7 +30,9 @@
   "devDependencies": {
     "@dmeet/contracts": "*",
     "@dmeet/db": "*",
+    "@dmeet/i18n": "*",
     "@types/node": "^26.6.11",
+    "smtp-server": "^3.22.0",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"

@@ -71,6 +71,7 @@ export { useStageSpeaker } from './hooks/use-stage-speaker';
 export { useErrorMessage } from './hooks/use-error-message';
 export { useErrorDetails, errorReference, type ErrorDetails } from './hooks/use-error-details';
 export { useFormat } from './hooks/use-format';
+export { useSyncLanguage } from './hooks/use-sync-language';
 export { useNow } from './hooks/use-now';
 export { useDebouncedValue } from './hooks/use-debounced-value';
 export { useMeetingAccess, accessStatus, type MeetingAccess, type JoinAccess, type AccessStatus, type PreviewResult } from './hooks/use-meeting-access';

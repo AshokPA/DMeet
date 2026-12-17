@@ -1,6 +1,14 @@
 import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { createCompanySchema, ownerInvitationSchema, pageQuery, type OwnerInvitationCreatedDto, type PlatformCompanyCreatedDto, type PlatformOrgDto } from '@dmeet/contracts';
+import {
+  createCompanySchema,
+  ownerInvitationSchema,
+  pageQuery,
+  type EmailStatusDto,
+  type OwnerInvitationCreatedDto,
+  type PlatformCompanyCreatedDto,
+  type PlatformOrgDto,
+} from '@dmeet/contracts';
 import { meetings, orgInvitations, orgMembers, organizations, users } from '@dmeet/db';
 import type { Deps } from '../app.js';
 import { audit } from '../lib/audit.js';
@@ -9,7 +17,8 @@ import { builtInRole, createCompany } from '../lib/company.js';
 import { COMPANY_ALREADY_HAS_PEOPLE, COMPANY_NOT_FOUND, INVITATION_NOT_FOUND, OWNER_LINK_SENT_MEANWHILE } from '@dmeet/core/errors';
 import { ApiError, parse } from '../lib/errors.js';
 import { idempotencyKey, idempotent } from '../lib/idempotency.js';
-import { createInvitation, invitationDto, queueInvitationEmail } from '../lib/invitations.js';
+import { createInvitation, invitationDto, emailInvitation } from '../lib/invitations.js';
+import { readMailStatus } from '../lib/mail-status.js';
 import { perUserLimit, pgCode, UNIQUE_VIOLATION } from '../lib/org-scope.js';
 import { cursorText, decodeCursor, keysetCursor, olderThan, toPage } from '../lib/page.js';
 import type { Tx } from '../lib/personal-workspace.js';
@@ -55,6 +64,19 @@ export async function platformRoutes(app: FastifyInstance, deps: Deps) {
     );
   });
 
+  /** Whether the server can send email (the Platform page shows a banner when it can't). */
+  app.get('/platform/email-status', async (req) => {
+    requirePermission(req, 'platform.manage');
+    const status = await readMailStatus(deps.valkey, req.log);
+    return {
+      state: status?.state ?? 'stopped',
+      since: status?.since ?? null,
+      sentLast24h: status?.sentLast24h ?? 0,
+      dailyLimit: status?.dailyLimit ?? 0,
+      waiting: status?.waiting ?? 0,
+    } satisfies EmailStatusDto;
+  });
+
   /**
    * A new company, with nobody in it yet, and its Super admin invitation (48 hours). Whoever accepts
    * takes the owner seat. Send an Idempotency-Key: a retry returns the same company (with no link).
@@ -71,11 +93,7 @@ export async function platformRoutes(app: FastifyInstance, deps: Deps) {
           const invite = await createInvitation(tx, { orgId: org.id, email: body.ownerEmail, role: admin, grantsOwner: true, invitedByUserId: auth.user.id });
           return { org, ...invite };
         });
-        await queueInvitationEmail(deps.valkey, req, {
-          to: body.ownerEmail,
-          template: 'owner-invitation',
-          params: { link: created.link, orgName: created.org.name, inviterName: auth.user.displayName },
-        });
+        const emailed = await emailInvitation({ db, valkey: deps.valkey, log: req.log }, { row: created.row, link: created.link, orgName: created.org.name, inviter: auth.user });
         await audit(db, req, {
           orgId: created.org.id,
           actorUserId: auth.user.id,
@@ -85,13 +103,13 @@ export async function platformRoutes(app: FastifyInstance, deps: Deps) {
           metadata: { name: body.name, ownerEmail: body.ownerEmail },
         });
         const [org] = await platformOrgs([created.org]);
-        return { id: created.org.id, value: { org: org!, link: created.link } satisfies PlatformCompanyCreatedDto };
+        return { id: created.org.id, value: { org: org!, link: created.link, emailed } satisfies PlatformCompanyCreatedDto };
       },
       async (id): Promise<PlatformCompanyCreatedDto> => {
         const row = await db.query.organizations.findFirst({ where: eq(organizations.id, id) });
         if (!row) throw new ApiError(COMPANY_NOT_FOUND);
         const [org] = await platformOrgs([row]);
-        return { org: org!, link: null };
+        return { org: org!, link: null, emailed: false };
       },
     );
     return reply.code(201).send(result);
@@ -113,11 +131,7 @@ export async function platformRoutes(app: FastifyInstance, deps: Deps) {
         // Two staff members sending at once: the partial unique index lets one win.
         throw pgCode(err) === UNIQUE_VIOLATION ? new ApiError(OWNER_LINK_SENT_MEANWHILE) : err;
       });
-    await queueInvitationEmail(deps.valkey, req, {
-      to: body.email,
-      template: 'owner-invitation',
-      params: { link: result.link, orgName: result.org.name, inviterName: auth.user.displayName },
-    });
+    const emailed = await emailInvitation({ db, valkey: deps.valkey, log: req.log }, { row: result.row, link: result.link, orgName: result.org.name, inviter: auth.user });
     const previous = result.replaced.find((r) => r.grantsOwner);
     await audit(db, req, {
       orgId: result.org.id,
@@ -127,7 +141,7 @@ export async function platformRoutes(app: FastifyInstance, deps: Deps) {
       targetId: result.row.id,
       metadata: { email: body.email, previousEmail: previous?.email ?? null },
     });
-    return reply.code(201).send({ invitation: invitationDto(result.row, result.admin, auth.user.displayName), link: result.link } satisfies OwnerInvitationCreatedDto);
+    return reply.code(201).send({ invitation: invitationDto(result.row, result.admin, auth.user.displayName), link: result.link, emailed } satisfies OwnerInvitationCreatedDto);
   });
 
   /** Withdraw the Super admin invitation of a company nobody has joined yet. */

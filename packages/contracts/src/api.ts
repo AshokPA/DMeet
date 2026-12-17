@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { CompanyPermission, LegacyOrgRole, Permission, PlatformRole } from './roles.js';
 import { COMPANY_PERMISSIONS } from './roles.js';
 import type { Confidence, IncidentCause, IncidentType, LeaveReason, ParticipantKind, RtcEventSource, RtcEventType, RtcRole, RtcSeverity, SessionEndReason } from './rtc.js';
+import { emailLocale } from './email.js';
 import { meetingSettingsPatchSchema, type MeetingSettings, type MeetingSettingsPatch } from './settings.js';
 
 /** REST API v1, served under /api/v1. Errors are `{ error: { code, message, errorId, ref, params? } }` (ApiErrorBody). */
@@ -30,6 +31,8 @@ export const API_ERROR_CODES = [
   'password-wrong',
   /** Accounts are made only from an invitation link (403). */
   'invitation-required',
+  /** A part of DMeet isn't working or isn't set up right now, like email (503). */
+  'service-unavailable',
   'internal-error',
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
@@ -46,7 +49,17 @@ export interface ApiErrorBody {
 
 const email = z.string().trim().toLowerCase().email().max(254);
 const displayName = z.string().trim().min(1).max(60);
-const password = z.string().min(8, 'Use at least 8 characters.').max(128);
+
+/** Fewest characters in a new password. Older, shorter passwords keep working until they are changed. */
+export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MAX_LENGTH = 128;
+/**
+ * The one rule for a new password, at sign-up, change and reset: only a length (any characters, no
+ * composition rules). The API also refuses common ones (PASSWORD_TOO_COMMON).
+ */
+export const newPassword = z.string().min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters.`).max(PASSWORD_MAX_LENGTH);
+/** A password someone already has, however short, so accounts older than the rule above still work. */
+const currentPassword = z.string().min(1).max(PASSWORD_MAX_LENGTH);
 
 const companyName = z.string().trim().min(2).max(80);
 const inviteToken = z.string().min(20).max(200);
@@ -59,11 +72,13 @@ const inviteToken = z.string().min(20).max(200);
 export const registerSchema = z.object({
   displayName,
   email,
-  password,
+  password: newPassword,
   /** Only with a Super admin invitation: the company name, confirmed or edited. Anything else is `invalid-request`. */
   companyName: companyName.optional(),
   /** The invitation this account is made from. */
   inviteToken: inviteToken.optional(),
+  /** The language of the page: the account's language, for its emails. */
+  locale: emailLocale.optional(),
 });
 export type RegisterRequest = z.infer<typeof registerSchema>;
 
@@ -71,12 +86,24 @@ export type RegisterRequest = z.infer<typeof registerSchema>;
 export const acceptInvitationSchema = z.object({ companyName: companyName.optional() });
 export type AcceptInvitationRequest = z.infer<typeof acceptInvitationSchema>;
 
-export const loginSchema = z.object({ email, password: z.string().min(1).max(128) });
+export const loginSchema = z.object({ email, password: currentPassword });
 export type LoginRequest = z.infer<typeof loginSchema>;
+
+/** `POST /me/password`: needs the current password; every other device is signed out. */
+export const changePasswordSchema = z.object({ currentPassword, newPassword });
+export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;
+
+/** `POST /auth/password/forgot`: always 202, whether or not the email has an account. `locale` is the email's language. */
+export const forgotPasswordSchema = z.object({ email, locale: emailLocale.optional() });
+export type ForgotPasswordRequest = z.infer<typeof forgotPasswordSchema>;
+
+/** `POST /auth/password/reset`: the token from the emailed link. It works once. */
+export const resetPasswordSchema = z.object({ token: z.string().min(20).max(200), newPassword });
+export type ResetPasswordRequest = z.infer<typeof resetPasswordSchema>;
 
 export const updateMeSchema = z.object({
   displayName: displayName.optional(),
-  locale: z.enum(['en', 'ar']).optional(),
+  locale: emailLocale.optional(),
   timezone: z.string().max(64).optional(),
 });
 export type UpdateMeRequest = z.infer<typeof updateMeSchema>;
@@ -148,7 +175,7 @@ export type UpdateRoleRequest = z.infer<typeof updateRoleSchema>;
 export const deleteRoleQuery = z.object({ reassignTo: z.string().uuid().optional() });
 
 /** Give your Super admin seat to an Admin; you stay an Admin. */
-export const transferOwnerSchema = z.object({ memberId: z.string().uuid(), password: z.string().min(1).max(128) });
+export const transferOwnerSchema = z.object({ memberId: z.string().uuid(), password: currentPassword });
 export type TransferOwnerRequest = z.infer<typeof transferOwnerSchema>;
 
 /** Most invitees on one meeting (the `maxParticipants` ceiling). */
@@ -386,6 +413,8 @@ export interface InvitationDto {
   createdAt: string;
   /** Only in the response that creates (or resends) it: the link to send. */
   link?: string;
+  /** Only with `link`: the invitation is also on its way by email. Otherwise someone has to send the link. */
+  emailed?: boolean;
 }
 
 export interface InvitationPreviewDto {
@@ -403,6 +432,8 @@ export interface InvitationPreviewDto {
 /** Whether people can make an account without an invitation (`open`, self-hosted installs only). */
 export interface RegistrationOptionsDto {
   registration: 'invite' | 'open';
+  /** Email works, so a forgotten password can be reset with it. */
+  email: boolean;
 }
 
 export interface CohostDto {
@@ -642,10 +673,14 @@ export interface PlatformOrgDto {
 export interface PlatformCompanyCreatedDto {
   org: PlatformOrgDto;
   link: string | null;
+  /** The invitation is also on its way by email. */
+  emailed: boolean;
 }
 
 /** `POST /platform/companies/:orgId/owner-invitation`: the new link, shown once. */
 export interface OwnerInvitationCreatedDto {
   invitation: InvitationDto;
   link: string;
+  /** The invitation is also on its way by email. */
+  emailed: boolean;
 }

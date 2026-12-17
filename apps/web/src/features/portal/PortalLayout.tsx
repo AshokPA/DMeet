@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, Navigate, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { LogOut, Menu as MenuIcon, UserRound, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { membershipLabel, portalPages, useApi, useAuth, useRunAction, useSwitchOrg, type PortalPage } from '@dmeet/shared';
@@ -21,8 +21,20 @@ export function PortalLayout() {
       </div>
     );
   }
-  if (status === 'signed-out') return <Navigate to="/login" search={{ redirect: location.href }} replace />;
+  if (status === 'signed-out') return <ToSignIn from={location.href} />;
   return <PortalShell />;
+}
+
+/**
+ * Goes to the sign-in page once. While that page loads, the address is already /login?redirect=… and
+ * this is still shown: <Navigate> would redirect again on every render, each time around the last one,
+ * and freeze the page.
+ */
+function ToSignIn({ from }: { from: string }) {
+  const navigate = useNavigate();
+  const first = useRef(from);
+  useEffect(() => void navigate({ to: '/login', search: { redirect: first.current }, replace: true }), [navigate]);
+  return null;
 }
 
 function PortalShell() {

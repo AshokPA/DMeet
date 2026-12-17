@@ -1,4 +1,4 @@
--- Migration 0005 (NEXT RELEASE, not applied yet; 0004 is invite_only): drops the old fixed-role columns
+-- Migration 0006 (NEXT RELEASE, not applied yet; 0005 is password_reset): drops the old fixed-role columns
 -- that 0003 made nullable and stopped reading, and the "Ask to join" tables that invite-only
 -- registration retired (org_domains, org_join_requests). It lives outside packages/db/drizzle on purpose, so `npm run db:migrate`
 -- doesn't apply it: until it runs, the previous release can still be rolled back.

@@ -9,6 +9,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsup",
     "start": "node dist/index.js",
+    "reset-link": "tsx src/scripts/reset-link.ts",
     "create-account": "tsx src/scripts/create-account.ts",
     "grant-admin": "tsx src/scripts/grant-admin.ts",
     "set-company-owner": "tsx src/scripts/set-company-owner.ts",

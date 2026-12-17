@@ -4,6 +4,8 @@ import * as schema from './schema.js';
 
 export * as schema from './schema.js';
 export * from './schema.js';
+export { createResetToken, deleteResetToken, findResetToken, RESET_LINK_MINUTES, resetLink, resettableAccount, takeResetToken } from './tokens.js';
+export { safeError, type SafeError } from './safe-error.js';
 
 export type Db = PostgresJsDatabase<typeof schema>;
 

@@ -43,6 +43,22 @@ Accounts are made only from invitation links, so on a fresh database make the fi
 
 If a company has lost its Super admin (its Company page shows a "no Super admin" banner), put a member back in the seat: `npm run set-company-owner -w @dmeet/api -- <company-slug> person@example.com --reason "why"`. The person must already be in the company; they become an active Admin with the seat, and the audit log records it with the reason.
 
+### Email on a laptop
+
+Without any setup, emails aren't sent: the worker prints each one's address and link in its terminal, so you can open a reset or invitation link from there. This happens only on a developer machine.
+
+To see the real emails, run `npm run dev:mail` (a mail server on localhost:1025 that prints what it gets and delivers nothing), put this in `services/worker/.env.local`, and start the worker again:
+
+```
+SMTP_HOST=localhost
+SMTP_PORT=1025
+MAIL_FROM=dmeet@example.test
+```
+
+To send through a real mailbox instead, use the settings from [deploy/README.md](../deploy/README.md#email) in the same file, then `npm run mail-test -w @dmeet/worker -- <your address>`. Git ignores `.env.local`, and the deploy leaves it out. Never put the password anywhere else.
+
+If someone can't get a reset email, make a link by hand: `npm run reset-link -w @dmeet/api -- person@example.com` (works once, for an hour, and is recorded in the audit log).
+
 ## Overview
 
 | Part | Runs in | Port | Location |

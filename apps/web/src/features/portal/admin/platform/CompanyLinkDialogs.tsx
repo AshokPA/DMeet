@@ -7,8 +7,8 @@ import { Button, Dialog, TextField } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { useCopy } from '@/hooks/use-copy';
 
-/** The Super admin link, shown once: staff copy it (email sending isn't set up yet). */
-function OwnerLink({ link, onClose }: { link: string; onClose: () => void }) {
+/** The Super admin link, shown once: staff can copy it, and must when it isn't emailed. */
+function OwnerLink({ link, emailed, onClose }: { link: string; emailed?: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const { copy, copied } = useCopy();
   return (
@@ -19,7 +19,7 @@ function OwnerLink({ link, onClose }: { link: string; onClose: () => void }) {
         readOnly
         dir="ltr"
         onFocus={(e) => e.target.select()}
-        hint={t('platform.linkCaption')}
+        hint={t(emailed ? 'members.linkEmailed' : 'members.linkNotEmailed')}
         data-testid="platform-invite-link"
       />
       <div className="flex justify-end gap-2">
@@ -55,7 +55,7 @@ export function NewCompanyDialog({ open, onClose }: { open: boolean; onClose: ()
   return (
     <Dialog open={open} onClose={close} title={t('platform.newCompany')} description={t('platform.newCompanyText')}>
       {create.data?.link ? (
-        <OwnerLink link={create.data.link} onClose={close} />
+        <OwnerLink link={create.data.link} emailed={create.data.emailed} onClose={close} />
       ) : (
         <form onSubmit={submit} className="space-y-4" noValidate>
           <TextField label={t('company.name')} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} dir="auto" autoFocus data-testid="platform-company-name" />
@@ -110,7 +110,7 @@ function OwnerInviteForm({ org, onClose }: { org: PlatformOrgDto; onClose: () =>
     if (email.trim()) send.mutate({ orgId: org.id, email: email.trim().toLowerCase() });
   };
 
-  if (send.data) return <OwnerLink link={send.data.link} onClose={onClose} />;
+  if (send.data) return <OwnerLink link={send.data.link} emailed={send.data.emailed} onClose={onClose} />;
   const failed = send.error ?? withdraw.error;
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>

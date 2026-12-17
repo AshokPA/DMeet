@@ -26,7 +26,7 @@ This is an npm-workspaces monorepo. `apps/*` are things you run, and `packages/*
 | `packages/api-client` | `@dmeet/api-client`: typed client for the REST API, global `fetch` only (web, Electron, React Native). |
 | `packages/db` | `@dmeet/db`: Drizzle schema and migrations for PostgreSQL 18 (`npm run db:migrate`, `npm run db:generate` after a schema change). |
 | `services/api` | `@dmeet/api`: the DMeet API (Fastify) on port 4100 under `/api/v1`: accounts, companies, invitations, meetings, join tickets, Insights. `npm run grant-admin -w @dmeet/api -- <email>` makes a platform admin; `npm run create-account -w @dmeet/api` creates one (sign-up is invite-only). |
-| `services/worker` | `@dmeet/worker`: reads live-session events from Valkey into PostgreSQL, runs the Insights detector (BullMQ) and the email queue (logged only, no provider yet). |
+| `services/worker` | `@dmeet/worker`: reads live-session events from Valkey into PostgreSQL, runs the Insights detector (BullMQ) and sends email over SMTP (settings in `/etc/dmeet/mail.env` on the server or `services/worker/.env.local`; without a mailbox a developer machine prints the link in the worker's log). |
 | `packages/i18n` | `@dmeet/i18n`: shared localization for every platform. `locales/en.json` + `ar.json`, language metadata (RTL), `initI18n()`, error message keys. |
 | `packages/core` | `@dmeet/core` SDK (TypeScript, built with tsup into ESM, CJS, IIFE `window.DMeetSDK` and type definitions). Integration guide: `packages/core/README.md` |
 | `packages/core/src/error-ids.ts` | The one error registry: every error's 5-digit id (first 2 digits = kind), code and message, exported as `@dmeet/core/errors`. After adding an id, run `npx tsx packages/core/scripts/error-docs.ts` (updates `docs/errors.md`), then `npx tsup` in `packages/core`: the DMeet server and API load it from `packages/core/dist`. Don't use `npm run build` for this, as it deletes dist and can crash the running servers. |
@@ -64,6 +64,7 @@ npm run typecheck                   # all workspaces
 npm run lint; npm run format        # ESLint (incl. React hooks, accessibility) and Prettier; format:check is what CI runs
 npm run dev:middleware              # DMeet server with reload (tsx watch)
 npm run dev:api; npm run dev:worker # DMeet API (:4100) and worker (need PostgreSQL + Valkey: setup/start-data.sh in WSL)
+npm run dev:mail                    # mail catcher on localhost:1025: prints emails, delivers nothing
 npm run db:migrate                  # apply database migrations
 npm run test:unit                   # SDK, React store, shared helpers, DMeet server rules, API, worker
 npm run test:prod                   # production build in a browser: CSP, real text in en/ar (no services needed)
@@ -92,6 +93,7 @@ StreamHub, in WSL: `wsl -d Ubuntu -u root -- bash /mnt/c/Users/Ashok/Docs/DMeet/
 - **Ports:** 8000 is taken by the user's "Manager" app. Reference app: 3000. React app: 5173 (proxies `/api` to 4100). DMeet server: 4000. DMeet API: 4100. Metrics (127.0.0.1 only): 9400 DMeet server, 9401 API, 9402 worker. PostgreSQL 5432 and Valkey 6379 in WSL.
 - **Drizzle raw SQL:** never pass a `Date` into a `sql` template (postgres.js can't serialize it there); pass `date.toISOString()` with `::timestamptz`.
 - **"Invalid hook call" in the web app** after a restart means Vite re-bundled dependencies mid-session and the page mixed two copies of React. A new third-party package used by a workspace package (like `zod` through `@dmeet/contracts`) goes in `optimizeDeps.include` in `apps/web/vite.config.ts`; then stop Vite, delete `apps/web/node_modules/.vite` and start it again.
+- **`test:portal` email checks** start their own API (:4101), worker and web proxy (:5199) on Valkey database 5.
 - **Data services in WSL** stop when WSL shuts down: `wsl -d Ubuntu -u root -- bash /mnt/c/Users/Ashok/Docs/DMeet/setup/start-data.sh`.
 - **Media devices:** the pre-join preview must `release()` the camera and mic before `join()`. Some cameras (many on Windows) can't be opened twice.
 - **The user may be in a live meeting** on the dev servers while you work (check `/health` clients). Don't restart the DMeet server or the media server without asking.

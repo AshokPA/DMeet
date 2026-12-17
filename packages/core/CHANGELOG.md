@@ -21,6 +21,7 @@ More host controls, and background effects. Needs a DMeet server with this relea
 - **Turn off chat for one person:** `meeting.setParticipantChatBlocked(id, blocked)` (hosts and co-hosts). The person can still read, but can't send public or private messages (`forbidden`, 21104); they get `chatBlockChanged` (`{ blocked, by }`, also after a reconnect), and `canChat` follows. `Participant.chatBlocked`. A signed-in person stays blocked if they rejoin this session; hosts and co-hosts can't be blocked (21105), and a promotion lifts the block.
 - `meeting.supports(capability)` and `meeting.capabilities`: which newer host actions the connected server understands (`'request-video'`, `'chat-block'`). Type `ServerCapability`. `mayChat()` takes an optional third argument, `chatBlocked`.
 - Error ids 21104 (your chat is turned off), 21105 (hosts and co-hosts can always chat) and 21303 (a co-host can't turn off the host's camera).
+- Error ids used by the DMeet API, not by meetings: 10106 (password too common), 10107 (password unchanged), 10108 (reset link can't be used), 41003 (too many wrong passwords, with `minutes`) and 50007 (email isn't working).
 
 ### Changed
 

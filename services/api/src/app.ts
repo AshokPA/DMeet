@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { API_PREFIX, newRef, type ApiErrorBody } from '@dmeet/contracts';
 import * as E from '@dmeet/core/errors';
-import type { Db } from '@dmeet/db';
+import { safeError, type Db } from '@dmeet/db';
 import { resolveAuth } from './lib/auth.js';
 import { ApiError, type ApiErrorDef } from './lib/errors.js';
 import { metrics } from './lib/metrics.js';
@@ -18,6 +18,7 @@ import { memberRoutes } from './routes/members.js';
 import { meRoutes } from './routes/me.js';
 import { orgRoutes } from './routes/orgs.js';
 import { personalRoomRoutes } from './routes/personal-room.js';
+import { passwordResetRoutes } from './routes/password-reset.js';
 import { platformRoutes } from './routes/platform.js';
 import { roleRoutes } from './routes/roles.js';
 
@@ -61,7 +62,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
     const route = req.routeOptions.url ?? 'unknown';
     metrics.requests.inc({ method: req.method, route, status: String(reply.statusCode) });
     metrics.requestSeconds.observe({ method: req.method, route }, reply.elapsedTime / 1000);
-    req.log.info({ method: req.method, url: req.url.split('?')[0], status: reply.statusCode, ms: Math.round(reply.elapsedTime) }, 'request');
+    req.log.info({ method: req.method, url: loggedPath(req.url), status: reply.statusCode, ms: Math.round(reply.elapsedTime) }, 'request');
   });
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-request-id', req.id);
@@ -73,8 +74,8 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
     metrics.errors.inc({ error_id: String(error.errorId) });
     const fields = { errorId: error.errorId, code: error.code, status: error.status };
     // The ref (req.id) is on every log line of this request. Params aren't logged: some hold an email.
-    if (error.status >= 500) req.log.error({ ...fields, err: error.cause ?? err }, error.def.message);
-    else req.log.info({ ...fields, cause: error.cause === undefined ? undefined : String(error.cause) }, error.def.message);
+    if (error.status >= 500) req.log.error({ ...fields, err: safeError(error.cause ?? err) }, error.def.message);
+    else req.log.info({ ...fields, cause: causeText(error.cause) }, error.def.message);
     return reply.code(error.status).send(errorBody(error, req.id));
   });
   app.setNotFoundHandler((req, reply) => {
@@ -99,6 +100,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
         return reply.code(db ? 200 : 503).send({ status: db && valkey ? 'ok' : 'degraded', database: db, valkey });
       });
       await authRoutes(api, deps);
+      await passwordResetRoutes(api, deps);
       await meRoutes(api, deps);
       await orgRoutes(api, deps);
       await memberRoutes(api, deps);
@@ -112,6 +114,22 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
     { prefix: API_PREFIX },
   );
   return app;
+}
+
+/**
+ * The path as it may be logged: no query, and no invitation token (it works like a password until it
+ * is used). Anything else as long as a token is hidden too, also on paths that don't exist.
+ */
+export function loggedPath(url: string): string {
+  return (url.split('?')[0] ?? '').replace(/(\/v1\/invitations\/)[^/]+/i, '$1***').replace(/[^/]{40,}/g, '***');
+}
+
+/** The cause of an expected failure for the log: our own note, or an error without the values it may carry. */
+function causeText(cause: unknown): string | undefined {
+  if (cause === undefined) return undefined;
+  if (!(cause instanceof Error)) return String(cause);
+  const { type, message } = safeError(cause);
+  return `${type}: ${message}`;
 }
 
 /** The JSON body of an error answer. */

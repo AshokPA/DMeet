@@ -11,6 +11,7 @@ import { metrics } from './metrics.js';
  * - sign-in sessions 30 days after they expired or were revoked;
  * - invitations 90 days after they expired;
  * - answered or cancelled join requests 90 days after that;
+ * - password reset links 1 day after they expired;
  * - outside (unlinked) meeting invitees 365 days after their meeting was cancelled or ended.
  * Audit logs are kept for as long as the company exists.
  *
@@ -28,6 +29,7 @@ const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISO
 export async function runRetention(db: Db, log: Logger, policy: RetentionPolicy): Promise<Record<string, number>> {
   const raw = daysAgo(policy.rawDays);
   const sessions = daysAgo(policy.sessionDays);
+  const yesterday = daysAgo(1);
   const old = daysAgo(30);
   const veryOld = daysAgo(90);
   const yearOld = daysAgo(365);
@@ -41,6 +43,7 @@ export async function runRetention(db: Db, log: Logger, policy: RetentionPolicy)
       sql`delete from auth_sessions where id in (select id from auth_sessions where expires_at < ${old}::timestamptz or revoked_at < ${old}::timestamptz limit ${BATCH})`,
     ],
     ['org_invitations', sql`delete from org_invitations where id in (select id from org_invitations where expires_at < ${veryOld}::timestamptz limit ${BATCH})`],
+    ['verification_tokens', sql`delete from verification_tokens where id in (select id from verification_tokens where expires_at < ${yesterday}::timestamptz limit ${BATCH})`],
     ['org_join_requests', sql`delete from org_join_requests where id in (select id from org_join_requests where decided_at < ${veryOld}::timestamptz limit ${BATCH})`],
     [
       'meeting_invitees',

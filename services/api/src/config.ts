@@ -22,6 +22,12 @@ const secret = (devDefault: string, min = 32) =>
     });
 
 const schema = z.object({
+  /** Links in emails are built from it, so on a server it must be the real https address, never a fallback. */
+  PUBLIC_WEB_URL: z
+    .string()
+    .url()
+    .optional()
+    .refine((v) => !production || v?.startsWith('https://'), 'must be set to the https address of the web app'),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
   API_HOST: z
     .string()

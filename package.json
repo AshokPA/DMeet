@@ -17,6 +17,7 @@
     "dev:middleware": "npm run dev -w dmeet-middleware",
     "dev:api": "npm run dev -w @dmeet/api",
     "dev:worker": "npm run dev -w @dmeet/worker",
+    "dev:mail": "node tests/e2e/lib/mail-catcher.mjs",
     "db:generate": "npm run generate -w @dmeet/db",
     "db:migrate": "npm run migrate -w @dmeet/db",
     "typecheck": "npm run typecheck --workspaces --if-present",

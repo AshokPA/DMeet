@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Building2, RotateCw } from 'lucide-react';
+import { Building2, MailWarning, RotateCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { PlatformOrgDto } from '@dmeet/contracts';
-import { useCan, useFormat, usePlatformOrgs, useSessions } from '@dmeet/shared';
+import { useCan, useEmailStatus, useFormat, usePlatformOrgs, useSessions } from '@dmeet/shared';
 import { Badge, Button, IconButton, Typography } from '@/components/ui';
 import { PageHeader } from '../PortalLayout';
 import { LoadMore, QueryState, Table, td } from '../common';
@@ -21,6 +21,7 @@ export function PlatformPage() {
   return (
     <div data-testid="platform-page">
       <PageHeader title={t('platform.title')} subtitle={t('platform.subtitle')} />
+      {manage && <EmailBanner />}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Typography variant="h3">{t('platform.companies')}</Typography>
@@ -64,6 +65,35 @@ export function PlatformPage() {
       </section>
       <NewCompanyDialog open={creating} onClose={() => setCreating(false)} />
       <OwnerInviteDialog org={resending} onClose={() => setResending(null)} />
+    </div>
+  );
+}
+
+/** Shown only while email can't be sent: the only warning staff get, since email can't report itself. */
+function EmailBanner() {
+  const { t } = useTranslation();
+  const { dateTime } = useFormat();
+  const { data } = useEmailStatus();
+  if (!data || data.state === 'ready' || data.state === 'log') return null;
+  return (
+    <div
+      role="status"
+      className="mb-6 flex max-w-2xl items-start gap-3 rounded-2xl bg-warning/15 p-4 text-sm text-warning-soft-fg"
+      data-testid="email-banner"
+      data-state={data.state}
+    >
+      <MailWarning className="mt-0.5 size-5 shrink-0" aria-hidden />
+      <div className="space-y-1">
+        <p className="font-semibold">{t(`platform.email.${data.state}`)}</p>
+        <p>{t('platform.email.effect')}</p>
+        {(data.since || data.waiting > 0) && (
+          <p>
+            {[data.since && t('platform.email.since', { when: dateTime(data.since) }), data.waiting > 0 && t('platform.email.waiting', { count: data.waiting })]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

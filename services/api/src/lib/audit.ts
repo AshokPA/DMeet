@@ -1,5 +1,5 @@
 import type { FastifyRequest } from 'fastify';
-import { auditLogs, type Db } from '@dmeet/db';
+import { auditLogs, safeError, type Db } from '@dmeet/db';
 import { hashIp } from './crypto.js';
 
 /** Records an admin or security action (plan §13). Never throws: an audit failure is logged, not fatal. */
@@ -21,6 +21,6 @@ export async function audit(
       userAgent: req.headers['user-agent']?.slice(0, 400) ?? null,
     });
   } catch (err) {
-    req.log.error({ err, action: entry.action }, 'audit log write failed');
+    req.log.error({ err: safeError(err), action: entry.action }, 'audit log write failed');
   }
 }

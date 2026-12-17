@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   resolveMeetingSettings,
+  type ChangePasswordRequest,
   type CreateMeetingRequest,
   type InviteRequest,
   type MeetingDto,
@@ -10,6 +11,7 @@ import {
   type MeetingSettingsPatch,
   type MeetingView,
   type OrgDto,
+  type ResetPasswordRequest,
   type UpdateMeRequest,
   type UpdateMeetingRequest,
   type UpdateMemberRequest,
@@ -17,6 +19,7 @@ import {
   type UpdatePersonalRoomRequest,
 } from '@dmeet/contracts';
 import { useApi, useAuth, useCan } from '../auth/auth';
+import { usePreferences } from '../stores/preferences';
 import { usePaged, type Callbacks } from './paged';
 
 /**
@@ -30,6 +33,7 @@ export type SessionFilter = { meetingId?: string; all?: boolean; orgId?: string 
 export const queryKeys = {
   /** Whether accounts need an invitation (changes only with a deploy). */
   registrationOptions: () => ['registration-options'] as const,
+  resetAvailable: () => ['reset-available'] as const,
   invitation: (token: string) => ['invitation', token] as const,
   org: (orgId: string) => ['org', orgId] as const,
   /** Every page of the directory; add `q` for one search. */
@@ -39,6 +43,7 @@ export const queryKeys = {
   invitations: (orgId: string) => ['invitations', orgId] as const,
   auditLog: (orgId: string) => ['audit', orgId] as const,
   platformOrgs: () => ['platform-orgs'] as const,
+  emailStatus: () => ['email-status'] as const,
   /** Every sessions list; add a filter for one of them. */
   sessions: (filter?: SessionFilter) => (filter ? (['sessions', filter] as const) : (['sessions'] as const)),
   session: (id: string) => ['session', id] as const,
@@ -158,6 +163,12 @@ export function usePlatformOrgs() {
   return usePaged(queryKeys.platformOrgs(), (cursor) => api.platformOrgs({ cursor }));
 }
 
+/** Whether the server can send email (DMeet staff only). Fetched again every minute while shown. */
+export function useEmailStatus() {
+  const { api } = useApi();
+  return useQuery({ queryKey: queryKeys.emailStatus(), queryFn: () => api.emailStatus(), refetchInterval: 60_000 });
+}
+
 // ---------------------------------------------------------------- the signed-in account
 
 export function useSignedInDevices() {
@@ -181,6 +192,43 @@ export function useUpdateMe(cb: Callbacks<unknown> = {}) {
     onSuccess: async (me) => {
       await reloadMe();
       cb.onSuccess?.(me);
+    },
+  });
+}
+
+/** Whether a forgotten password can be reset by email. Asked each time the page opens: it changes while the server runs. */
+export function useResetAvailable() {
+  const { api } = useApi();
+  return useQuery({ queryKey: queryKeys.resetAvailable(), queryFn: async () => (await api.registrationOptions()).email, staleTime: 0, gcTime: 0, retry: 1 });
+}
+
+/** Ask for a reset link. It succeeds for every email, so it never says whether there is an account. */
+export function useForgotPassword() {
+  const { api } = useApi();
+  return useMutation({ mutationFn: (email: string) => api.forgotPassword({ email, locale: usePreferences.getState().language }) });
+}
+
+/** Set a new password with the token from an emailed link. */
+export function useResetPassword() {
+  const { api, logout } = useApi();
+  return useMutation({
+    mutationFn: (body: ResetPasswordRequest) => api.resetPassword(body),
+    onSuccess: () => {
+      // Every session ended, this one too if there is one.
+      if (useAuth.getState().status === 'signed-in') void logout();
+    },
+  });
+}
+
+/** Change your password. Your other devices are signed out, so the device list is fetched again. */
+export function useChangePassword(cb: Callbacks<void> = {}) {
+  const { api } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ChangePasswordRequest) => api.changePassword(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.signedInDevices() });
+      cb.onSuccess?.();
     },
   });
 }

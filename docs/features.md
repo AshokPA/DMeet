@@ -139,6 +139,9 @@ Hosts and co-hosts can do everything here; making someone host and ending for al
 ## Accounts, companies and the portal
 
 - [x] Sign in with email and password; accounts are made only from an invitation link (invite-only sign-up, 2026-12-09, [design](designs/invite-only-registration.md)); `REGISTRATION_MODE=open` lets self-hosted installs allow accounts with just a personal workspace
+- [x] Change your password on the Profile page (2026-12-17, [design](designs/passwords-and-email.md)): needs the current one, at least 12 characters for a new one, common ones refused; every other device is signed out, meetings in progress continue, and an email tells you
+- [x] Forgot password (2026-12-17): an emailed link that works once for 60 minutes; the page never says whether an email has an account; support can make a link by hand while email is down (`reset-link`)
+- [x] Too many wrong passwords for one email make sign-in wait (10 in 15 minutes from one address, 100 a day from anywhere); a reset ends the wait
 - [x] Sign out, with rotating refresh tokens
 - [x] Signed-in devices list, and sign a device out
 - [x] Profile: name and language
@@ -171,7 +174,7 @@ Hosts and co-hosts can do everything here; making someone host and ending for al
 - [x] Creating a meeting twice by accident is prevented (Idempotency-Key)
 - [x] Long lists come in pages
 - [x] Old data is deleted on a schedule (retention)
-- [x] An email queue (emails are logged; no email provider yet)
+- [x] Email for invitations, password resets and password changes, in English and Arabic (2026-12-17, [design](designs/passwords-and-email.md)): sent by the worker over SMTP from any mailbox or provider (settings only), with retries, a daily limit that keeps room for password emails, and a banner for DMeet staff when it isn't working. Off until a mailbox is set up ([deploy/README.md](../deploy/README.md#email))
 
 ## Meeting Insights
 

@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, useRouter } from '@tanstack/react-router';
 import { Crown, KeyRound, LogIn, MailCheck, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, roleLabel, useApi, useInvitation, useRegistrationOptions } from '@dmeet/shared';
+import { PASSWORD_MIN_LENGTH } from '@dmeet/contracts';
+import { ApiError, roleLabel, useApi, useInvitation, usePreferences, useRegistrationOptions } from '@dmeet/shared';
 import { Badge, Button, buttonStyles, Spinner, TextField, Typography } from '@/components/ui';
 import { safeRedirect } from '@/lib/redirect';
 import { AuthLayout, FormError } from './AuthLayout';
@@ -81,7 +82,7 @@ function RegisterForm({ redirect, invite }: { redirect?: string; invite?: string
     const next: Record<string, string> = {};
     if (!name.trim()) next.name = t('auth.nameRequired');
     if (!EMAIL.test(address)) next.email = t('auth.emailInvalid');
-    if (password.length < 8) next.password = t('auth.passwordShort');
+    if (password.length < PASSWORD_MIN_LENGTH) next.password = t('auth.passwordShort', { min: PASSWORD_MIN_LENGTH });
     if (owner && company.trim().length < 2) next.company = t('errors.invalid-request');
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -95,6 +96,7 @@ function RegisterForm({ redirect, invite }: { redirect?: string; invite?: string
         // Sent only when edited: the name staff entered stays otherwise.
         companyName: owner && company.trim() !== inv?.orgName ? company.trim() : undefined,
         inviteToken: inv ? invite : undefined,
+        locale: usePreferences.getState().language,
       });
       router.history.push(safeRedirect(redirect));
     } catch (err) {
@@ -173,7 +175,7 @@ function RegisterForm({ redirect, invite }: { redirect?: string; invite?: string
           autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          hint={t('auth.passwordHint')}
+          hint={t('auth.passwordHint', { min: PASSWORD_MIN_LENGTH })}
           error={errors.password}
           data-testid="register-password"
         />

@@ -36,6 +36,13 @@
       "when": 1796840267540,
       "tag": "0004_invite_only",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797491412030,
+      "tag": "0005_password_reset",
+      "breakpoints": true
     }
   ]
 }

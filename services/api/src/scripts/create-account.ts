@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 import { registerSchema } from '@dmeet/contracts';
 import { auditLogs, authAccounts, createDb, users } from '@dmeet/db';
 import { hashPassword } from '../lib/crypto.js';
+import { isCommonPassword } from '../lib/passwords.js';
 import { ensurePersonalWorkspace } from '../lib/personal-workspace.js';
 
 const args = process.argv.slice(2);
@@ -43,6 +44,10 @@ if (!input.success) {
   process.exit(1);
 }
 const body = input.data;
+if (isCommonPassword(body.password, body.email)) {
+  console.error('password: too easy to guess. Choose one that is not common and not based on the email.');
+  process.exit(1);
+}
 
 const { db, close } = createDb();
 let ok = false;

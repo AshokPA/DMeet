@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./locales/*.json": "./src/locales/*.json"
+    "./locales/*.json": "./src/locales/*.json",
+    "./emails/*.json": "./src/emails/*.json"
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsx scripts/check-keys.mjs"

@@ -19,6 +19,8 @@ export const metrics = {
   }),
   /** Error answers by error id (about 60 API ids, so the number of series stays bounded). */
   errors: new Counter({ name: 'dmeet_api_errors_total', help: 'Error answers by error id', labelNames: ['error_id'] as const, registers: [registry] }),
+  /** Sign-ins and password confirmations refused because of too many wrong passwords (41003). */
+  passwordTriesLimited: new Counter({ name: 'dmeet_api_password_tries_limited_total', help: 'Password checks refused after too many wrong passwords', registers: [registry] }),
   /** Meeting policies or tombstones that couldn't be written to Valkey (the worker's resync repairs them). */
   policyPublishFailures: new Counter({ name: 'dmeet_api_policy_publish_failures_total', help: 'Meeting policies not written to Valkey', registers: [registry] }),
 };

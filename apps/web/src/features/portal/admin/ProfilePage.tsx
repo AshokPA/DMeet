@@ -6,6 +6,7 @@ import { Badge, Button, Card, TextField, Typography } from '@/components/ui';
 import { FormError } from '@/features/auth/AuthLayout';
 import { PageHeader } from '../PortalLayout';
 import { QueryState } from '../common';
+import { PasswordCard } from './PasswordCard';
 
 export function ProfilePage() {
   const { t } = useTranslation();
@@ -28,7 +29,7 @@ export function ProfilePage() {
   return (
     <div data-testid="profile-page">
       <PageHeader title={t('profile.title')} subtitle={t('profile.subtitle')} />
-      <div className="grid max-w-2xl gap-4">
+      <div className="grid max-w-2xl grid-cols-1 gap-4">
         <Card className="space-y-4 p-5 shadow-none">
           <form
             className="space-y-4"
@@ -45,6 +46,7 @@ export function ProfilePage() {
             </Button>
           </form>
         </Card>
+        <PasswordCard />
         <Card className="space-y-3 p-5 shadow-none">
           <Typography variant="title">{t('profile.memberships')}</Typography>
           <ul className="space-y-2">

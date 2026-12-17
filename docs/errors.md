@@ -22,6 +22,9 @@ Reserved for the rest of the suite: 60-69 messaging and chat, 70-79 calendar, 80
 | 10103 | `COMPANY_NAME_NOT_ALLOWED` | `invalid-request` | 400 | `companyName` was sent without a Super admin invitation (only that one names the company). | Only a Super admin invitation can set the company name. |
 | 10104 | `PASSWORD_CONFIRM_WRONG` | `password-wrong` | 403 | The password re-entered to confirm a sensitive action (transferring the Super admin seat) is wrong. | That password is not right. |
 | 10105 | `DEVICE_SESSION_NOT_FOUND` | `not-found` | 404 | Signing out a device session that doesn't exist or isn't yours. | That device isn't signed in any more. Reload the list. |
+| 10106 | `PASSWORD_TOO_COMMON` | `invalid-request` | 400 | A new password that is on the list of common passwords, or is mostly the account's own email or "dmeet". | This password is too easy to guess. Choose one that isn't common and isn't based on your email. |
+| 10107 | `PASSWORD_UNCHANGED` | `invalid-request` | 400 | Changing your password to the one you already have. | That's your current password. Choose a different one. |
+| 10108 | `PASSWORD_RESET_LINK_INVALID` | `not-found` | 404 | Resetting a password with a link that is unknown, used, replaced by a newer one or expired, or whose account is no longer active. Merged on purpose: separate ids would tell a stranger about an account. The server log keeps the exact cause. | This link can't be used. It may have expired, been used, or been replaced by a newer one. |
 
 ## 11 Companies, people, roles and invitations
 
@@ -208,6 +211,7 @@ Reserved for the rest of the suite: 60-69 messaging and chat, 70-79 calendar, 80
 |---|---|---|---|---|---|
 | 41001 | `TOO_MANY_MEETING_REQUESTS` | `rate-limited` |  | The connection sent more requests than its limit allows. Flooding on gets the connection closed (1008). | Too many actions at once. Slow down and try again. |
 | 41002 | `TOO_MANY_API_REQUESTS` | `rate-limited` | 429 | The DMeet API's request limit for this client or route was reached. | Too many tries. Wait a minute and try again. |
+| 41003 | `TOO_MANY_PASSWORD_TRIES` | `rate-limited` | 429 | Too many wrong passwords for this email (10 in 15 minutes from one address, or 100 in 24 hours from anywhere). The same for an email that has no account, so it doesn't reveal which ones do. | Too many wrong passwords. Try again in {{minutes}} min. |
 
 ## 50 Server problems
 
@@ -219,6 +223,7 @@ Reserved for the rest of the suite: 60-69 messaging and chat, 70-79 calendar, 80
 | 50004 | `JOIN_TICKETS_NOT_CONFIGURED` | `ticket-invalid` |  | The DMeet server has no secret to check join tickets with (a configuration fault). | This meeting server can't check meeting passes. Contact your DMeet admin. |
 | 50005 | `MEETING_CODE_NOT_CREATED` | `internal-error` | 500 | The API couldn't find a free meeting code after several tries. | We couldn't create a meeting link. Please try again. |
 | 50006 | `SDK_UNEXPECTED` | `internal-error` |  | Something that isn't a DMeetError was thrown inside `join()` (a bug in the SDK or the platform). | Something unexpected went wrong while joining. Reload the page and try again. |
+| 50007 | `EMAIL_UNAVAILABLE` | `service-unavailable` | 503 | Asking for a password reset while the server can't send email (not set up, refused by the mailbox, or over its limit). The same for every email. | DMeet can't send email right now. Try again later, or contact the DMeet team. |
 
 ## 90 Invalid requests
 

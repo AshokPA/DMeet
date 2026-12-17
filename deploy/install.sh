@@ -196,6 +196,36 @@ chgrp dmeet "$ETC/dmeet.env"
 chmod 750 "$ETC"
 chgrp dmeet "$ETC"
 
+# The mailbox DMeet sends email from. Made once, then yours to edit: it is never overwritten. Only root
+# can read it, and only the worker gets it (systemd loads it as root). Email is off while SMTP_USER and
+# SMTP_PASSWORD are empty. See deploy/README.md, "Email".
+if [ ! -f "$ETC/mail.env" ]; then
+  (umask 077 && cat > "$ETC/mail.env" <<'EOF'
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=
+SMTP_PASSWORD=
+MAIL_FROM=
+MAIL_FROM_NAME=DMeet
+MAIL_REPLY_TO=
+MAIL_DAILY_LIMIT=400
+EOF
+  )
+fi
+chown root:root "$ETC/mail.env"
+chmod 600 "$ETC/mail.env"
+
+# Sends one test email with those settings: sudo dmeet-mail-test you@example.com [ar]
+cat > /usr/local/sbin/dmeet-mail-test <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+[ "\$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
+exec systemd-run --quiet --pipe --wait --collect --uid=dmeet \\
+  -p EnvironmentFile=$ETC/dmeet.env -p EnvironmentFile=-$ETC/mail.env \\
+  -p WorkingDirectory=$APP/services/worker /usr/bin/node dist/mail-test.js "\$@"
+EOF
+chmod 755 /usr/local/sbin/dmeet-mail-test
+
 cat > /etc/systemd/system/dmeet-server.service <<EOF
 [Unit]
 Description=DMeet server
@@ -220,6 +250,8 @@ step "Database migrations"
 migrate_db "$APP"
 
 for unit in api worker; do
+MAIL_ENV=
+[ "$unit" = worker ] && MAIL_ENV="EnvironmentFile=-$ETC/mail.env"
 cat > /etc/systemd/system/dmeet-$unit.service <<EOF
 [Unit]
 Description=DMeet $unit
@@ -230,6 +262,7 @@ Wants=postgresql.service
 User=dmeet
 WorkingDirectory=$APP/services/$unit
 EnvironmentFile=$ETC/dmeet.env
+$MAIL_ENV
 ExecStart=/usr/bin/node dist/index.js
 Restart=always
 RestartSec=2

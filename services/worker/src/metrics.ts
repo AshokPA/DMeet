@@ -13,6 +13,12 @@ export const metrics = {
   ingestSeconds: new Histogram({ name: 'dmeet_worker_ingest_seconds', help: 'Time to store one batch', buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5], registers: [registry] }),
   queueLength: new Gauge({ name: 'dmeet_worker_event_queue_length', help: 'Event batches waiting in Valkey', registers: [registry] }),
   jobsFailed: new Counter({ name: 'dmeet_worker_jobs_failed_total', help: 'Background jobs that failed', labelNames: ['queue'] as const, registers: [registry] }),
+  /** `result`: sent, printed, off, no_account, expired, address, message, rejected, limited, postponed, retried, gave_up. */
+  emails: new Counter({ name: 'dmeet_worker_emails_total', help: 'Emails by what happened to them', labelNames: ['template', 'result'] as const, registers: [registry] }),
+  emailWaiting: new Gauge({ name: 'dmeet_worker_email_queue_waiting', help: 'Emails waiting to be sent', registers: [registry] }),
+  emailOldestSeconds: new Gauge({ name: 'dmeet_worker_email_oldest_seconds', help: 'Age of the oldest email waiting to be sent', registers: [registry] }),
+  mailboxOk: new Gauge({ name: 'dmeet_worker_mailbox_ok', help: '1 while email can be sent, 0 while it cannot', registers: [registry] }),
+  emailsLast24h: new Gauge({ name: 'dmeet_worker_emails_last_24h', help: 'Emails sent in the last 24 hours (they count against MAIL_DAILY_LIMIT)', registers: [registry] }),
   policySyncs: new Counter({
     name: 'dmeet_worker_policy_sync_total',
     help: 'Meeting policy resyncs to Valkey (full after a wipe, else incremental)',

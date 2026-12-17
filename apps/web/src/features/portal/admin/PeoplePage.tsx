@@ -87,7 +87,7 @@ export function PeoplePage() {
       )}
       <InviteDialog open={inviting} onClose={() => setInviting(false)} orgId={orgId} />
       <Dialog open={!!resent} onClose={() => setResent(null)} title={t('members.resent')} description={t('members.resentText')}>
-        {resent?.link && <InviteLink link={resent.link} onClose={() => setResent(null)} />}
+        {resent?.link && <InviteLink link={resent.link} emailed={resent.emailed} onClose={() => setResent(null)} />}
       </Dialog>
     </div>
   );
@@ -234,13 +234,21 @@ function InvitationRow({ invitation: i, orgId, onResent }: { invitation: Invitat
   );
 }
 
-/** A new invitation link to copy (email sending isn't set up yet), with how long it works. */
-function InviteLink({ link, onClose }: { link: string; onClose: () => void }) {
+/** A new invitation link to copy: the only way to pass it on when it isn't emailed. */
+function InviteLink({ link, emailed, onClose }: { link: string; emailed?: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const { copy, copied } = useCopy();
   return (
     <div className="space-y-3">
-      <TextField label={t('members.inviteLink')} value={link} readOnly dir="ltr" onFocus={(e) => e.target.select()} hint={t('members.linkCaption')} data-testid="invite-link" />
+      <TextField
+        label={t('members.inviteLink')}
+        value={link}
+        readOnly
+        dir="ltr"
+        onFocus={(e) => e.target.select()}
+        hint={t(emailed ? 'members.linkEmailed' : 'members.linkNotEmailed')}
+        data-testid="invite-link"
+      />
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>
           {t('common.close')}
@@ -274,7 +282,7 @@ function InviteDialog({ open, onClose, orgId }: { open: boolean; onClose: () => 
   return (
     <Dialog open={open} onClose={close} title={t('members.inviteTitle')} description={t('members.inviteText')}>
       {invite.data?.link ? (
-        <InviteLink link={invite.data.link} onClose={close} />
+        <InviteLink link={invite.data.link} emailed={invite.data.emailed} onClose={close} />
       ) : (
         <form onSubmit={submit} className="space-y-4" noValidate>
           <TextField

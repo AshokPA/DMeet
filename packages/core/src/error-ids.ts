@@ -51,6 +51,9 @@ export type DMeetErrorId =
   | 10103
   | 10104
   | 10105
+  | 10106
+  | 10107
+  | 10108
   | 11001
   | 11002
   | 11003
@@ -187,12 +190,14 @@ export type DMeetErrorId =
   | 40102
   | 41001
   | 41002
+  | 41003
   | 50001
   | 50002
   | 50003
   | 50004
   | 50005
   | 50006
+  | 50007
   | 90001
   | 90002
   | 90003
@@ -295,6 +300,26 @@ export const COMPANY_NAME_NOT_ALLOWED = {
 export const PASSWORD_CONFIRM_WRONG = { id: 10104, code: 'password-wrong', status: 403, message: 'That password is not right.' } as const satisfies ErrorDef;
 /** Signing out a device session that doesn't exist or isn't yours. */
 export const DEVICE_SESSION_NOT_FOUND = { id: 10105, code: NOT_FOUND, status: 404, message: 'That device was not found.' } as const satisfies ErrorDef;
+/** A new password that is on the list of common passwords, or is mostly the account's own email or "dmeet". */
+export const PASSWORD_TOO_COMMON = {
+  id: 10106,
+  code: INVALID_REQUEST,
+  status: 400,
+  message: 'This password is too easy to guess. Choose a less common one.',
+} as const satisfies ErrorDef;
+/** Changing your password to the one you already have. */
+export const PASSWORD_UNCHANGED = { id: 10107, code: INVALID_REQUEST, status: 400, message: 'The new password is the same as the current one.' } as const satisfies ErrorDef;
+/**
+ * Resetting a password with a link that is unknown, used, replaced by a newer one or expired, or whose
+ * account is no longer active. Merged on purpose: separate ids would tell a stranger about an account.
+ * The server log keeps the exact cause.
+ */
+export const PASSWORD_RESET_LINK_INVALID = {
+  id: 10108,
+  code: NOT_FOUND,
+  status: 404,
+  message: "This link can't be used. Ask for a new one.",
+} as const satisfies ErrorDef;
 
 // ============================================================ 11 Companies, people, roles and invitations
 
@@ -753,6 +778,17 @@ export const CREATE_STILL_RUNNING = { id: 40102, code: CONFLICT, status: 409, me
 export const TOO_MANY_MEETING_REQUESTS = { id: 41001, code: 'rate-limited', message: 'Too many requests. Slow down and try again.' } as const satisfies ErrorDef;
 /** The DMeet API's request limit for this client or route was reached. */
 export const TOO_MANY_API_REQUESTS = { id: 41002, code: 'rate-limited', status: 429, message: 'Too many requests. Wait a minute and try again.' } as const satisfies ErrorDef;
+/**
+ * Too many wrong passwords for this email (10 in 15 minutes from one address, or 100 in 24 hours from
+ * anywhere). The same for an email that has no account, so it doesn't reveal which ones do.
+ */
+export const TOO_MANY_PASSWORD_TRIES = {
+  id: 41003,
+  code: 'rate-limited',
+  status: 429,
+  message: 'Too many wrong passwords. Try again in {{minutes}} minutes.',
+  params: ['minutes'],
+} as const satisfies ErrorDef;
 
 // ============================================================ 50 Server problems
 
@@ -772,6 +808,8 @@ export const JOIN_TICKETS_NOT_CONFIGURED = { id: 50004, code: 'ticket-invalid', 
 export const MEETING_CODE_NOT_CREATED = { id: 50005, code: INTERNAL_ERROR, status: 500, message: 'Could not create a meeting code.' } as const satisfies ErrorDef;
 /** Something that isn't a DMeetError was thrown inside `join()` (a bug in the SDK or the platform). */
 export const SDK_UNEXPECTED = { id: 50006, code: INTERNAL_ERROR, message: 'Something unexpected went wrong while joining.' } as const satisfies ErrorDef;
+/** Asking for a password reset while the server can't send email (not set up, refused by the mailbox, or over its limit). The same for every email. */
+export const EMAIL_UNAVAILABLE = { id: 50007, code: 'service-unavailable', status: 503, message: 'Email is not available right now.' } as const satisfies ErrorDef;
 
 // ============================================================ 90 Invalid requests
 

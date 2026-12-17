@@ -1,5 +1,5 @@
 import { and, desc, eq, gt } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { acceptInvitationSchema, inviteSchema, type AuthResponse, type InvitationDto, type InvitationPreviewDto } from '@dmeet/contracts';
 import { authSessions, orgInvitations, orgMembers, orgRoles, organizations, users } from '@dmeet/db';
 import type { Deps } from '../app.js';
@@ -10,7 +10,7 @@ import { roleOrEmployee, roleRef } from '../lib/company.js';
 import { sha256 } from '../lib/crypto.js';
 import { ALREADY_A_MEMBER, INVITATION_NOT_FOUND } from '@dmeet/core/errors';
 import { ApiError, parse } from '../lib/errors.js';
-import { createInvitation, invitationDto, joinWithInvitation, queueInvitationEmail, type InvitationRow } from '../lib/invitations.js';
+import { createInvitation, invitationDto, joinWithInvitation, emailInvitation, type InvitationRow } from '../lib/invitations.js';
 import { meResponse } from '../lib/me.js';
 import { activeCompany, perUserLimit, type OrgParams } from '../lib/org-scope.js';
 import type { DbOrTx } from '../lib/personal-workspace.js';
@@ -38,12 +38,8 @@ export async function invitationRoutes(app: FastifyInstance, deps: Deps) {
   const { db } = deps;
 
   const orgName = async (orgId: string) => (await db.query.organizations.findFirst({ where: eq(organizations.id, orgId), columns: { name: true } }))?.name ?? '';
-  const sent = async (req: Parameters<typeof audit>[1], auth: OrgAuth, row: InvitationRow, link: string, roleName: string) =>
-    queueInvitationEmail(deps.valkey, req, {
-      to: row.email,
-      template: 'invitation',
-      params: { link, orgName: await orgName(auth.orgId), inviterName: auth.user.displayName, role: roleName },
-    });
+  const send = async (req: FastifyRequest, auth: OrgAuth, row: InvitationRow, link: string, roleName: string) =>
+    emailInvitation({ db, valkey: deps.valkey, log: req.log }, { row, link, orgName: await orgName(auth.orgId), inviter: auth.user, role: roleName });
 
   // ---------------------------------------------------------------- the admin side (members.manage)
 
@@ -55,7 +51,7 @@ export async function invitationRoutes(app: FastifyInstance, deps: Deps) {
     assertCanGrant(auth, { userId: null, isOwner: false }, null, role);
     await assertNotMember(db, auth.orgId, body.email);
     const { row, link } = await db.transaction((tx) => createInvitation(tx, { orgId: auth.orgId, email: body.email, role, grantsOwner: false, invitedByMemberId: auth.member.id }));
-    await sent(req, auth, row, link, role.name);
+    const emailed = await send(req, auth, row, link, role.name);
     await audit(db, req, {
       orgId: auth.orgId,
       actorUserId: auth.user.id,
@@ -64,7 +60,7 @@ export async function invitationRoutes(app: FastifyInstance, deps: Deps) {
       targetId: row.id,
       metadata: { email: body.email, roleId: role.id },
     });
-    return reply.code(201).send({ ...invitationDto(row, role, auth.user.displayName), link } satisfies InvitationDto);
+    return reply.code(201).send({ ...invitationDto(row, role, auth.user.displayName), link, emailed } satisfies InvitationDto);
   });
 
   /** Pending invitations, newest first, including ones that expired in the last 7 days (to resend). */
@@ -105,7 +101,7 @@ export async function invitationRoutes(app: FastifyInstance, deps: Deps) {
       const created = await createInvitation(tx, { orgId: auth.orgId, email: old.email, role, grantsOwner: false, invitedByMemberId: auth.member.id });
       return { ...created, old, role };
     });
-    await sent(req, auth, result.row, result.link, result.role.name);
+    const emailed = await send(req, auth, result.row, result.link, result.role.name);
     await audit(db, req, {
       orgId: auth.orgId,
       actorUserId: auth.user.id,
@@ -114,7 +110,7 @@ export async function invitationRoutes(app: FastifyInstance, deps: Deps) {
       targetId: result.row.id,
       metadata: { email: result.row.email, previousId: result.old.id },
     });
-    return reply.code(201).send({ ...invitationDto(result.row, result.role, auth.user.displayName), link: result.link } satisfies InvitationDto);
+    return reply.code(201).send({ ...invitationDto(result.row, result.role, auth.user.displayName), link: result.link, emailed } satisfies InvitationDto);
   });
 
   app.delete<IdParams>('/orgs/:orgId/invitations/:id', async (req, reply) => {

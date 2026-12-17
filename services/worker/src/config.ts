@@ -1,5 +1,6 @@
 import { hostname } from 'node:os';
 import { z } from 'zod';
+import { loadMailSettings } from './mail/settings.js';
 
 /**
  * The worker's settings, read once from the environment and checked at startup: a missing or bad value
@@ -39,8 +40,17 @@ function load() {
 
 const env = load();
 
+const production = env.NODE_ENV === 'production';
+/** Links in emails start with it. A wrong one turns email off (see mail/settings.ts); it doesn't stop the worker. */
+const publicWebUrl = (process.env.PUBLIC_WEB_URL || 'http://localhost:5173').replace(/\/$/, '');
+/** Only here may an email's link and address be printed in the log, so the flow can be tried without a mailbox. */
+const devMachine = !production && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(publicWebUrl);
+
 export const config = {
-  production: env.NODE_ENV === 'production',
+  production,
+  devMachine,
+  publicWebUrl,
+  mail: loadMailSettings(process.env, { production, devMachine, publicWebUrl }),
   databaseUrl: env.DATABASE_URL,
   valkeyUrl: env.VALKEY_URL,
   logLevel: env.LOG_LEVEL,

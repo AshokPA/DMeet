@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { I18nextProvider } from 'react-i18next';
 import { i18n } from '@dmeet/i18n';
-import { ApiProvider, NotifierProvider } from '@dmeet/shared';
+import { ApiProvider, NotifierProvider, useSyncLanguage } from '@dmeet/shared';
 import { Toaster } from 'sonner';
 import { appApi } from '@/lib/api';
 import { sonnerNotifier } from '@/lib/notifier';
@@ -17,6 +17,7 @@ const queryClient = new QueryClient({
 function AppChrome({ children }: { children: ReactNode }) {
   useApplyTheme();
   useApplyLanguage();
+  useSyncLanguage();
   const theme = useResolvedTheme();
   const dir = useDirection();
   return (

@@ -61,7 +61,7 @@ Priorities:
 
 ### Product basics
 
-- [ ] Real email sending for invitations and account emails (Zoom; we only queue and log them) (in plan)
+- [x] Real email sending for invitations and account emails (Zoom) (2026-12-17; off until a mailbox is set up)
 - [ ] Tested on Firefox and Safari (Daily supported browsers) (in plan)
 
 ## P2: soon after

@@ -1,0 +1,50 @@
+{
+  "common": {
+    "linkHelp": "If the button doesn't work, copy this link into your browser:",
+    "automatic": "This is an automatic message from DMeet."
+  },
+  "roles": {
+    "admin": "Admin",
+    "employee": "Employee"
+  },
+  "password-reset": {
+    "subject": "Reset your DMeet password",
+    "heading": "Reset your password",
+    "body": "Someone asked to reset the password of your DMeet account. Choose a new one with the button below.",
+    "more": "The link works once, for {{minutes}} minutes. If you asked more than once, only the newest email works.",
+    "button": "Choose a new password",
+    "footer": "If you didn't ask for this, you can ignore this email. Your password stays the same."
+  },
+  "invitation": {
+    "subject": "{{inviter}} invited you to {{org}} on DMeet",
+    "heading": "Join {{org}} on DMeet",
+    "body": "{{inviter}} invited you to join {{org}} as {{role}}. Accept the invitation to create your account, or sign in if you already have one.",
+    "more": "The link works until {{until}} (UTC).",
+    "button": "Accept invitation",
+    "footer": "If you weren't expecting this, you can ignore this email."
+  },
+  "owner-invitation": {
+    "subject": "Set up {{org}} on DMeet",
+    "heading": "Set up {{org}} on DMeet",
+    "body": "{{inviter}} invited you to be the Super admin of {{org}}. You'll confirm the company's name, then you can invite your team.",
+    "more": "The link works until {{until}} (UTC).",
+    "button": "Set up the company",
+    "footer": "If you weren't expecting this, you can ignore this email."
+  },
+  "password-changed": {
+    "subject": "Your DMeet password was changed",
+    "heading": "Your password was changed",
+    "body": "The password of your DMeet account was changed on {{at}} (UTC), and your other devices were signed out. If this was you, there's nothing more to do.",
+    "more": "If this wasn't you, reset your password now.",
+    "button": "Reset password",
+    "footer": "You get this email every time your password changes."
+  },
+  "test": {
+    "subject": "DMeet test email",
+    "heading": "Email works",
+    "body": "This test was sent from your DMeet server on {{at}} (UTC).",
+    "more": "If it was in your spam folder, mark it as not spam.",
+    "button": "Open DMeet",
+    "footer": "Someone who runs this DMeet server sent it."
+  }
+}

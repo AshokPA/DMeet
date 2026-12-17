@@ -3,6 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { jwtVerify, SignJWT } from 'jose';
 import { permissionsFor, type Permission, type PlatformRole, type RoleRefDto } from '@dmeet/contracts';
 import { authSessions, orgMembers, orgRoles, organizations, users, type Db } from '@dmeet/db';
+import type { Tx } from './personal-workspace.js';
 import { config } from '../config.js';
 import { hashIp, randomToken, sha256 } from './crypto.js';
 import * as E from '@dmeet/core/errors';
@@ -63,7 +64,7 @@ export async function signAccessToken(userId: string, sessionId: string, orgId: 
 }
 
 /** Starts a signed-in device session; returns the refresh token for the cookie. */
-export async function createSession(db: Db, req: FastifyRequest, userId: string, orgId: string | null) {
+export async function createSession(db: Db | Tx, req: FastifyRequest, userId: string, orgId: string | null) {
   const secret = randomToken();
   const [row] = await db
     .insert(authSessions)

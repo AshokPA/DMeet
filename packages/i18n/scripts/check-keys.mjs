@@ -3,6 +3,7 @@
 // - an error id in the registry (packages/core/src/error-ids.ts) has no errors.<id> text in a locale,
 //   or a text uses a {{placeholder}} the id doesn't send, or en and ar use different ones;
 // - a category in use has no errors.category.<cc> text;
+// - an email text (src/emails) is missing in a language, or uses other placeholders than the English one;
 // - a legacy error code (contracts, protocol, SDK) has no errors.<code> message or isn't in KNOWN.
 import fs from 'node:fs';
 import * as registry from '../../core/src/error-ids.ts';
@@ -49,6 +50,21 @@ for (const file of locales.filter((f) => f !== 'en.json')) {
   for (const e of entries) {
     if (typeof other[String(e.id)] !== 'string' || typeof enErrors[String(e.id)] !== 'string') continue;
     if (placeholders(other[String(e.id)]).join() !== placeholders(enErrors[String(e.id)]).join()) fail(`${file}: errors.${e.id} has other placeholders than en.json`);
+  }
+}
+
+// Email texts: the same keys and placeholders in every language, and a file for each app language.
+const emails = new URL('../src/emails/', import.meta.url);
+const emailTexts = (file) => {
+  const messages = JSON.parse(fs.readFileSync(new URL(file, emails)));
+  return new Map(Object.entries(messages).flatMap(([name, texts]) => Object.entries(texts).map(([k, v]) => [`${name}.${k}`, v])));
+};
+const enEmails = emailTexts('en.json');
+for (const file of locales.filter((f) => f !== 'en.json')) {
+  const other = emailTexts(file);
+  for (const key of new Set([...enEmails.keys(), ...other.keys()])) {
+    if (!enEmails.get(key)?.trim() || !other.get(key)?.trim()) fail(`emails/${file}: ${key} is missing here or in en.json`);
+    else if (placeholders(enEmails.get(key)).join() !== placeholders(other.get(key)).join()) fail(`emails/${file}: ${key} has other placeholders than en.json`);
   }
 }
 

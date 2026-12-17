@@ -264,8 +264,8 @@ Deleting a user follows the privacy process in [§13](#13-security-privacy-and-c
   - Time columns: `last_used_at`, `expires_at`, `revoked_at`, `revoke_reason`, `mfa_verified_at`.
 - `mfa_factors`:
   - Columns: `user_id`, `type` (`totp`, `webauthn`, `recovery_codes`), `secret_encrypted` (or `public_key` for WebAuthn), `label`, `last_used_at`.
-- `verification_tokens`:
-  - Columns: `email`, `user_id`, `purpose` (`verify_email`, `reset_password`, `magic_link`, `change_email`), `token_hash`, `code_hash`, `attempts`, `expires_at`, `used_at`.
+- `verification_tokens` (built 2026-12-17, migration 0005, [design](../designs/passwords-and-email.md)): one-time links sent by email.
+  - Columns: `user_id`, `purpose` (`reset_password` only, for now), `token_hash` (unique), `expires_at`, `created_at`. One row per person and purpose: a newer link replaces the older one, and using it deletes the row.
 
 **`organizations`**
 
@@ -294,7 +294,7 @@ Deleting a user follows the privacy process in [§13](#13-security-privacy-and-c
 | `id` | uuid PK | `member_id` |
 | `org_id`, `user_id` | uuid | Unique on `(org_id, user_id)` |
 | `role_id` | uuid → `org_roles` (on delete restrict) | The member's one role (built 2026-12-09) |
-| `role` | text, nullable | Legacy (`owner`, `admin`, `member`, `guest`), still written for one release; migration 0005 drops it |
+| `role` | text, nullable | Legacy (`owner`, `admin`, `member`, `guest`), still written for one release; migration 0006 drops it |
 | `status` | text | `invited`, `active`, `suspended`, `deactivated` |
 | `title`, `department`, `office_location`, `work_phone` | text | Directory fields |
 | `employee_id` | text | Unique per company when set |
@@ -318,14 +318,14 @@ Deleting a user follows the privacy process in [§13](#13-security-privacy-and-c
 At most 50 custom roles a company. A role people hold can't be deleted until they're moved (`?reassignTo`).
 
 **Supporting tables:**
-- `org_domains` (built 2026-12-09, retired the same day with invite-only registration; nothing uses it, and migration 0005 drops it):
+- `org_domains` (built 2026-12-09, retired the same day with invite-only registration; nothing uses it, and migration 0006 drops it):
   - Columns: `org_id`, `domain`, `join_mode` (`off`, `request`; `auto` waits for DNS verification), `verification_token`, `verified_at` (both unused in v1), `created_by_user_id`.
   - Unique on `(org_id, domain)`; at most 10 a company. An admin may add only their own email's domain, never a public mail domain.
-- `org_join_requests` (built 2026-12-09, retired with `org_domains`; dropped in migration 0005): "Ask to join".
+- `org_join_requests` (built 2026-12-09, retired with `org_domains`; dropped in migration 0006): "Ask to join".
   - Columns: `org_id`, `user_id`, `status` (`pending`, `approved`, `declined`, `cancelled`), `decided_by_user_id`, `decided_at`, `role_id` given on approval.
   - One pending request per `(org_id, user_id)`; at most 5 pending per person; 7 days after a decline before asking again; deleted 90 days after the decision.
 - `org_invitations`:
-  - Columns: `org_id`, `email`, `role_id` (the legacy `role` goes with migration 0005), `group_ids`, `invited_by_member_id`, `invited_by_user_id` (DMeet staff, for a Super admin invitation), `grants_owner`, `token_hash`, `message`, `status` (`pending`, `accepted`, `revoked`, `expired`), `expires_at`, `accepted_by_user_id`, `accepted_at`.
+  - Columns: `org_id`, `email`, `role_id` (the legacy `role` goes with migration 0006), `group_ids`, `invited_by_member_id`, `invited_by_user_id` (DMeet staff, for a Super admin invitation), `grants_owner`, `token_hash`, `message`, `status` (`pending`, `accepted`, `revoked`, `expired`), `expires_at`, `accepted_by_user_id`, `accepted_at`.
   - One pending invitation per `(org_id, email)`, and one pending Super admin invitation per company. Every invitation lasts 48 hours.
 - `org_groups`: departments or teams for the directory and bulk actions.
   - Columns: `org_id`, `name`, `kind` (`department`, `team`), `parent_group_id`.

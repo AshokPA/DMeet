@@ -4,7 +4,8 @@
 # dmeet.env, backups). update.sh then runs the full install.sh again instead of only restarting.
 # 2: short-lived TURN credentials, security headers, hardened services, daily backups.
 # 3: the CSP allows WebAssembly ('wasm-unsafe-eval') and same-origin workers, for background effects.
-INSTALL_VERSION=3
+# 4: /etc/dmeet/mail.env for the worker (the mailbox to send email from), and dmeet-mail-test.
+INSTALL_VERSION=4
 
 # Sets DOMAIN from apps/web/.env.production (VITE_DMEET_SERVER_URL=wss://<domain>/ws),
 # so the web app, HTTPS and TURN always use the same domain. A DOMAIN passed in must match.

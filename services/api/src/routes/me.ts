@@ -1,15 +1,19 @@
 import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { switchOrgSchema, updateMeSchema, type AuthResponse, type DeviceSessionDto } from '@dmeet/contracts';
+import { changePasswordSchema, switchOrgSchema, updateMeSchema, type AuthResponse, type DeviceSessionDto } from '@dmeet/contracts';
 import { authSessions, users } from '@dmeet/db';
 import type { Deps } from '../app.js';
 import { audit } from '../lib/audit.js';
 import { requireAuth, signAccessToken } from '../lib/auth.js';
-import { DEVICE_SESSION_NOT_FOUND, NOT_MEMBER_OF_COMPANY } from '@dmeet/core/errors';
+import { DEVICE_SESSION_NOT_FOUND, NOT_MEMBER_OF_COMPANY, PASSWORD_CONFIRM_WRONG, PASSWORD_UNCHANGED } from '@dmeet/core/errors';
 import { ApiError, parse } from '../lib/errors.js';
 import { meResponse, memberships } from '../lib/me.js';
+import { verifyPassword } from '../lib/crypto.js';
+import { perUserLimit } from '../lib/org-scope.js';
+import { clearPasswordTries, countPasswordTry } from '../lib/password-tries.js';
+import { assertUncommonPassword, changePassword, passwordAccount, passwordChangedEmail } from '../lib/passwords.js';
 
-export async function meRoutes(app: FastifyInstance, { db }: Deps) {
+export async function meRoutes(app: FastifyInstance, { db, valkey }: Deps) {
   app.get('/me', async (req) => {
     const auth = requireAuth(req);
     return meResponse(db, auth.user, auth.orgId);
@@ -24,6 +28,32 @@ export async function meRoutes(app: FastifyInstance, { db }: Deps) {
       .where(eq(users.id, auth.user.id))
       .returning();
     return meResponse(db, user!, auth.orgId);
+  });
+
+  /**
+   * Change your password (with the current one). Every other device is signed out at once; this one
+   * stays. A meeting someone is already in isn't cut off: join tickets don't depend on the session.
+   */
+  app.post('/me/password', { config: perUserLimit(5, '1 minute') }, async (req, reply) => {
+    const auth = requireAuth(req);
+    const body = parse(changePasswordSchema, req.body);
+    const tries = { valkey, req, email: auth.user.email };
+    await countPasswordTry(tries);
+    const account = await passwordAccount(db, auth.user.id);
+    if (!account || !(await verifyPassword(account.passwordHash, body.currentPassword))) throw new ApiError(PASSWORD_CONFIRM_WRONG);
+    await clearPasswordTries(tries);
+    if (body.newPassword === body.currentPassword) throw new ApiError(PASSWORD_UNCHANGED);
+    assertUncommonPassword(body.newPassword, auth.user.email);
+    await changePassword(db, {
+      accountId: account.id,
+      checkedHash: account.passwordHash,
+      userId: auth.user.id,
+      keepSessionId: auth.sessionId,
+      newPassword: body.newPassword,
+    });
+    await audit(db, req, { orgId: auth.orgId, actorUserId: auth.user.id, action: 'user.password_changed', targetType: 'user', targetId: auth.user.id });
+    await valkey.queueEmail(passwordChangedEmail(auth.user));
+    return reply.code(204).send();
   });
 
   /** Switch the active company: a new access token for it. */

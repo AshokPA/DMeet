@@ -383,12 +383,14 @@ The ids the SDK and the DMeet server produce (the DMeet API's own ids, 10xxx to 
 | 40102 | `CREATE_STILL_RUNNING` | `conflict` | An `Idempotency-Key` retry arrived while the first request was still running. |
 | 41001 | `TOO_MANY_MEETING_REQUESTS` | `rate-limited` | The connection sent more requests than its limit allows. Flooding on gets the connection closed (1008). |
 | 41002 | `TOO_MANY_API_REQUESTS` | `rate-limited` | The DMeet API's request limit for this client or route was reached. |
+| 41003 | `TOO_MANY_PASSWORD_TRIES` | `rate-limited` | Too many wrong passwords for this email (10 in 15 minutes from one address, or 100 in 24 hours from anywhere). The same for an email that has no account, so it doesn't reveal which ones do. |
 | 50001 | `MEETING_SERVER_INTERNAL` | `internal-error` | An unexpected failure on the DMeet server. The log line with the same ref has the details. |
 | 50002 | `API_INTERNAL` | `internal-error` | An unexpected failure in the DMeet API. The log line with the same ref has the details. |
 | 50003 | `MEETING_STORE_UNAVAILABLE` | `service-unavailable` | The DMeet server can't reach its meeting store (Valkey) and has no cached policy for this code. |
 | 50004 | `JOIN_TICKETS_NOT_CONFIGURED` | `ticket-invalid` | The DMeet server has no secret to check join tickets with (a configuration fault). |
 | 50005 | `MEETING_CODE_NOT_CREATED` | `internal-error` | The API couldn't find a free meeting code after several tries. |
 | 50006 | `SDK_UNEXPECTED` | `internal-error` | Something that isn't a DMeetError was thrown inside `join()` (a bug in the SDK or the platform). |
+| 50007 | `EMAIL_UNAVAILABLE` | `service-unavailable` | Asking for a password reset while the server can't send email (not set up, refused by the mailbox, or over its limit). The same for every email. |
 | 90001 | `API_INVALID_INPUT` | `invalid-request` | The request body or query doesn't match the API's schema. `field` is where, `issue` the schema's text. |
 | 90002 | `API_BODY_NOT_JSON` | `invalid-request` | The request body isn't JSON, or is empty while the content type says JSON. |
 | 90003 | `API_BODY_TOO_LARGE` | `invalid-request` | The request body is larger than the API accepts. |

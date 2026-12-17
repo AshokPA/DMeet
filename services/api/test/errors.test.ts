@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
+import { DrizzleQueryError } from 'drizzle-orm';
 import pino from 'pino';
 import { API_ERROR_CODES, REF_PATTERN, type ApiErrorBody } from '@dmeet/contracts';
 import * as registry from '@dmeet/core/errors';
@@ -31,7 +33,7 @@ const redis = {
 const db = {
   query: {
     users: {
-      findFirst: () => {
+      findFirst: (): never => {
         throw new Error('connect ECONNREFUSED 10.0.0.7:5432 (internal detail)');
       },
     },
@@ -93,6 +95,48 @@ describe('API error answers', () => {
     assert.equal(line.level, 50);
     assert.equal(line.reqId, e.ref);
     assert.doesNotMatch(JSON.stringify(lines), /secret-pass/);
+  });
+
+  it('keeps a failed query’s values out of the log (a password hash, an email)', async () => {
+    lines.length = 0;
+    const hash = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA';
+    const driver = Object.assign(new Error('duplicate key value violates unique constraint "users_email_unique"'), {
+      name: 'PostgresError',
+      severity: 'ERROR',
+      code: '23505',
+      detail: 'Key (email)=(someone@private.test) already exists.',
+      constraint_name: 'users_email_unique',
+    });
+    const real = db.query.users.findFirst;
+    db.query.users.findFirst = () => {
+      throw new DrizzleQueryError('update "auth_accounts" set "password_hash" = $1 where "email" = $2', [hash, 'someone@private.test'], driver);
+    };
+    try {
+      const res = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: 'a@b.test', password: 'x' } });
+      assert.equal(res.statusCode, 500);
+    } finally {
+      db.query.users.findFirst = real;
+    }
+    const text = JSON.stringify(lines);
+    assert.doesNotMatch(text, /argon2id|someone@private/);
+    // What finds the bug is still there.
+    assert.match(text, /Failed query: update/);
+    assert.match(text, /users_email_unique/);
+    assert.match(text, /23505/);
+  });
+
+  it('keeps invitation tokens out of the log', async () => {
+    const token = randomBytes(32).toString('base64url');
+    lines.length = 0;
+    for (const [method, path] of [
+      ['GET', `/api/v1/invitations/${token}`],
+      ['POST', `/api/v1/invitations/${token}/accept`],
+      ['GET', `/api/v1/no-such-thing/${token}`],
+    ] as const)
+      await app.inject({ method, url: path });
+    const requests = lines.filter((l) => l.msg === 'request').map((l) => l.url);
+    assert.deepEqual(requests, ['/api/v1/invitations/***', '/api/v1/invitations/***/accept', '/api/v1/no-such-thing/***']);
+    assert.ok(!JSON.stringify(lines).includes(token));
   });
 
   it('answers a rate-limited request with 41002 and 429', async () => {

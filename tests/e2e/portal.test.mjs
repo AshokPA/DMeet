@@ -3,7 +3,8 @@
 // invitation, resending), role-based pages, scheduled and instant meetings,
 // joining with a ticket, an abrupt drop, and Meeting Insights for that session; the personal room,
 // a meeting for later, one room per person outside the company, and a company guest's own meetings;
-// the Super admin seat, roles, staff permissions, meeting invitees and ownership transfer.
+// the Super admin seat, roles, staff permissions, meeting invitees and ownership transfer;
+// passwords and email (email.portal.mjs, with its own API, worker and mail catcher).
 // Needs: media server, DMeet server (:4000), DMeet API (:4100), worker, web dev server (:5173).
 // Usage: npm run test:portal   (screenshots go to tests/e2e/shots/portal-*.png)
 import puppeteer from 'puppeteer-core';
@@ -11,6 +12,7 @@ import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { axeProblems } from './a11y.mjs';
+import { emailChecks } from './email.portal.mjs';
 import { call, ensureAccount } from './lib/api.mjs';
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('./shots', import.meta.url));
@@ -25,7 +27,7 @@ const MEMBER = { name: 'Max Member', email: `member-${RUN}@example.test`, passwo
 const GUEST = { name: 'Gus Guest', email: `guest-${RUN}@example.test`, password: 'guest-pass-123' };
 const LEAD = { name: 'Lena Lead', email: `lead-${RUN}@example.test`, password: 'lead-pass-123' };
 const NEWBIE = { name: 'Nia New', email: `new@${DOMAIN}`, password: 'new-pass-1234' };
-const OUTSIDER = { name: 'Oscar Outside', email: `outsider-${RUN}@example.com`, password: 'outsider-pass-1' };
+const OUTSIDER = { name: 'Oscar Outside', email: `outsider-${RUN}@example.com`, password: 'far-from-the-office' };
 const RESENT = { name: 'Rita Resent', email: `resent-${RUN}@example.test`, password: 'resent-pass-123' };
 const COMPANY = `Acme ${RUN}`;
 const results = [];
@@ -791,6 +793,16 @@ try {
   {
     const problems = await axeProblems(owner.page);
     check('Roles (Arabic): no serious accessibility problems', !problems, problems);
+  }
+
+  // ------------------------------------------------------------ passwords and email
+  {
+    const before = users.length;
+    // These pages show refused answers on purpose, which the browser logs as errors.
+    const forget = async () => {
+      for (const u of users.splice(before)) await u.browser.close().catch(() => {});
+    };
+    await emailChecks({ webUrl: BASE, run: RUN, staffAccount: STAFF, browser, forget, check, has, waitFor, text, type, shot, settled, setPreference });
   }
 
   for (const u of users) check(`${u.name}: no console errors`, u.errors.length === 0, u.errors.slice(0, 3).join(' | '));

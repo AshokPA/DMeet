@@ -2,7 +2,7 @@ import { and, asc, eq, ilike, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { canGrantRole, legacyRole, listMembersQuery, rolePermissions, transferOwnerSchema, updateMemberSchema, type AuthResponse, type MemberDto } from '@dmeet/contracts';
-import { authAccounts, authSessions, orgMembers, orgRoles, organizations, users } from '@dmeet/db';
+import { authSessions, orgMembers, orgRoles, organizations, users } from '@dmeet/db';
 import type { Deps } from '../app.js';
 import { audit } from '../lib/audit.js';
 import { signAccessToken, type OrgAuth } from '../lib/auth.js';
@@ -13,6 +13,8 @@ import { ApiError, parse } from '../lib/errors.js';
 import { meResponse } from '../lib/me.js';
 import { activeCompany, perUserLimit, type OrgParams } from '../lib/org-scope.js';
 import { decodeCursor, toPage } from '../lib/page.js';
+import { clearPasswordTries, countPasswordTry } from '../lib/password-tries.js';
+import { passwordAccount } from '../lib/passwords.js';
 import type { DbOrTx } from '../lib/personal-workspace.js';
 
 type MemberParams = { Params: { orgId: string; memberId: string } };
@@ -169,8 +171,11 @@ export async function memberRoutes(app: FastifyInstance, deps: Deps) {
     const auth = activeCompany(req);
     if (!auth.isOwner) throw new ApiError(E.ONLY_SUPER_ADMIN_TRANSFERS);
     const body = parse(transferOwnerSchema, req.body);
-    const account = await db.query.authAccounts.findFirst({ where: and(eq(authAccounts.userId, auth.user.id), eq(authAccounts.provider, 'password')) });
-    if (!account?.passwordHash || !(await verifyPassword(account.passwordHash, body.password))) throw new ApiError(E.PASSWORD_CONFIRM_WRONG);
+    const tries = { valkey: deps.valkey, req, email: auth.user.email };
+    await countPasswordTry(tries);
+    const account = await passwordAccount(db, auth.user.id);
+    if (!account || !(await verifyPassword(account.passwordHash, body.password))) throw new ApiError(E.PASSWORD_CONFIRM_WRONG);
+    await clearPasswordTries(tries);
     const to = await db.transaction(async (tx) => {
       const [target] = await tx
         .select({ m: orgMembers, r: orgRoles })

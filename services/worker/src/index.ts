@@ -2,7 +2,7 @@
  * DMeet worker:
  * - reads live-session events from the Valkey list the DMeet server writes (dmeet:rtc-events) and stores them;
  * - runs the Meeting Insights detector a few seconds behind, and again when a session ends (queue "insights");
- * - sends email (queue "email"). Without an email provider it logs the message instead;
+ * - sends email (queue "email", see mail/worker.ts);
  * - deletes data past its retention period once a day (queue "maintenance", see retention.ts);
  * - keeps the meeting policies in Valkey in step with the database every 5 minutes (see policy-sync.ts).
  */
@@ -10,10 +10,11 @@ import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { pino } from 'pino';
 import { RTC_EVENTS_QUEUE, type RtcEventRecord } from '@dmeet/contracts';
-import { createDb } from '@dmeet/db';
+import { createDb, safeError } from '@dmeet/db';
 import { config } from './config.js';
 import { ingestBatch } from './ingest.js';
 import { runDetector } from './insights/run.js';
+import { startEmail } from './mail/worker.js';
 import { metrics, startMetricsServer } from './metrics.js';
 import { syncPolicies, writeTombstone } from './policy-sync.js';
 import { runRetention } from './retention.js';
@@ -22,6 +23,8 @@ const valkeyUrl = config.valkeyUrl;
 const log = pino({
   level: config.logLevel,
   base: { service: 'worker' },
+  // A failed query's error carries its values (emails, names): never log those.
+  serializers: { err: (err: unknown) => (err instanceof Error ? safeError(err) : err) },
   ...(config.production ? {} : { transport: { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss', ignore: 'pid,hostname,service' } } }),
 });
 
@@ -132,19 +135,7 @@ const insightsWorker = new Worker<{ sessionId: string }>(
   { connection, concurrency: 4 },
 );
 
-interface EmailJob {
-  to: string;
-  template: string;
-  params: Record<string, string>;
-}
-const emailWorker = new Worker<EmailJob>(
-  'email',
-  async (job) => {
-    // No email provider is configured yet (docs/backend/plan.md §5): log what would be sent.
-    log.info({ to: job.data.to, template: job.data.template, link: job.data.params.link }, 'email (not sent: no provider configured)');
-  },
-  { connection },
-);
+const email = startEmail({ url: valkeyUrl, redis: writer, db, log });
 // Data retention, once a day at 03:17 server time.
 const maintenanceQueue = new Queue('maintenance', {
   connection,
@@ -168,10 +159,10 @@ const maintenanceWorker = new Worker(
   { connection },
 );
 
-for (const w of [insightsWorker, emailWorker, maintenanceWorker]) {
+for (const w of [insightsWorker, maintenanceWorker]) {
   w.on('failed', (job, err) => {
     metrics.jobsFailed.inc({ queue: w.name });
-    log.error({ job: job?.id, queue: w.name, err: err.message }, 'job failed');
+    log.error({ job: job?.id, queue: w.name, err: safeError(err).message }, 'job failed');
   });
 }
 
@@ -182,7 +173,7 @@ async function stop() {
   running = false;
   log.info('shutting down');
   setTimeout(() => process.exit(0), 5000).unref();
-  await Promise.allSettled([insightsWorker.close(), emailWorker.close(), maintenanceWorker.close(), insightsQueue.close(), maintenanceQueue.close()]);
+  await Promise.allSettled([insightsWorker.close(), maintenanceWorker.close(), insightsQueue.close(), email.close(), maintenanceQueue.close()]);
   stopMetrics();
   reader.disconnect();
   writer.disconnect();

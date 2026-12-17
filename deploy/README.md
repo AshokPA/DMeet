@@ -160,6 +160,76 @@ sudo bash /opt/dmeet/deploy/update.sh
 
 This restarts the DMeet server. Don't run it during a client's meeting.
 
+## Email
+
+DMeet sends invitations, password reset links and "your password was changed" emails from a mailbox you give it. Until you do, email is off: everything else works, invitation links are copied by hand, and the forgot-password page says resets aren't available. Setting it up takes about 15 minutes.
+
+**The first deploy with this feature** runs the full installer, which restarts everything, including the media server, and **ends meetings in progress**. Do it when nobody is in a call. Email stays off until you finish the steps below; those don't touch meetings.
+
+### 1. Make the mailbox
+
+1. Create a new Gmail or Google Workspace account used only for DMeet. Don't use a personal one: anyone who takes over the server could send from it.
+2. Sign in to it and open <https://myaccount.google.com/security>. Turn on **2-Step Verification**.
+3. Open <https://myaccount.google.com/apppasswords>, type `DMeet` as the name and click **Create**. Google shows a 16-letter **app password** once. Keep that window open for the next step.
+4. Decide who reads this mailbox. Emails that can't be delivered come back to it, and so do Google's security alerts.
+
+### 2. Put it on the server
+
+1. In the Google Cloud console, open **Compute Engine → VM instances** and click **SSH** next to `dmeet`.
+2. Open the settings file:
+
+   ```bash
+   sudo nano /etc/dmeet/mail.env
+   ```
+
+3. Fill in these three lines (your new address twice, and the app password without spaces) and leave the rest:
+
+   ```
+   SMTP_USER=<the new address>
+   SMTP_PASSWORD=<the app password>
+   MAIL_FROM=<the new address>
+   ```
+
+4. Press **Ctrl+O**, **Enter**, then **Ctrl+X** to save and close. Always type the password in this editor, never in a command: commands are kept in the shell's history.
+5. Check that only root can read the file. This must show `-rw------- 1 root root`:
+
+   ```bash
+   sudo ls -l /etc/dmeet/mail.env
+   ```
+
+### 3. Turn it on and test it
+
+```bash
+sudo systemctl restart dmeet-worker
+sudo dmeet-mail-test you@example.com
+```
+
+The test sends one email and prints what the mail server said, never the password. Add `ar` at the end for the Arabic one. Look in your inbox and in spam; if it is in spam, mark it as not spam.
+
+Then open **Platform** in the portal as DMeet staff: there must be no "Email isn't set up" banner. Try **Forgot password?** on the sign-in page with your own account.
+
+### If it doesn't work
+
+| What you see | What to do |
+|---|---|
+| "The mailbox refused the sign-in" | Make a new app password and put it in the file. If Google sent a security alert to the mailbox, confirm it was you. Changing the Google password cancels app passwords. |
+| "SMTP_PASSWORD is missing or not valid" (or another name) | That line in `/etc/dmeet/mail.env` is empty or wrong. |
+| "The mailbox has reached its sending limit" | Gmail allows about 500 emails a day, and DMeet stops at `MAIL_DAILY_LIMIT` (400). Sending goes on by itself when the limit clears. |
+| "The mail server can't be reached" | Check `SMTP_HOST` and `SMTP_PORT` (smtp.gmail.com and 465). |
+| "The email service isn't running" | `sudo systemctl status dmeet-worker` and `sudo journalctl -u dmeet-worker -n 50` |
+
+After every change to the file: `sudo systemctl restart dmeet-worker`.
+
+**Someone is locked out while email is down.** Make sure it is really them, then make a link by hand. It works once, for an hour, and is recorded in the audit log:
+
+```bash
+sudo systemd-run --quiet --pipe --wait --uid=dmeet -p EnvironmentFile=/etc/dmeet/dmeet.env -p WorkingDirectory=/opt/dmeet/services/api /usr/bin/npx tsx src/scripts/reset-link.ts person@example.com
+```
+
+**To turn email off,** empty `SMTP_USER` and `SMTP_PASSWORD` and restart the worker.
+
+**Moving to your own domain later** needs no new code: set the domain up at an email provider and in DNS (SPF, DKIM, DMARC), change the values in this file, restart the worker and send a test. Do it before inviting a company of more than about 100 people, because a mailbox covers only about 200 password resets a day.
+
 ## Production setup
 
 `install.sh` sets these up. An existing server gets them on its next `update.sh`, which re-runs the install when the install version changes (it restarts every service, so not during a meeting).
@@ -186,5 +256,5 @@ This restarts the DMeet server. Don't run it during a client's meeting.
 - **Credit:** check **Billing → Overview** now and then. Video traffic is the main cost after the VM itself: one 30-minute meeting with 4 people is about 4 GB.
 - **Budget alert:** set one at about ₹3,000 (**Billing → Budgets & alerts**). It only emails you; it never stops the VM.
 - **Meetings live in memory.** A server restart ends meetings in progress, and clients reconnect within about 30 seconds.
-- **There are no accounts yet.** Anyone with a meeting link can join, and the first person in is the host. Use the waiting room or lock the meeting in demos.
+- **Email is off until you set up a mailbox:** see [Email](#email).
 - **Size:** e2-medium comfortably handles a couple of meetings of around 5 people at once. For bigger demos, stop the VM, change the machine type to e2-standard-4, and start it again.

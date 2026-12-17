@@ -12,9 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MeetingIdRouteImport } from './routes/$meetingId'
 import { Route as AppRouteImport } from './routes/app'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as NewRouteImport } from './routes/new'
 import { Route as RegisterRouteImport } from './routes/register'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AppIndexRouteImport } from './routes/app.index'
 import { Route as AppAuditRouteImport } from './routes/app.audit'
 import { Route as AppCompanyRouteImport } from './routes/app.company'
@@ -43,6 +45,11 @@ const AppRoute = AppRouteImport.update({
   path: '/app',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -56,6 +63,11 @@ const NewRoute = NewRouteImport.update({
 const RegisterRoute = RegisterRouteImport.update({
   id: '/register',
   path: '/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -123,9 +135,11 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$meetingId': typeof MeetingIdRoute
   '/app': typeof AppRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/new': typeof NewRoute
   '/register': typeof RegisterRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/app/audit': typeof AppAuditRoute
   '/app/company': typeof AppCompanyRoute
   '/app/people': typeof AppPeopleRoute
@@ -142,9 +156,11 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$meetingId': typeof MeetingIdRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/new': typeof NewRoute
   '/register': typeof RegisterRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/app/audit': typeof AppAuditRoute
   '/app/company': typeof AppCompanyRoute
   '/app/people': typeof AppPeopleRoute
@@ -163,9 +179,11 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/$meetingId': typeof MeetingIdRoute
   '/app': typeof AppRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/new': typeof NewRoute
   '/register': typeof RegisterRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/app/audit': typeof AppAuditRoute
   '/app/company': typeof AppCompanyRoute
   '/app/people': typeof AppPeopleRoute
@@ -185,9 +203,11 @@ export interface FileRouteTypes {
     | '/'
     | '/$meetingId'
     | '/app'
+    | '/forgot-password'
     | '/login'
     | '/new'
     | '/register'
+    | '/reset-password'
     | '/app/audit'
     | '/app/company'
     | '/app/people'
@@ -204,9 +224,11 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/$meetingId'
+    | '/forgot-password'
     | '/login'
     | '/new'
     | '/register'
+    | '/reset-password'
     | '/app/audit'
     | '/app/company'
     | '/app/people'
@@ -224,9 +246,11 @@ export interface FileRouteTypes {
     | '/'
     | '/$meetingId'
     | '/app'
+    | '/forgot-password'
     | '/login'
     | '/new'
     | '/register'
+    | '/reset-password'
     | '/app/audit'
     | '/app/company'
     | '/app/people'
@@ -245,9 +269,11 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   MeetingIdRoute: typeof MeetingIdRoute
   AppRoute: typeof AppRouteWithChildren
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginRoute: typeof LoginRoute
   NewRoute: typeof NewRoute
   RegisterRoute: typeof RegisterRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   InviteTokenRoute: typeof InviteTokenRoute
 }
 
@@ -274,6 +300,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
@@ -293,6 +326,13 @@ declare module '@tanstack/react-router' {
       path: '/register'
       fullPath: '/register'
       preLoaderRoute: typeof RegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/app/': {
@@ -416,9 +456,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   MeetingIdRoute: MeetingIdRoute,
   AppRoute: AppRouteWithChildren,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   LoginRoute: LoginRoute,
   NewRoute: NewRoute,
   RegisterRoute: RegisterRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   InviteTokenRoute: InviteTokenRoute,
 }
 export const routeTree = rootRouteImport
