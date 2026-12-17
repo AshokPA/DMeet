@@ -162,6 +162,8 @@ The backend and database design for all of this (accounts, companies, participan
 
 **Phase 2: the company suite** (detailed, with delivery phases 0–7, in [backend/plan.md §14](backend/plan.md#14-delivery-plan))
 - [x] Accounts, organizations and a people directory (still to do: email verification, Google and Microsoft sign-in, two-factor, file uploads).
+- [ ] Turn on email on the live server (postponed on 2026-12-17; the code is deployed, email is off). Make a Gmail mailbox only for DMeet, fill in `/etc/dmeet/mail.env` and send a test: [deploy/README.md, "Email"](../deploy/README.md#email). Until then invitation links are copied by hand, and a forgotten password needs a link made by support.
+- [ ] Move email to an own domain (settings only) before inviting a company of more than about 100 people. Meeting invitation emails wait for this.
 - [ ] Messaging: one-to-one and group chats, with history stored in the database, unread counts and presence (online, busy, in a call).
 - [ ] Calls: one-to-one and group calls with ringing, accept and decline, started from a chat or a contact. A call can grow into a meeting.
 - [ ] Calendar: schedule meetings with a join link and invitations, and sync with Google Calendar and Microsoft 365.
