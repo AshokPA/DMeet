@@ -13,13 +13,13 @@
     "typecheck": "tsc --noEmit && tsx scripts/check-keys.mjs"
   },
   "devDependencies": {
-    "typescript": "^5.9.3",
     "@dmeet/core": "*",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
   },
   "peerDependencies": {
-    "i18next": ">=25",
-    "react-i18next": ">=15",
-    "react": ">=18"
+    "i18next": "^27.2.15",
+    "react": ">=18",
+    "react-i18next": "^18.0.4"
   }
 }
